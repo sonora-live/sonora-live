@@ -355,7 +355,7 @@ response adds a little air, slightly more while the sustain pedal lets the strin
 
 ## Privacy
 
-- **No account, no server in the middle, no analytics.** The page is static files on GitHub Pages.
+- **No account, no server in the middle.** The page is static files on GitHub Pages.
 - Recordings, the library of tracks and scores, and annotated scores stay **on your device** (the browser's own
   storage); nothing is uploaded. Everyone in the lesson is told while someone records.
 - Audio, video, chat, files and MIDI go **directly between the browsers**, encrypted by WebRTC (DTLS-SRTP).
