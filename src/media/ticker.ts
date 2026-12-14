@@ -1,14 +1,23 @@
 // A steady timer for drawing video: a worker's interval, because a page in the background has its own timers slowed
 // to once a second (and animation frames stopped), a worker's are not.
 
-const SOURCE = `let t=null;onmessage=(e)=>{clearInterval(t);if(e.data>0)t=setInterval(()=>postMessage(0),e.data)}`;
+// One tick at a time: the next is sent only once the page has handled the last ('done'). A page too busy to keep
+// up (no graphics processor, a slow machine) then gets fewer ticks, later, instead of a queue of them that grows
+// for as long as it lasts and holds everything else on the page (a lesson frozen for seconds, then longer).
+const SOURCE = `let t=null,busy=false;onmessage=(e)=>{if(e.data==='done'){busy=false;return}clearInterval(t);busy=false;if(e.data>0)t=setInterval(()=>{if(!busy){busy=true;postMessage(0)}},e.data)}`;
 
-/** Call `fn` every `ms`; returns the stop. */
+/** Call `fn` every `ms` (or less often, when the page is too busy); returns the stop. */
 export function workerTicker(ms: number, fn: () => void): () => void {
   const url = URL.createObjectURL(new Blob([SOURCE], { type: 'text/javascript' }));
   const w = new Worker(url);
   URL.revokeObjectURL(url);
-  w.onmessage = fn;
+  w.onmessage = () => {
+    try {
+      fn();
+    } finally {
+      w.postMessage('done');
+    }
+  };
   w.postMessage(ms);
   return () => w.terminate();
 }
