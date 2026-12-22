@@ -185,7 +185,11 @@ struct SpeexEchoState_ {
 
    /* Sonora Live: see speex_echo_hold() and speex_echo_levels() */
    int hold;
-   float level[5];
+   float level[7];
+   float *proof; /* a copy of W, on trial: what it would leave is measured, nobody hears it */
+   float *trial; /* room to work */
+   int swapped;  /* the last two have just changed places */
+   float louder; /* or the filter in use has just been made this much louder (1: it has not) */
 };
 
 static inline void filter_dc_notch16(const float *in, spx_word16_t radius, spx_word16_t *out, int len, spx_mem_t *mem, int stride)
@@ -459,6 +463,10 @@ EXPORT SpeexEchoState *speex_echo_state_init_mc(int frame_size, int filter_lengt
 #ifdef TWO_PATH
    st->foreground = (spx_word16_t*)speex_alloc(M*N*C*K*sizeof(spx_word16_t));
 #endif
+   st->proof = (float*)speex_alloc(M*N*C*K*sizeof(float)); /* Sonora Live */
+   st->trial = (float*)speex_alloc(2*N*sizeof(float));
+   st->swapped = 0;
+   st->louder = 1;
    st->PHI = (spx_word32_t*)speex_alloc(N*sizeof(spx_word32_t));
    st->power = (spx_word32_t*)speex_alloc((frame_size+1)*sizeof(spx_word32_t));
    st->power_1 = (spx_float_t*)speex_alloc((frame_size+1)*sizeof(spx_float_t));
@@ -541,6 +549,10 @@ EXPORT void speex_echo_state_reset(SpeexEchoState *st)
    for (i=0;i<N*M*C*K;i++)
       st->foreground[i] = 0;
 #endif
+   for (i=0;i<N*M*C*K;i++) /* Sonora Live */
+      st->proof[i] = 0;
+   st->swapped = 0;
+   st->louder = 1;
    for (i=0;i<N*(M+1)*K;i++)
       st->X[i] = 0;
    for (i=0;i<=st->frame_size;i++)
@@ -608,6 +620,8 @@ EXPORT void speex_echo_state_destroy(SpeexEchoState *st)
 #ifdef TWO_PATH
    speex_free(st->foreground);
 #endif
+   speex_free(st->proof); /* Sonora Live */
+   speex_free(st->trial);
    speex_free(st->PHI);
    speex_free(st->power);
    speex_free(st->power_1);
@@ -806,6 +820,20 @@ EXPORT void speex_echo_cancellation(SpeexEchoState *st, const float *in, const f
       /* Compute foreground filter */
       spectral_mul_accum16(st->X, st->foreground+chan*N*K*M, st->Y+chan*N, N, M*K);
       spx_ifft(st->fft_table, st->Y+chan*N, st->e+chan*N);
+      /* Sonora Live: it is another one since the last frame: from what that one made to what this one makes, with no jump */
+      if (st->swapped || st->louder != 1)
+      {
+         float *is = st->e+chan*N+st->frame_size, *was = st->trial+N+st->frame_size;
+         if (st->swapped)
+         {
+            spectral_mul_accum16(st->X, st->proof+chan*N*K*M, st->trial, N, M*K);
+            spx_ifft(st->fft_table, st->trial, st->trial+N);
+         } else
+            for (i=0;i<st->frame_size;i++)
+               was[i] = is[i] / st->louder;
+         for (i=0;i<st->frame_size;i++)
+            is[i] = st->window[i+st->frame_size]*was[i] + st->window[i]*is[i];
+      }
       for (i=0;i<st->frame_size;i++)
          st->e[chan*N+i] = SUB16(st->input[chan*st->frame_size+i], st->e[chan*N+i+st->frame_size]);
       Sff += mdf_inner_prod(st->e+chan*N, st->e+chan*N, st->frame_size);
@@ -822,9 +850,22 @@ EXPORT void speex_echo_cancellation(SpeexEchoState *st, const float *in, const f
          st->level[2] = Sff;
          st->level[3] = dy;
          st->level[4] = yy;
+         /* and the copy on trial */
+         spectral_mul_accum16(st->X, st->proof, st->trial, N, M*K);
+         spx_ifft(st->fft_table, st->trial, st->trial+N);
+         yy = 0;
+         for (i=0;i<st->frame_size;i++)
+         {
+            float r = st->input[i] - st->trial[N+i+st->frame_size];
+            yy += r*r;
+         }
+         st->level[5] = yy;
       }
 #endif
    }
+
+   st->swapped = 0; /* Sonora Live */
+   st->louder = 1;
 
    /* Adjust proportional adaption rate */
    /* FIXME: Adjust that for C, K*/
@@ -944,6 +985,7 @@ EXPORT void speex_echo_cancellation(SpeexEchoState *st, const float *in, const f
       update_foreground = 1;
 
    /* Do we update? */
+   st->level[6] = update_foreground && !st->hold; /* Sonora Live */
    if (update_foreground && !st->hold) /* Sonora Live: hold */
    {
       st->Davg1 = st->Davg2 = 0;
@@ -1328,9 +1370,35 @@ void speex_echo_hold(SpeexEchoState *st, int hold)
    }
 }
 
+/* Sonora Live: put the free filter, as it is now, on trial. */
+void speex_echo_try(SpeexEchoState *st)
+{
+   int i;
+   for (i=0;i<st->window_size*st->M*st->C*st->K;i++)
+      st->proof[i] = st->W[i];
+}
+
+/* Sonora Live: the copy on trial is in use from now on, and the filter it replaces is on trial. */
+void speex_echo_swap(SpeexEchoState *st)
+{
+   float *was = st->foreground;
+   st->foreground = st->proof;
+   st->proof = was;
+   st->swapped = 1;
+}
+
+/* Sonora Live: the filter in use makes the echo this much louder from now on. */
+void speex_echo_louder(SpeexEchoState *st, float louder)
+{
+   int i;
+   for (i=0;i<st->window_size*st->M*st->C*st->K;i++)
+      st->foreground[i] *= louder;
+   st->louder *= louder;
+}
+
 /* Sonora Live: energies in the last frame, of the first microphone channel (pre-emphasized): the microphone (d), what the
    free filter leaves of it, what the filter in use leaves of it, and with y the echo as the filter in use has it: d*y,
-   y*y. */
+   y*y; what the copy on trial leaves of it. And not 0 when the free filter is the one in use from now on. */
 const float *speex_echo_levels(SpeexEchoState *st) { return st->level; }
 /* Sonora Live: the last frame of the first microphone channel (pre-emphasized), and the spectrum of the last two frames of
    the far end (likewise). */

@@ -17,6 +17,9 @@
 
 /* in mdf.c */
 void speex_echo_hold(SpeexEchoState *st, int hold);
+void speex_echo_try(SpeexEchoState *st);
+void speex_echo_swap(SpeexEchoState *st);
+void speex_echo_louder(SpeexEchoState *st, float louder);
 const float *speex_echo_levels(SpeexEchoState *st);
 const float *speex_echo_near(SpeexEchoState *st);
 const float *speex_echo_far(SpeexEchoState *st);
@@ -65,11 +68,11 @@ static float mic[2 * 1024], ref[1024], out[2 * 1024];
 /* the caller's buffers, planar (channel after channel), in -1..1 */
 static float io_mic[2 * 1024], io_ref[1024], io_out[2 * 1024];
 
-/* aec_levels(): the five energies of speex_echo_levels(), then the power in each band of the microphone, then of the
+/* aec_levels(): the seven numbers of speex_echo_levels(), then the power in each band of the microphone, then of the
  * reference, over the last two frames. The bands: about 190 Hz each at the bottom (at 48 kHz), wider and wider above. */
 #define BANDS 13
 static const int edge[BANDS + 1] = {1, 2, 3, 4, 5, 7, 9, 12, 16, 21, 28, 37, 49, 65};
-static float levels[5 + 2 * BANDS];
+static float levels[7 + 2 * BANDS];
 /* the microphone's last two frames, their window, and room to work */
 static float last[2 * 1024], hann[2 * 1024], wave[2 * 1024], spec[2 * 1024];
 static void *fft;
@@ -100,6 +103,21 @@ void aec_hold(int hold) {
   if (st) speex_echo_hold(st, hold);
 }
 
+/* Put a copy of the filter that learns freely on trial: aec_levels() says what it would leave of the microphone. */
+void aec_try(void) {
+  if (st) speex_echo_try(st);
+}
+
+/* Use the one on trial from now on; the one it replaces is on trial. */
+void aec_swap(void) {
+  if (st) speex_echo_swap(st);
+}
+
+/* The echo is this much louder than the filter in use has it. */
+void aec_louder(float louder) {
+  if (st) speex_echo_louder(st, louder);
+}
+
 /* Both spectra through the same window (without one, a loud low note shows in every band): the microphone's before
  * its FFT, the reference's in the spectrum the filter has anyway (a Hann window is three terms there). Scaled so that
  * a steady sound's bands add up to its energy in one frame. */
@@ -107,9 +125,9 @@ static void measure(void) {
   const int size = 2 * frame;
   const float scale = 8.f * size / 3.f;
   const float *in = speex_echo_near(st), *X = speex_echo_far(st), *e = speex_echo_levels(st);
-  float *near = levels + 5, *far = levels + 5 + BANDS;
+  float *near = levels + 7, *far = levels + 7 + BANDS;
   int i, b;
-  for (i = 0; i < 5; i++) levels[i] = e[i];
+  for (i = 0; i < 7; i++) levels[i] = e[i];
   for (i = 0; i < frame; i++) {
     last[i] = last[i + frame];
     last[i + frame] = in[i];

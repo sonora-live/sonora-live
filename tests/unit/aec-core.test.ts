@@ -256,20 +256,30 @@ describe('someone plays here while the others play', () => {
       if (s.delayMs !== delays.at(-1)) delays.push(s.delayMs);
     }
     const removed = (a: number, b: number) => db(power(echo, a, b) / power(out, a, b));
-    return { out, delays, removed };
+    const wrong = out.map((v, i) => v - near[i]);
+    const removedMeanwhile = (a: number, b: number) => db(power(echo, a, b) / power(wrong, a, b));
+    return { out, delays, removed, removedMeanwhile };
   }
 
-  it('teacher and student play the same notes at the same time: the student keeps their piano', () => {
-    // (it took up to 10 dB of it away: the filter had learned to make the student's notes out of the teacher's)
-    // (the teacher has played it once alone: what the echo is like is known by then)
-    const far = piece(19);
-    const near = piece(19, { late: 0.02, from: 10, to: 16 });
-    const { out, removed } = together(far, near, echoOf(far, 50, 0.1));
-    for (let t = 10.5; t < 15.5; t += 0.5)
-      expect(db(power(out, t, t + 0.5) / power(near, t, t + 0.5)), `at ${t} s`).toBeGreaterThan(-2);
-    // and it has forgotten nothing of the echo meanwhile
-    expect(removed(16.5, 18.5)).toBeGreaterThan(8);
-  });
+  // (it took up to 10 dB of it away: the filter had learned to make the student's notes out of the teacher's. And later,
+  // after two seconds or ten, as soon as something in the student's playing looked like the way having changed)
+  for (const [who, gain] of [
+    [7919, 0.25],
+    [2_477_053, 0.25],
+    [1_242_486, 0.1],
+    [3_711_620, 0.1],
+  ])
+    it(`teacher and student play the same notes at the same time: the student keeps their piano (${who}, ${gain})`, () => {
+      seed = who;
+      // (the teacher has played it once alone: what the echo is like is known by then)
+      const far = piece(25);
+      const near = piece(25, { late: 0.02, from: 10, to: 22, gain });
+      const { out, removed } = together(far, near, echoOf(far, 50, 0.1));
+      for (let t = 10.5; t < 21.5; t += 0.5)
+        expect(db(power(out, t, t + 0.5) / power(near, t, t + 0.5)), `at ${t} s`).toBeGreaterThan(-2);
+      // and it has forgotten nothing of the echo meanwhile
+      expect(removed(22.5, 24.5)).toBeGreaterThan(8);
+    });
 
   it('a student louder than the echo, in a rhythm of their own: the echo is not looked for in their playing', () => {
     // (always 0.3 s after the teacher: it went there, and took nothing out any more)
@@ -292,6 +302,18 @@ describe('someone plays here while the others play', () => {
     const far = piece(12);
     const louder = echoOf(far, 50, 1).map((v, i) => v * (i < 6 * SR ? 0.07 : 0.4));
     expect(together(far, new Float32Array(far.length), louder).removed(8.5, 11.5)).toBeGreaterThan(8);
+  });
+
+  it('the volume is turned up while the student goes on: the louder echo is taken out all the same', () => {
+    for (const k of [0, 1, 2]) {
+      seed = 7919 + k * 1_234_567;
+      const far = piece(24);
+      const near = piece(24, { up: 5, late: 0.4, from: 8 });
+      const louder = echoOf(far, 50, 1).map((v, i) => v * (i < 12 * SR ? 0.05 : 0.17));
+      const { delays, removedMeanwhile } = together(far, near, louder);
+      expect(delays).toEqual([0]);
+      expect(removedMeanwhile(18, 23.5), `performance ${k}`).toBeGreaterThan(7);
+    }
   });
 
   it('a stereo microphone: when the delay changes, the right channel starts afresh like the left', () => {

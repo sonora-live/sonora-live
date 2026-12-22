@@ -62,8 +62,9 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
   (its noise suppression and automatic gain stay off). The _music-safe_ one, the default on phones and tablets, whose
   own echo cancelling is made for telephone calls and can take a piano out altogether: the app subtracts what the
   speakers play from the microphone (a linear echo canceller, [SpeexDSP](https://gitlab.xiph.org/xiph/speexdsp)'s MDF
-  compiled to WebAssembly, full band at 48 kHz, in an AudioWorklet, no added delay) and never turns your playing down,
-  but may leave some echo on small speakers. It only listens to a copy of the others' voices: what you hear of them
+  compiled to WebAssembly, full band at 48 kHz, in an AudioWorklet, no added delay) and does not turn your playing
+  down, also when you play the same notes together (once it has heard the others alone for a few seconds), but may leave
+  some echo on small speakers. It only listens to a copy of the others' voices: what you hear of them
   plays on its own shortest path, whatever the canceller costs. It finds by itself how late the speakers are heard,
   also through a drum beat or after a change of output. With headphones (chosen in the lobby or the _Sound_
   button, or guessed from the output's name), nothing is processed at all.
