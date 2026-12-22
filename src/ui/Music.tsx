@@ -3,7 +3,7 @@
 // starts (a track, the metronome) opens by itself for everyone; a dot shows which tools are in use.
 
 import { HeldNote } from './Host.tsx';
-import { computed, signal } from '@preact/signals';
+import { computed, effect, signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   FileText,
@@ -82,22 +82,28 @@ export function closeMusic(): void {
   tunerOpen.value = false;
 }
 
-function setKeys(on: boolean): void {
+// A new track or video, or the metronome starting or stopping: they show by themselves again, also while the strip is
+// closed (what someone else starts must not play here with nothing to stop it, or to turn it down)
+const shared = computed(() => `${session.backing.shared.value.id}|${session.video.shared.value.id}`);
+const ticking = computed(() => session.metronome.shared.value.running);
+effect(() => {
+  void shared.value;
+  trackOpen.value = null;
+});
+effect(() => {
+  void ticking.value;
+  metroOpen.value = null;
+});
+
+/** Show the piano keys, or not: now, and by themselves when someone plays. */
+export function setKeys(on: boolean): void {
   keyboardOpen.value = on;
   updateMidi({ keyboard: on });
 }
 
 export function MusicStrip() {
   const s = shown.value;
-  // a new track, or the metronome starting or stopping: they show by themselves again
-  const trackId = session.backing.shared.value.id;
   const running = session.metronome.shared.value.running;
-  useEffect(() => {
-    trackOpen.value = null;
-  }, [trackId]);
-  useEffect(() => {
-    metroOpen.value = null;
-  }, [running]);
   const bt = session.backing.shared.value;
   const chips: {
     id: 'track' | 'metronome' | 'tuner' | 'keys' | 'score';

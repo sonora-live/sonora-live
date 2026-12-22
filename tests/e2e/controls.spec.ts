@@ -178,6 +178,10 @@ test('on a computer all 88 keys, and no note stays after the right button or wit
 test('a sheet keeps the Tab key inside, and Escape goes back to where one was', async ({ browser }) => {
   const p = await inLesson(browser, 'Clara', { width: 1360, height: 860 });
   await p.getByTestId('btn-settings').focus();
+  // (reached with a key: Firefox does not count a focus given by a script as one)
+  await p.keyboard.press('Shift+Tab');
+  await p.keyboard.press('Tab');
+  await expect(p.getByTestId('btn-settings')).toBeFocused();
   await p.keyboard.press('Enter');
   const sheet = p.getByRole('dialog');
   await expect(sheet).toBeVisible();

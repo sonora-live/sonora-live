@@ -119,29 +119,27 @@ test('the microphone is lost to another app: the room says so, and Unmute asks f
   await a.getByTestId('btn-mic').click();
   await expect(trouble).toBeHidden();
   await expect(a.getByTestId('btn-mic')).toHaveText('Mute');
-  expect(await a.evaluate(() => (window as unknown as M).sonora.media.audio.value?.readyState)).toBe('live');
+  await expect.poll(() => a.evaluate(() => (window as unknown as M).sonora.media.audio.value?.readyState)).toBe('live');
 });
 
 test('the noise reduction fails on the audio thread: Leo is heard from his element again', async ({ browser }) => {
-  // (the service worker would answer in the test's place)
-  const ctx = await browser.newContext({ permissions: media(), serviceWorkers: 'block' });
+  const ctx = await browser.newContext({ permissions: media() });
   await ctx.addInitScript(() => {
     localStorage.setItem('sonora.settings.v1', JSON.stringify({ cleanNoise: ['Leo'] }));
+    // in place of the real one (what a worklet loads passes by Playwright's routes): runs for some seconds, then dies
+    const dies = `let n = 0;
+      registerProcessor('sonora-denoise', class extends AudioWorkletProcessor {
+        process() {
+          if (++n > 3000) throw new Error('dead');
+          return true;
+        }
+      });`;
+    const real = AudioWorklet.prototype.addModule;
+    AudioWorklet.prototype.addModule = function (url, options) {
+      const its = String(url).includes('denoise');
+      return real.call(this, its ? URL.createObjectURL(new Blob([dies], { type: 'text/javascript' })) : url, options);
+    };
   });
-  await ctx.route(/denoise\.worklet/, (r) =>
-    r.fulfill({
-      contentType: 'text/javascript',
-      headers: { 'access-control-allow-origin': '*' },
-      // runs for some seconds, then dies
-      body: `let n = 0;
-        registerProcessor('sonora-denoise', class extends AudioWorkletProcessor {
-          process() {
-            if (++n > 3000) throw new Error('dead');
-            return true;
-          }
-        });`,
-    }),
-  );
   const a = await ctx.newPage();
   await a.goto(`/${Q}`);
   await a.getByPlaceholder('e.g. Clara').fill('Clara');

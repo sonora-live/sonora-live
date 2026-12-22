@@ -844,6 +844,8 @@ export class Session {
     link.onState = (s) => {
       log('link', info.id.slice(0, 4), s);
       this.parts.linkState(link, s);
+      // (back after a break: what was released meanwhile never reached them, and nothing on this channel is sent again)
+      if (s === 'connected') link.sendMidi(this.midi.helloPacket());
     };
     link.onTrack = (slot, track) => {
       if (current()) this.onRemoteTrack(info.id, slot, track);

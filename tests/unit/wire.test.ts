@@ -339,3 +339,95 @@ describe('timing (sender clock stamps)', () => {
     expect(at).toEqual([undefined]);
   });
 });
+
+describe('snapshots', () => {
+  it('a note lost just before one still sounds, when the next packet repeats it', () => {
+    const r = rig();
+    const play = () => r.take().forEach((p) => r.receiver.receive(p));
+    r.sender.push([0xb0, 64, 127]);
+    play();
+    r.advance(990);
+    play();
+    r.sender.push(on(60));
+    r.take(); // lost
+    r.advance(10); // the snapshot of this second
+    play();
+    expect(r.got.filter((m) => m[0] === 0x90)).toEqual([]);
+    r.advance(25); // the same note again
+    play();
+    expect(r.got.at(-1)).toEqual(on(60));
+  });
+
+  it('no note is lost for them, with packets lost and out of order, while the pedal is down', () => {
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const r = rig();
+    const way: { at: number; p: Uint8Array }[] = [];
+    let now = 0;
+    const step = (ms: number) => {
+      for (let k = 0; k < ms; k++) {
+        r.advance(1);
+        now++;
+        // (never two in a row: what is lost can always be repaired)
+        for (const p of r.take()) if (rnd() > 0.02) way.push({ at: now + rnd() * 5, p });
+        way.sort((a, b) => a.at - b.at);
+        while (way.length && way[0].at <= now) r.receiver.receive(way.shift()!.p);
+      }
+    };
+    r.sender.push([0xb0, 64, 127]);
+    const notes = 1500;
+    for (let i = 0; i < notes; i++) {
+      r.sender.push(on(40 + (i % 40)));
+      step(60);
+      r.sender.push(off(40 + (i % 40)));
+      step(40 + Math.floor(rnd() * 60));
+    }
+    step(3000);
+    // (at 2 % each, a note's two or more packets are all lost once in thousands of notes)
+    expect(r.got.filter((m) => m[0] === 0x90).length).toBeGreaterThanOrEqual(notes - 1);
+    expect(r.receiver.state.heldCount).toBe(0);
+  });
+
+  it('a note released before one does not come back with a packet that was overtaken', () => {
+    const r = rig();
+    r.sender.push(on(64));
+    for (const p of r.take()) r.receiver.receive(p);
+    r.advance(300);
+    r.sender.push(on(60));
+    const [late] = r.take(); // on its way for long
+    r.sender.push(off(60));
+    r.advance(35);
+    r.take(); // the release, and its repetition: lost
+    r.advance(1000);
+    for (const p of r.take()) r.receiver.receive(p);
+    r.receiver.receive(late);
+    expect(r.receiver.state.held(0)).toEqual([64]);
+  });
+
+  it('the network gone while the last chord is released: it ends once the network is back', () => {
+    for (const gone of [300, 800, 2500, 6000]) {
+      const r = rig();
+      r.sender.push(on(60));
+      r.sender.push([0xb0, 64, 127]);
+      for (const p of r.take()) r.receiver.receive(p);
+      r.advance(400);
+      r.sender.push(off(60));
+      r.sender.push([0xb0, 64, 0]);
+      r.advance(gone);
+      r.take(); // nothing arrives
+      r.advance(16_000);
+      for (const p of r.take()) r.receiver.receive(p);
+      expect(r.receiver.state.empty, `${gone} ms`).toBe(true);
+    }
+  });
+
+  it('end with the playing: nothing is sent for ever', () => {
+    const r = rig();
+    r.sender.push(on(60));
+    r.sender.push(off(60));
+    r.advance(60_000);
+    r.take();
+    r.advance(3_600_000);
+    expect(r.take()).toEqual([]);
+  });
+});

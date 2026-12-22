@@ -39,7 +39,7 @@ export interface Point {
 export type GestureState =
   | { at: 'idle' }
   | { at: 'drawing'; sheet: Sheet; pointer: number; pen: boolean; stroke: Stroke }
-  | { at: 'erasing'; sheet: Sheet; pointer: number; taken: Set<string> }
+  | { at: 'erasing'; sheet: Sheet; pointer: number; pen: boolean; taken: Set<string> }
   | { at: 'typing'; sheet: Sheet; note: TextNote };
 
 export interface GestureHost {
@@ -77,7 +77,7 @@ export class InkGesture {
     this.look(o.sheet);
     const g = this.now.peek();
     // a palm that lay down first is not what is meant once the pen touches
-    if (g.at === 'drawing' && o.pen && !g.pen) this.giveUp();
+    if ((g.at === 'drawing' || g.at === 'erasing') && o.pen && !g.pen) this.giveUp();
     else if (g.at === 'typing') this.finish();
     if (this.now.peek().at !== 'idle') return false;
     const { sheet, pointer, at, tool } = o;
@@ -85,7 +85,7 @@ export class InkGesture {
     if (tool === 'text') {
       this.now.value = { at: 'typing', sheet, note: { ...base, ...at, text: '' } };
     } else if (tool === 'eraser') {
-      this.now.value = { at: 'erasing', sheet, pointer, taken: new Set() };
+      this.now.value = { at: 'erasing', sheet, pointer, pen: !!o.pen, taken: new Set() };
       this.eraseAt(at);
     } else {
       const width = tool === 'marker' ? MARKER_WIDTH : PEN_WIDTH;

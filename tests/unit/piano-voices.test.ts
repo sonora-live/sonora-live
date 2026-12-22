@@ -146,4 +146,38 @@ describe('how notes end', () => {
     expect(tau).toBeGreaterThan(0.5);
     expect(sources[0].stopped).toBeNull();
   });
+
+  it('"all notes off" lets the keys go; what the pedal holds rings on, and the pedal is still down', () => {
+    const p = new Piano();
+    p.setSound('teacher', 'strings');
+    p.midi([0xb0, 64, 127], 'teacher');
+    p.midi([0x90, 60, 100], 'teacher');
+    p.midi([0x80, 60, 0], 'teacher');
+    p.midi([0x90, 64, 100], 'teacher');
+    p.midi([0xb0, 123, 0], 'teacher');
+    const [first, second] = [sources[0], sources.at(-1)!];
+    expect([first.stopped, second.stopped]).toEqual([null, null]);
+    p.midi([0xb0, 64, 0], 'teacher');
+    expect(first.stopped).not.toBeNull();
+    expect(second.stopped).not.toBeNull();
+  });
+
+  it('"all sound off" silences what the pedal holds too', () => {
+    const p = new Piano();
+    p.setSound('teacher', 'strings');
+    p.midi([0xb0, 64, 127], 'teacher');
+    p.midi([0x90, 60, 100], 'teacher');
+    p.midi([0x80, 60, 0], 'teacher');
+    p.midi([0xb0, 120, 0], 'teacher');
+    expect(sources[0].stopped).not.toBeNull();
+  });
+
+  it('far more notes than there are voices, all at once: the oldest give way', () => {
+    const p = new Piano();
+    p.midi([0xb0, 64, 127], 'teacher');
+    for (let i = 0; i < 200; i++) p.midi([0x90, 21 + ((i * 7) % 88), 100], 'teacher');
+    // (its simpler tone here: a source ends by itself after some seconds, one that gives way at once)
+    expect(sources.filter((s) => s.stopped! > 0.05).length).toBeLessThanOrEqual(96);
+    expect(sources.at(-1)!.stopped).toBeGreaterThan(0.05);
+  });
 });

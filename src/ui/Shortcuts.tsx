@@ -10,7 +10,7 @@ import { t } from '../app/i18n.ts';
 import { Sheet } from './common.tsx';
 import { menu, sheet, toggleChat } from './state.ts';
 import { shown, toggleMusic } from './Music.tsx';
-import { letterOf, pressedIn, typesText, usesArrows } from './keys.ts';
+import { letterOf, pressedIn, pressedWithSpace, typesText, usesArrows } from './keys.ts';
 import { scoreShown, tool } from './Score.tsx';
 
 /** the computer keyboard plays the on-screen piano: its letters are notes */
@@ -117,7 +117,8 @@ export function handleKey(e: KeyboardEvent): boolean {
       session.metronome.toggle();
       return true;
     case 'Space': {
-      // a focused button keeps its own Space
+      // a focused button keeps its own Space, and so does a box to tick reached with the keys
+      if (pressedWithSpace(on)) return false;
       if ((on as HTMLElement | null)?.closest?.('button, a, [role=button], [role=switch]')) return false;
       const b = session.backing;
       if (!b.track.peek() || !b.canControl || session.controlsHeld.peek()) return false;

@@ -138,6 +138,17 @@ describe('the eraser', () => {
   });
 });
 
+describe('the eraser', () => {
+  it('goes to the pen when a palm lay down first, and nothing under the palm is erased', () => {
+    const erase = { tool: 'eraser', sheet: page(0) } as const;
+    hand.down({ ...erase, pointer: 1, at: at(0.5, 0.5) });
+    expect(hand.down({ ...erase, pointer: 2, pen: true, at: at(0.5, 0.2) })).toBe(true);
+    hand.up(2, page(0));
+    hand.up(1, page(0));
+    expect(done).toEqual(['erase a']);
+  });
+});
+
 describe('a text', () => {
   const type = (text: string, x = 0.5) => {
     hand.down({ pointer: 1, tool: 'text', sheet: page(0), at: at(x, 0.5) });

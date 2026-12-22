@@ -1,0 +1,123 @@
+// The music tools on the screen: which of them show, and who gets the Space bar.
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { browserGlobals, loadTab, Tab } from './support/browser.ts';
+import { Page } from './support/pages.ts';
+
+browserGlobals();
+const page = new Page('Leo');
+const { window } = loadTab(new Tab('https://lesson.test/?relay=public#ABC234'), page) as unknown as {
+  window: EventTarget & Record<string, unknown>;
+};
+window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+const inPage = (f: () => Promise<void> | void) => () => page.run(f);
+
+type Strip = typeof import('../../src/ui/Music.tsx');
+type Session = (typeof import('../../src/app/session.ts'))['session'];
+let strip: Strip;
+let session: Session;
+beforeAll(
+  inPage(async () => {
+    strip = await import('../../src/ui/Music.tsx');
+    ({ session } = await import('../../src/app/session.ts'));
+  }),
+);
+
+describe('the strip, once closed', () => {
+  const metronome = (running: boolean) => {
+    const { shared } = session.metronome;
+    shared.value = { ...shared.value, running };
+  };
+  beforeEach(
+    inPage(() => {
+      metronome(true);
+      strip.closeMusic();
+      expect(strip.stripShown.value).toBe(false);
+    }),
+  );
+
+  it(
+    'comes out again when the metronome is started again, by anyone',
+    inPage(() => {
+      metronome(false);
+      expect(strip.stripShown.value).toBe(false);
+      metronome(true);
+      expect(strip.shown.value.metronome).toBe(true);
+    }),
+  );
+
+  it(
+    'and for a new track, or a video, not for the same one',
+    inPage(() => {
+      const { shared } = session.backing;
+      shared.value = { ...shared.value, id: 'etude' } as typeof shared.value;
+      expect(strip.shown.value.track).toBe(true);
+      strip.closeMusic();
+      shared.value = { ...shared.value, playing: true };
+      expect(strip.shown.value.track).toBe(false);
+      const video = session.video.shared;
+      video.value = { ...video.value, id: 'dQw4w9WgXcQ' } as typeof video.value;
+      expect(strip.shown.value.track).toBe(true);
+    }),
+  );
+});
+
+it(
+  'the piano keys, switched on or off: they do as asked, at once',
+  inPage(() => {
+    strip.setKeys(true);
+    expect(strip.shown.value.keys).toBe(true);
+    strip.setKeys(false);
+    expect(strip.shown.value.keys).toBe(false);
+  }),
+);
+
+describe('Space, with a track loaded', () => {
+  const box = {
+    tagName: 'INPUT',
+    type: 'checkbox',
+    closest: () => null,
+    matches: (s: string) => s.includes('[type=checkbox]'),
+  } as unknown as HTMLElement;
+  const event = (type: string, more: object) => Object.assign(new Event(type), more);
+  const focus = () => {
+    const e = event('focusin', {});
+    Object.defineProperty(e, 'target', { value: box });
+    window.dispatchEvent(e);
+  };
+  const space = async () => {
+    const { handleKey } = await import('../../src/ui/Shortcuts.tsx');
+    return handleKey({
+      key: ' ',
+      code: 'Space',
+      target: box,
+      composedPath: () => [box],
+    } as unknown as KeyboardEvent);
+  };
+  beforeEach(
+    inPage(() => {
+      vi.spyOn(session.backing.track, 'peek').mockReturnValue({} as never);
+      vi.spyOn(session.backing, 'play').mockImplementation(() => {});
+      vi.spyOn(session.backing, 'pause').mockImplementation(() => {});
+    }),
+  );
+
+  it(
+    'ticks the box reached with the Tab key',
+    inPage(async () => {
+      window.dispatchEvent(event('keydown', { key: 'Tab' }));
+      focus();
+      expect(await space()).toBe(false);
+    }),
+  );
+
+  it(
+    'plays the track after a click on a box, also once a letter was typed',
+    inPage(async () => {
+      window.dispatchEvent(event('keydown', { key: 'Tab' }));
+      window.dispatchEvent(event('pointerdown', {}));
+      focus();
+      window.dispatchEvent(event('keydown', { key: 'a' }));
+      expect(await space()).toBe(true);
+    }),
+  );
+});

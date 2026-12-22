@@ -18,6 +18,7 @@ import { settings, update, updateMidi } from '../app/settings.ts';
 import { BLUEFY_IOS, browser, browserName, os, PERFECT_BT_MIDI, WEB_MIDI_BROWSER_IOS } from '../app/platform.ts';
 import type { PlayOn } from '../midi/hub.ts';
 import { Rich, Seg, Sheet, ToggleRow } from './common.tsx';
+import { setKeys, shown } from './Music.tsx';
 import { sheet } from './state.ts';
 
 const soundName = (x: InstrumentSound) =>
@@ -404,8 +405,8 @@ export function MidiSheet() {
           <ToggleRow
             title={t('Show the piano keys')}
             sub={t("Everyone's notes light up in their colour; click or touch to play.")}
-            checked={s.keyboard}
-            onChange={(v) => updateMidi({ keyboard: v })}
+            checked={shown.value.keys}
+            onChange={setKeys}
           />
           {target === 'piano' && (
             <ToggleRow

@@ -221,7 +221,8 @@ export class Piano {
       if (m[1] === 64) this.sustain(player, m[2]);
       else if (m[1] === 66) this.sostenuto(player, m[2] >= 64);
       else if (m[1] === 67) this.pedal(player).soft = m[2] >= 64;
-      else if (m[1] === 120 || m[1] === 123) this.allOff(player);
+      else if (m[1] === 123) this.keysUp(player);
+      else if (m[1] === 120) this.silence(player);
     }
   }
 
@@ -341,8 +342,13 @@ export class Piano {
       }
     };
     if (this.voices.length > MAX_VOICES) {
-      // steal the oldest voice, preferring released ones, and stop it now (a release may still have seconds to go)
-      const victim = this.voices.find((x) => x.releasing) ?? this.voices[0];
+      // steal the oldest voice, preferring released ones, and stop it now (a release may still have seconds to go).
+      // Nobody knows it any more: the next one of the same chord takes another
+      const i = Math.max(
+        0,
+        this.voices.findIndex((x) => x.releasing),
+      );
+      const [victim] = this.voices.splice(i, 1);
       const now = this.ctx!.currentTime;
       try {
         victim.releasing = true;
@@ -432,11 +438,21 @@ export class Piano {
     }
   }
 
-  /** Silence everything one player sounds (or everybody). */
+  /** "All notes off": every key is released, and what the pedals hold rings on. */
+  private keysUp(player: string): void {
+    const held = this.voices.filter((v) => v.player === player && v.keyDown).map((v) => v.note);
+    for (const n of new Set(held)) this.noteOff(n, player);
+  }
+
+  /** "All sound off": nothing rings on, wherever the pedals are. */
+  private silence(player?: string): void {
+    const now = this.ctx?.currentTime ?? 0;
+    for (const v of [...this.voices]) if (!player || v.player === player) this.release(v, now, 0.08);
+  }
+
+  /** Silence everything one player sounds (or everybody), and forget their pedals: they left, or play elsewhere. */
   allOff(player?: string): void {
-    const ctx = this.ctx;
-    if (!ctx) return;
-    for (const v of [...this.voices]) if (!player || v.player === player) this.release(v, ctx.currentTime, 0.08);
+    this.silence(player);
     if (player) this.pedals.delete(player);
     else this.pedals.clear();
   }

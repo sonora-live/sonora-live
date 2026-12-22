@@ -30,6 +30,24 @@ export function typesText(t: EventTarget | null): boolean {
   return false;
 }
 
+let tabbing = false;
+let tabbed: EventTarget | null = null;
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', (e) => (tabbing = e.key === 'Tab'), true);
+  window.addEventListener('pointerdown', () => (tabbing = false), true);
+  window.addEventListener('focusin', (e) => (tabbed = tabbing ? e.target : null), true);
+}
+
+const PRESSED = 'button, a, summary, select, [type=checkbox], [type=radio], [role=button], [role=switch], [role=tab]';
+
+/**
+ * `t` was reached with the Tab key, and Space is how one presses it: it is not the pedal there, nor Play. (Reached
+ * with a click, it is: `:focus-visible` does not tell, Chrome sets it at the next letter typed.)
+ */
+export function pressedWithSpace(t: EventTarget | null): boolean {
+  return !!t && t === tabbed && !!(t as HTMLElement).matches?.(PRESSED);
+}
+
 /** `t` uses the arrow keys itself (a slider, a list): they are not shortcuts there. */
 export function usesArrows(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;

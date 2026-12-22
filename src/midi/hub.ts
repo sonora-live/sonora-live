@@ -12,7 +12,8 @@
 // microphone's piano they belong to. Each peer's notes can wait that difference (setDelay), in order.
 //
 // Where the others' notes sound (`target`: the instrument, the built-in piano, nowhere) follows the setting and what
-// is plugged in. Whatever changes it, the old place is silenced at that moment, here and nowhere else.
+// is plugged in. Whatever changes it, the old place is silenced at that moment, here and nowhere else, and the new one
+// is told where the others' pedals are (held for a whole phrase, they may not move again for long).
 
 import { computed, effect, signal, untracked } from '@preact/signals';
 import { MidiDevices } from './devices.ts';
@@ -55,6 +56,12 @@ export class MidiHub {
     const p = this.playOn.value;
     return p === 'off' || p === 'piano' ? p : this.devices.hasOutput.value ? 'instrument' : 'piano';
   });
+  /** the instrument that can sound the others' notes, if there is one: another object, another instrument */
+  private output = computed<object | null>(() => {
+    const s = this.devices.selected.value;
+    if (!this.devices.hasOutput.value) return null;
+    return s.kind === 'port' ? s.output : s.kind === 'bluetooth' ? s.ble : null;
+  });
   private unwatch: () => void;
 
   constructor() {
@@ -68,13 +75,20 @@ export class MidiHub {
     };
     // the setting (here, or changed by someone else), an instrument plugged in or gone: the old place falls silent
     let was = this.place.peek();
+    let on = this.output.peek();
     this.unwatch = effect(() => {
       const now = this.place.value;
-      if (now === was) return;
+      const output = this.output.value;
+      const moved = now !== was;
+      const other = now === 'instrument' && output !== on;
       was = now;
+      on = output;
       untracked(() => {
-        this.releaseInstrument();
-        for (const id of this.remote.keys()) this.piano.allOff(id);
+        if (moved) {
+          this.releaseInstrument();
+          for (const id of this.remote.keys()) this.piano.allOff(id);
+        }
+        if (moved || other) this.carryPedals();
       });
     });
   }
@@ -101,6 +115,12 @@ export class MidiHub {
     if (ch === this.outChannel.peek()) return;
     this.releaseInstrument();
     this.outChannel.value = ch;
+    this.carryPedals();
+  }
+
+  /** The others' pedals, where their notes sound from now on. */
+  private carryPedals(): void {
+    for (const [id, { played }] of this.remote) for (const m of played.pedalsDown()) this.route(m, id);
   }
 
   /** The instrument went away mid-phrase: its key and pedal releases will never come, so send them now. */

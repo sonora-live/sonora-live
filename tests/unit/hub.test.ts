@@ -234,6 +234,43 @@ describe('MIDI in time: they stop, or play fast', () => {
   });
 });
 
+describe('the others’ pedal, held while their sound moves', () => {
+  it('is down on the instrument plugged in meanwhile, on another one, and on another channel', () => {
+    const { hub, sent, play } = setup();
+    hub.playOn.value = 'auto';
+    hub.devices.selected.value = { kind: 'none' };
+    play([0xb0, 64, 127]);
+    sent.length = 0;
+    const first = instrument('P-45');
+    hub.devices.selected.value = first.port;
+    expect(first.sent).toEqual([[0xb0, 64, 127]]);
+    hub.setOutChannel(3);
+    expect(first.sent.slice(1)).toEqual([
+      [0xb0, 64, 0],
+      [0xb2, 64, 127],
+    ]);
+    const second = instrument('CLP-735');
+    hub.devices.selected.value = second.port;
+    expect(second.sent).toEqual([[0xb2, 64, 127]]);
+  });
+
+  it('and nothing is sent when nothing is held', () => {
+    const { hub, play } = setup();
+    play([0xb0, 64, 127]);
+    play([0xb0, 64, 0]);
+    const other = instrument('CLP-735');
+    hub.devices.selected.value = other.port;
+    expect(other.sent).toEqual([]);
+  });
+});
+
+it('someone who leaves in the middle of a pitch bend does not leave the instrument out of tune', () => {
+  const { hub, sent, play } = setup();
+  play([0xe0, 0, 80]);
+  hub.peerGone('teacher');
+  expect(sent.at(-1)).toEqual([0xe0, 0, 64]);
+});
+
 describe('MIDI in time: hidden page and late messages', () => {
   it('when the page is hidden, what was waiting plays first, in order (no hanging note)', () => {
     vi.useFakeTimers();
