@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 import { FileMusic, FileText, Trash2 } from 'lucide-preact';
-import { t } from '../app/i18n.ts';
+import { t, tn } from '../app/i18n.ts';
 import {
   fetchItem,
   forget,
@@ -66,12 +66,11 @@ export function LibrarySection() {
       <h3>{t('Library on this device')}</h3>
       <p class="lead" style="font-size:13px">
         {items.length
-          ? t(
+          ? tn(
+              items.length,
+              '{n} file, {size}: the tracks and scores of your lessons, kept here to reopen with one tap. Never uploaded.',
               '{n} files, {size}: the tracks and scores of your lessons, kept here to reopen with one tap. Never uploaded.',
-              {
-                n: items.length,
-                size: size(librarySize(items)),
-              },
+              { size: size(librarySize(items)) },
             )
           : t('The tracks and scores of your lessons will be kept here, to reopen with one tap. Never uploaded.')}
       </p>

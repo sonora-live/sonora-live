@@ -226,11 +226,31 @@ describe('the app’s own echo cancelling on a phone', () => {
     // back, and the sound is still not given back: now the browser’s echo cancelling stands in
     back();
     ana.back();
-    await pass(1000);
+    await pass(4000);
     expect(cancelled(ana)).toEqual([true]);
     expect(media.sentAudio.peek()?.readyState).toBe('live');
     FakeContext.engine.change('running');
     await pass(1000);
+    expect(cancelled(ana)).toEqual([false]);
+  });
+});
+
+describe('back from another app on a phone', () => {
+  it('whose sound comes back a moment later: the microphone is not cut', async () => {
+    const { ana } = await alone({}, { ...PHONE });
+    ana.hide();
+    FakeContext.starts = 'never';
+    FakeContext.engine.change('interrupted');
+    await pass(10_000);
+    let asked = 0;
+    const devices = ana.page.run(() => navigator.mediaDevices);
+    const real = devices.getUserMedia;
+    devices.getUserMedia = (c) => (asked++, real(c));
+    ana.back();
+    await pass(500);
+    FakeContext.engine.change('running');
+    await pass(10_000);
+    expect(asked).toBe(0);
     expect(cancelled(ana)).toEqual([false]);
   });
 });

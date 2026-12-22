@@ -247,8 +247,8 @@ depends on what the browser allows:
 - **Testing with two devices in the same room?** Each microphone hears the other device's speakers directly, and
   no echo cancelling can remove that: it howls. Use headphones on at least one, or separate rooms.
 - **Cable or 5 GHz Wi-Fi** beats a crowded 2.4 GHz network; the connection panel shows what you get.
-- **Point a second camera at the keys**: a webcam above the keyboard (*Settings → Video → Second camera*), or a phone
-  that joins by scanning the observer's QR code (share sheet).
+- **Point a second camera at the keys**: a webcam above the keyboard (*Settings → Video*), or a phone (*More → A phone
+  as a camera*: it sends its picture only, so it cannot howl, and takes no place in the room).
 - **Teaching on a digital piano?** Connect it on both sides: you play to each other's instruments, and the microphones
   switch to voice only so you can talk over the music (one switch in the MIDI panel keeps the piano in the microphone).
 - **Microphone too loud?** If the meter says *Too loud* on forte passages, lower the input level in the system's sound
@@ -420,7 +420,8 @@ Releases reach everyone without a forced refresh, although GitHub Pages caches e
 keeps an offline copy: every file's URL changes with its content (Vite's hashed names, and `?v=<hash>` on the icons,
 emoji names and piano samples, by [`tools/versioning.ts`](tools/versioning.ts)), the service worker fetches pages from
 the network first, and each build writes its id into `index.html` and `version.json`, which the running app compares
-([`src/app/update.ts`](src/app/update.ts)) at start-up, every 5 minutes and when it comes back to the foreground.
+([`src/app/update.ts`](src/app/update.ts)) at start-up, every 5 minutes and when it comes back to the foreground. A
+lesson keeps the version it began with, with all its files, to its end.
 
 ### Strict networks: add a TURN relay
 

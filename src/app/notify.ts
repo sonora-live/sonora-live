@@ -24,13 +24,14 @@ export function toast(t: Omit<Toast, 'id' | 'timeout'> & { timeout?: number; key
   const id = nextId++;
   const item: Toast = { id, timeout: t.timeout ?? (t.action ? 9000 : 4500), ...t };
   // the same message again replaces the previous one
-  toasts.value = [...toasts.value.filter((x) => x.title !== t.title || x.kind !== t.kind), item].slice(-4);
+  // (looked at, not read: an effect that says something would run again at every other message)
+  toasts.value = [...toasts.peek().filter((x) => x.title !== t.title || x.kind !== t.kind), item].slice(-4);
   if (item.timeout > 0) setTimeout(() => dismiss(id), item.timeout);
   return id;
 }
 
 export function dismiss(id: number): void {
-  toasts.value = toasts.value.filter((t) => t.id !== id);
+  toasts.value = toasts.peek().filter((t) => t.id !== id);
 }
 
 // ------------------------------------------------------------------------------------------------- chimes

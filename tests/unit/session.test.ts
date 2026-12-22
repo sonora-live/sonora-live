@@ -204,9 +204,9 @@ describe('what the screen says of the room', () => {
 });
 
 // The same idea as in lesson.test.ts, with everything the session holds on to: fewer, for they take longer.
-describe('a phone used as a second camera', () => {
-  const pictures = (v: Visitor) => v.session.peers.peek().filter((p) => p.link === 'connected').length;
+const pictures = (v: Visitor) => v.session.peers.peek().filter((p) => p.link === 'connected').length;
 
+describe('a phone used as a second camera', () => {
   it('set up before the lesson: the student who comes then sees it', async () => {
     const app = new App();
     const ana = await app.enter('Ana');
@@ -233,6 +233,37 @@ describe('a phone used as a second camera', () => {
     expect(ana.session.knocks.peek()).toEqual([]);
     app.paths.blocked = false;
     await app.until(() => pictures(ben) === 2, 20_000);
+  });
+});
+
+describe('the owner of a phone that was lent as a camera', () => {
+  it('teaches from it the day after: from the front, and not muted', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    const phone = await app.phone('Ana’s phone', ana);
+    await app.until(() => pictures(ana) === 1);
+    expect(phone.session.media.facing.peek()).toBe('environment');
+    phone.close();
+    for (const code of [ana.code, 'XYZ789']) {
+      Object.assign(phone.tab.location, { search: '?relay=public', hash: `#${code}` });
+      phone.tab.location.href = `https://lesson.test/?relay=public#${code}`;
+      await phone.load();
+      const { facing, micOn } = phone.session.media;
+      expect([facing.peek(), micOn.peek()], code).toEqual(['user', true]);
+      phone.close();
+    }
+  });
+});
+
+describe('a blurred background that cannot be had', () => {
+  it('is said: the others see the room', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana', '', { blur: true });
+    await pass(3000);
+    expect(ana.session.media.blur.peek()).toBe('failed');
+    expect(ana.toasts).toContain('Your background is not blurred');
+    // (it is tried again in the next lesson)
+    expect(ana.settings.peek().blur).toBe(true);
   });
 });
 

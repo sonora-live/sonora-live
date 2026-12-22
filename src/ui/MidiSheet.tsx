@@ -446,15 +446,6 @@ export function MidiSheet() {
           </div>
         </div>
       )}
-
-      <div class="hint">
-        <Piano />
-        <span>
-          {t(
-            'With sound mode on Auto, your microphone switches to voice mode while your piano travels as MIDI: talking stays clear and the piano is not sent twice.',
-          )}
-        </span>
-      </div>
     </Sheet>
   );
 }

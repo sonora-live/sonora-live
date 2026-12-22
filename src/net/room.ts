@@ -35,7 +35,7 @@ import type { Relay } from './relay.ts';
 
 export const ROOM_PROTOCOL = 2;
 
-/** a musician plays and talks; an observer (a parent, a guest, a phone as a second camera) mostly watches */
+/** a musician plays and talks; an observer (a parent, a guest) mostly watches */
 export type Role = 'player' | 'observer';
 
 export interface MemberInfo {

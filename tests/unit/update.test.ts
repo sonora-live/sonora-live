@@ -89,6 +89,27 @@ describe('a new release', () => {
   });
 });
 
+describe('the offline copy', () => {
+  it('is not renewed during a lesson: it would throw away files the lesson has not loaded yet', async () => {
+    const update = vi.fn(async () => {});
+    const registration = { update };
+    const serviceWorker = { register: async () => registration, getRegistration: async () => registration };
+    vi.stubGlobal('navigator', { serviceWorker });
+    online = 'old';
+    const where = await open('lobby');
+    where.value = 'room';
+    online = 'new';
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(update).not.toHaveBeenCalled();
+    // nor on the way to a lesson: the page about to be loaded again looks for it by itself
+    where.value = 'lobby';
+    await vi.advanceTimersByTimeAsync(refreshMs / 2);
+    where.value = 'room';
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect([update.mock.calls.length, reload.mock.calls.length]).toEqual([0, 0]);
+  });
+});
+
 describe('a lesson the browser brings back (a swipe back to it)', () => {
   const back = (persisted: boolean) => heard.get('pageshow')!({ persisted });
 

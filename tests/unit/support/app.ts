@@ -23,7 +23,9 @@ import { World, type Someone } from './world.ts';
 export class Visitor implements Someone {
   page!: Page;
   session!: Session;
-  private settings!: typeof settings;
+  /** what popped up on their screen since the page was loaded */
+  toasts: string[] = [];
+  settings!: typeof settings;
   private globals: Record<string, unknown> = {};
 
   constructor(
@@ -42,10 +44,16 @@ export class Visitor implements Someone {
     this.page = new Page(this.name);
     this.globals = loadTab(this.tab, this.page);
     vi.resetModules();
-    const [app, preferences] = await this.page.run(() =>
-      Promise.all([import('../../../src/app/session.ts'), import('../../../src/app/settings.ts')]),
+    const [app, preferences, notes] = await this.page.run(() =>
+      Promise.all([
+        import('../../../src/app/session.ts'),
+        import('../../../src/app/settings.ts'),
+        import('../../../src/app/notify.ts'),
+      ]),
     );
     this.session = app.session;
+    this.toasts = [];
+    notes.toasts.subscribe((list) => void this.toasts.push(...list.map((x) => x.title)));
     this.settings = preferences.settings;
     this.do((s) => {
       s.boot();

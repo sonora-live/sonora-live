@@ -54,7 +54,8 @@ E2E_FIREFOX=1 npm run e2e -- --project firefox # after `npx playwright install f
    place, and everything else about it is derived (`computed`). No second boolean that must be kept in step.
    They are all listed in [docs/state-machines.md](docs/state-machines.md): read it before changing one, and update it.
 6. **Read the one setting you need** in an effect (`field(...)` in `session.ts`): `settings.value` changes many times a
-   second while a slider is dragged.
+   second while a slider is dragged. And a function that changes a signal looks at it with `peek()`: with `.value`, an
+   effect that calls it runs again because of its own change.
 7. **Two versions meet in one lesson** (someone's page is a day old). A message gains fields and new kinds; an existing
    field never changes its meaning; what is unknown is ignored. Whatever comes from another person is checked
    (`valid…` functions) and cut to size before it is used.

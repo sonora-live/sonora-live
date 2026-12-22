@@ -299,8 +299,6 @@ export const DE: Record<string, string> = {
   'No MIDI instrument': 'Kein MIDI-Instrument',
   'hears your MIDI': 'hört dein MIDI',
   'MIDI sound off': 'MIDI-Ton aus',
-  'With sound mode on Auto, your microphone switches to voice mode while your piano travels as MIDI: talking stays clear and the piano is not sent twice.':
-    'Steht der Klangmodus auf Auto, wechselt dein Mikrofon in den Sprachmodus, während dein Klavier als MIDI übertragen wird: Sprache bleibt klar, und das Klavier kommt nicht doppelt an.',
   'This room': 'Dieser Raum',
   'Limit to {n} people': 'Auf {n} Personen begrenzen',
   'Others have to knock; someone inside can let them in. Change the size from the lock in the top bar.':
@@ -562,14 +560,14 @@ export const DE: Record<string, string> = {
   'Scan with a phone or tablet to join this room.': 'Mit Handy oder Tablet scannen, um diesem Raum beizutreten.',
   'Enter your name and enter the room.': 'Gib deinen Namen ein und betritt den Raum.',
   'They open it, and you see and hear each other.': 'Sie öffnet ihn, und ihr seht und hört euch.',
-  'You are joining to watch and listen: a parent, a guest, or a phone as a second camera.':
-    'Du trittst zum Zuschauen und Zuhören bei: als Elternteil, Gast oder als Handy für eine zweite Kamera.',
+  'You are joining to watch and listen, for example as a parent or a guest.':
+    'Du trittst zum Zuschauen und Zuhören bei, zum Beispiel als Elternteil oder Gast.',
   'Join as a musician instead': 'Lieber als Musiker beitreten',
   'They open the link, or type the code on Sonora Live, and appear here.':
     'Sie öffnen den Link oder geben den Code bei Sonora Live ein und erscheinen hier.',
-  'To watch: a parent, a guest, a second camera': 'Zum Zuschauen: Eltern, Gäste, eine zweite Kamera',
-  'With this link they watch and listen, without being asked to play. Scan it with a phone to add a second camera, for example pointed at the keys.':
-    'Mit diesem Link schaut und hört man zu, ohne zum Spielen aufgefordert zu werden. Scanne ihn mit einem Handy, um eine zweite Kamera hinzuzufügen, zum Beispiel auf die Tasten gerichtet.',
+  'To watch: a parent, a guest': 'Zum Zuschauen: Eltern, Gäste',
+  'With this link they watch and listen, without being asked to play. (To film the keys with a phone: “A phone as a camera”, under More.)':
+    'Mit diesem Link schaut und hört man zu, ohne zum Spielen aufgefordert zu werden. (Um die Tasten mit einem Handy zu filmen: „Handy als Kamera“ unter „Mehr“.)',
   'Copy the link to watch': 'Link zum Zuschauen kopieren',
   'Waiting for the musicians': 'Warte auf die Musiker',
   'Invite your student or your teacher': 'Lade deinen Schüler oder Lehrer ein',
@@ -878,8 +876,8 @@ export const DE: Record<string, string> = {
   'No end': 'Ohne Ende',
   'No score open. A PDF or a photo of the page: everyone sees it, and can write on it.':
     'Keine Noten offen. Ein PDF oder ein Foto der Seite: Alle sehen sie und können darauf schreiben.',
-  'Not possible in this browser: try an up-to-date Chrome, Edge or Firefox.':
-    'In diesem Browser nicht möglich: Versuch ein aktuelles Chrome, Edge oder Firefox.',
+  'The blur could not start: check the connection, or try an up-to-date Chrome, Edge or Firefox.':
+    'Das Weichzeichnen konnte nicht starten: Prüfe die Verbindung oder versuch ein aktuelles Chrome, Edge oder Firefox.',
   'Only for you, in the top bar: the time since the lesson started, or the time left, with a soft chime five minutes before the end.':
     'Nur für dich, oben in der Leiste: die Zeit seit Unterrichtsbeginn oder die verbleibende Zeit, mit einem sanften Ton fünf Minuten vor Schluss.',
   'Open a score': 'Noten öffnen',
@@ -899,6 +897,8 @@ export const DE: Record<string, string> = {
   'YouTube could not be reached from here.': 'YouTube ist von hier aus nicht erreichbar.',
   'YouTube video': 'YouTube-Video',
   '{name} shared a YouTube video': '{name} hat ein YouTube-Video geteilt',
+  '{n} file, {size}: the tracks and scores of your lessons, kept here to reopen with one tap. Never uploaded.':
+    '{n} Datei, {size}: die Spuren und Noten deines Unterrichts, hier aufbewahrt, mit einem Tipp wieder offen. Nie hochgeladen.',
   '{n} files, {size}: the tracks and scores of your lessons, kept here to reopen with one tap. Never uploaded.':
     '{n} Dateien, {size}: die Spuren und Noten deines Unterrichts, hier aufbewahrt, mit einem Tipp wieder offen. Nie hochgeladen.',
   '{n} min': '{n} Min.',
@@ -917,7 +917,7 @@ export const DE: Record<string, string> = {
   'Show all {n}': 'Alle {n} anzeigen',
   'Studio sound: nothing processed, the lowest delay. Wired is best: Bluetooth adds some.':
     'Studioklang: nichts wird bearbeitet, die kürzeste Verzögerung. Am besten mit Kabel: Bluetooth fügt etwas hinzu.',
-  'Your background is not blurred any more': 'Dein Hintergrund ist nicht mehr weichgezeichnet',
+  'Your background is not blurred': 'Dein Hintergrund ist nicht weichgezeichnet',
   'This device could not keep up, and the lesson comes first.':
     'Dieses Gerät kam nicht hinterher, und der Unterricht geht vor.',
   'Turned off: this device could not keep up, and the lesson comes first.':

@@ -137,7 +137,7 @@ export class MidiHub {
     if (this.raf) return;
     this.raf = requestAnimationFrame(() => {
       this.raf = 0;
-      this.version.value++;
+      this.version.value = this.version.peek() + 1;
     });
   }
 

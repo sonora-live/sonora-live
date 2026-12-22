@@ -400,7 +400,7 @@ export function Lobby() {
             <div class="hint" data-testid="watching">
               <RoleIcon role="observer" size={18} />
               <span>
-                {t('You are joining to watch and listen: a parent, a guest, or a phone as a second camera.')}{' '}
+                {t('You are joining to watch and listen, for example as a parent or a guest.')}{' '}
                 <a class="link-btn" href={`${location.pathname}${location.hash}`}>
                   {t('Join as a musician instead')}
                 </a>

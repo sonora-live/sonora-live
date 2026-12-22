@@ -4,7 +4,7 @@ import { settings } from '../app/settings.ts';
 import { prettyCode } from '../net/code.ts';
 import { copyText } from './common.tsx';
 
-/** The room's link; `watch`: the link for observers (a parent, a guest, a phone as a second camera). */
+/** The room's link; `watch`: the link for observers (a parent, a guest). */
 export function roomLink(code: string, watch = false): string {
   return `${location.origin}${location.pathname}${watch ? '?watch' : ''}#${code}`;
 }

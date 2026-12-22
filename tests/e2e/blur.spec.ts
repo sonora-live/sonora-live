@@ -1,0 +1,71 @@
+// The blurred background as it is sent, in browsers whose canvas has filters and in those whose has none (Safari). The
+// segmentation is a stand-in that sees nobody: the whole picture is background. (The real one: lesson.spec.ts.)
+
+import { expect, test } from '@playwright/test';
+import { closeAll, media } from './media.ts';
+import { enter, Q } from './people.ts';
+
+test.afterEach(closeAll);
+
+for (const filters of [true, false])
+  test(`the room cannot be recognised behind one, in a browser ${filters ? 'with' : 'without'} canvas filters`, async ({
+    browser,
+  }) => {
+    const ctx = await browser.newContext({ permissions: media() });
+    await ctx.addInitScript((filters) => {
+      if (!filters) delete (CanvasRenderingContext2D.prototype as { filter?: string }).filter;
+      localStorage.setItem('sonora.settings.v1', JSON.stringify({ name: 'Clara', blur: true }));
+      const nobody = document.createElement('canvas');
+      nobody.width = 256;
+      nobody.height = 144;
+      nobody.getContext('2d');
+      type Result = { segmentationMask: HTMLCanvasElement };
+      class Segmentation {
+        private done: (r: Result) => void = () => {};
+        setOptions() {}
+        onResults(f: (r: Result) => void) {
+          this.done = f;
+        }
+        async initialize() {}
+        async close() {}
+        async send() {
+          this.done({ segmentationMask: nobody });
+        }
+      }
+      Object.assign(window, { SelfieSegmentation: Segmentation });
+    }, filters);
+    const p = await ctx.newPage();
+    await p.goto(`/${Q}`);
+    await enter(p);
+    /** the sharpest edge in a picture: the largest step of brightness between two points next to each other */
+    const sharpest = (which: 'video' | 'sentVideo') =>
+      p.evaluate(async (which) => {
+        type M = Record<string, { value: MediaStreamTrack | null }>;
+        const track = (window as unknown as { sonora: { media: M } }).sonora.media[which].value;
+        if (!track) return -1;
+        const v = document.createElement('video');
+        v.muted = true;
+        v.srcObject = new MediaStream([track]);
+        await v.play();
+        const c = document.createElement('canvas');
+        c.width = v.videoWidth;
+        c.height = v.videoHeight;
+        const g = c.getContext('2d')!;
+        g.drawImage(v, 0, 0);
+        const { data } = g.getImageData(0, 0, c.width, c.height);
+        let most = 0;
+        for (let i = 0; i < data.length - 4; i += 4)
+          if ((i / 4 + 1) % c.width) most = Math.max(most, Math.abs(data[i + 1] - data[i + 5]));
+        return most;
+      }, which);
+    const blur = () =>
+      p.evaluate(
+        () => (window as unknown as { sonora: { media: { blur: { value: string } } } }).sonora.media.blur.value,
+      );
+    await expect.poll(blur).toBe('on');
+    const [room, sent] = [await sharpest('video'), await sharpest('sentVideo')];
+    console.log('the sharpest edge: in the room', room, 'as sent', sent);
+    expect(room).toBeGreaterThan(60);
+    expect(sent).toBeGreaterThan(0);
+    expect(sent).toBeLessThan(room / 6);
+  });

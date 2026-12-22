@@ -80,6 +80,8 @@ const ONE_CAPTURE = isMobile || browser === 'safari';
 
 /** a microphone something else had is tried again after this long */
 const AGAIN_MS = 1500;
+/** back on the page, an audio engine that was interrupted has this long to run again */
+const BACK_MS = 2000;
 /** a microphone silenced by the system for this long is said to be (phones silence it for moments) */
 const SILENT_MS = 3000;
 
@@ -657,8 +659,9 @@ export class LocalMedia {
       if (document.hidden) return;
       this.retryLost('mic', ['none', 'busy', 'other']);
       this.retryLost('cam', ['none', 'busy', 'other']);
-      // (what was put off while it was hidden)
-      void this.settle();
+      // (what was put off while it was hidden; an interrupted engine runs again in a moment: opening the microphone
+      // for the browser's echo cancelling, and again for the app's, would only cut the sound twice)
+      setTimeout(() => void this.settle(), BACK_MS);
     };
     document.addEventListener('visibilitychange', again);
     navigator.mediaDevices?.addEventListener?.('devicechange', () => {

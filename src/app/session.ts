@@ -557,6 +557,7 @@ export class Session {
 
   /** Remember this lesson and the microphone's state in it (a rejoin finds it muted again if it was). */
   private noteLesson(): void {
+    if (this.camOf.peek()) return; // (a phone lent as a camera: always muted, whatever its owner does in a lesson)
     try {
       const v = { code: this.code.peek(), micOff: !this.media.micOn.peek(), at: Date.now() };
       localStorage.setItem(LAST_KEY, JSON.stringify(v));
@@ -1276,7 +1277,8 @@ export class Session {
     this.disposers.push(
       effect(() => {
         const f = this.media.facing.value;
-        if (f !== settings.peek().facing) update({ facing: f });
+        // (a phone lent as a camera films with its back one: that is not its owner's choice for their own lessons)
+        if (f !== settings.peek().facing && !this.camOf.peek()) update({ facing: f });
       }),
     );
     // the others' sound through the audio engine while this listener reduces their noise, from plain elements
@@ -1361,16 +1363,20 @@ export class Session {
         this.media.setBlur(blur.value && !this.camOf.peek());
       }),
     );
-    // turned off by itself (the device could not keep up): the setting says so too, and it is not tried again. Said
-    // aloud: the others see the room now
+    // Turned off by itself (the device could not keep up): the setting says so too, and it is not tried again. It
+    // could not start: the next lesson tries again. Either is said aloud: the others see the room
     this.disposers.push(
       effect(() => {
-        if (this.media.blur.value !== 'slow' || !settings.peek().blur) return;
-        update({ blur: false });
+        const blurring = this.media.blur.value;
+        if ((blurring !== 'slow' && blurring !== 'failed') || !settings.peek().blur) return;
+        if (blurring === 'slow') update({ blur: false });
         toast({
           kind: 'warn',
-          title: t('Your background is not blurred any more'),
-          body: t('This device could not keep up, and the lesson comes first.'),
+          title: t('Your background is not blurred'),
+          body:
+            blurring === 'slow'
+              ? t('This device could not keep up, and the lesson comes first.')
+              : t('The blur could not start: check the connection, or try an up-to-date Chrome, Edge or Firefox.'),
         });
       }),
     );

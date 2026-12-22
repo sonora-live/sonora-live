@@ -58,7 +58,7 @@ export class Chat {
     if (this.messages.peek().some((x) => x.id === m.id)) return;
     const list = [...this.messages.peek(), m].sort((a, b) => a.ts - b.ts);
     this.messages.value = list.slice(-500);
-    if (!m.mine && m.kind !== 'system' && !this.visible) this.unread.value++;
+    if (!m.mine && m.kind !== 'system' && !this.visible) this.unread.value = this.unread.peek() + 1;
     if (!m.mine) this.typing.value = this.typing.peek().filter((t) => t.id !== m.from);
   }
 

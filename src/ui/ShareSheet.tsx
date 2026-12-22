@@ -49,14 +49,14 @@ export function ShareSheet() {
       </p>
       <div class="section" data-testid="watch-link">
         <h3>
-          <Eye size={15} style="vertical-align:-2px" /> {t('To watch: a parent, a guest, a second camera')}
+          <Eye size={15} style="vertical-align:-2px" /> {t('To watch: a parent, a guest')}
         </h3>
         <div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">
           <Qr text={watchLink} />
           <div style="display:grid;gap:10px;flex:1;min-width:220px">
             <p class="lead" style="margin:0">
               {t(
-                'With this link they watch and listen, without being asked to play. Scan it with a phone to add a second camera, for example pointed at the keys.',
+                'With this link they watch and listen, without being asked to play. (To film the keys with a phone: “A phone as a camera”, under More.)',
               )}
             </p>
             <div class="code-actions">

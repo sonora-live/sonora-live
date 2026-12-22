@@ -2,8 +2,10 @@
 // and a browser: GitHub Pages serves every file with a 10-minute HTTP cache, and the service worker keeps a copy
 // for offline use. So:
 //  - every URL changes with its content (tools/versioning.ts): a page always gets files that match it;
-//  - the service worker fetches pages from the network first (its copy is only for offline use), and a new
-//    service worker takes over at once;
+//  - the service worker fetches pages from the network first (its copy is only for offline use). A new service worker
+//    takes over at once, and throws away the files of the old build: so the browser is never told to look for one here.
+//    It does by itself when a page is loaded, which is when the new files are needed. (Told so during a lesson, it took
+//    away what that lesson had not loaded yet, such as the echo cancelling of a track that is opened later.)
 //  - the build id written into index.html is compared with version.json on the server at start-up, every
 //    5 minutes and whenever the app comes back to the foreground or online. A newer build is loaded at once in
 //    the lobby; never during a lesson, where it waits for the lobby (after leaving, rejoining or a new room).
@@ -47,17 +49,11 @@ async function onlineBuild(): Promise<string | null> {
 }
 
 /**
- * Load the newest build now: refresh the service worker and the page's HTTP cache entry first, then reload.
- * `mayReload` is asked at that moment: the refresh takes a second or two, time enough to enter a lesson. False: the
- * page stays, and the newest build waits.
+ * Load the newest build now: refresh the page's HTTP cache entry first, then reload. `mayReload` is asked at that
+ * moment: the refresh takes a second or two, time enough to enter a lesson. False: the page stays, and the newest
+ * build waits.
  */
 export async function installUpdate(mayReload: () => boolean = () => true): Promise<boolean> {
-  try {
-    const reg = await navigator.serviceWorker?.getRegistration();
-    await reg?.update();
-  } catch {
-    // no service worker, or offline: the page itself is enough
-  }
   try {
     await fetch(location.href.split('#')[0], { cache: 'reload' });
   } catch {
@@ -131,9 +127,6 @@ function registerServiceWorker(): void {
   if (!('serviceWorker' in navigator)) return;
   void navigator.serviceWorker
     .register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL, updateViaCache: 'none' })
-    .then((reg) => {
-      setInterval(() => void reg.update().catch(() => {}), CHECK_MS);
-    })
     .catch(() => {});
 }
 

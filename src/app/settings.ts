@@ -168,11 +168,12 @@ effect(() => {
 });
 
 export function update(patch: Partial<Settings>): void {
-  settings.value = { ...settings.value, ...patch };
+  settings.value = { ...settings.peek(), ...patch };
 }
 
 export function updateMidi(patch: Partial<Settings['midi']>): void {
-  settings.value = { ...settings.value, midi: { ...settings.value.midi, ...patch } };
+  const now = settings.peek();
+  settings.value = { ...now, midi: { ...now.midi, ...patch } };
 }
 
 /** This tab's id: kept across reloads of the tab, so a reload rejoins as the same person. */

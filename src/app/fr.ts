@@ -311,8 +311,6 @@ export const FR: Record<string, string> = spaced({
   'No MIDI instrument': 'Pas d’instrument MIDI',
   'hears your MIDI': 'entend votre MIDI',
   'MIDI sound off': 'son MIDI coupé',
-  'With sound mode on Auto, your microphone switches to voice mode while your piano travels as MIDI: talking stays clear and the piano is not sent twice.':
-    'Avec le mode de son sur Auto, votre micro passe en mode voix pendant que votre piano transite en MIDI : la parole reste claire et le piano n’est pas envoyé deux fois.',
   'This room': 'Cette salle',
   'Limit to {n} people': 'Limiter à {n} personnes',
   'Others have to knock; someone inside can let them in. Change the size from the lock in the top bar.':
@@ -575,14 +573,14 @@ export const FR: Record<string, string> = spaced({
     'Scannez avec un téléphone ou une tablette pour rejoindre cette salle.',
   'Enter your name and enter the room.': 'Indiquez votre nom et entrez dans la salle.',
   'They open it, and you see and hear each other.': 'Elle l’ouvre, et vous vous voyez et vous entendez.',
-  'You are joining to watch and listen: a parent, a guest, or a phone as a second camera.':
-    'Vous entrez pour regarder et écouter : un parent, un invité, ou un téléphone comme deuxième caméra.',
+  'You are joining to watch and listen, for example as a parent or a guest.':
+    'Vous entrez pour regarder et écouter, par exemple comme parent ou invité.',
   'Join as a musician instead': 'Entrer plutôt en musicien',
   'They open the link, or type the code on Sonora Live, and appear here.':
     'Il suffit d’ouvrir le lien, ou de saisir le code sur Sonora Live, pour apparaître ici.',
-  'To watch: a parent, a guest, a second camera': 'Pour regarder : un parent, un invité, une deuxième caméra',
-  'With this link they watch and listen, without being asked to play. Scan it with a phone to add a second camera, for example pointed at the keys.':
-    'Avec ce lien, on regarde et on écoute, sans être invité à jouer. Scannez-le avec un téléphone pour ajouter une deuxième caméra, par exemple pointée vers le clavier.',
+  'To watch: a parent, a guest': 'Pour regarder : un parent, un invité',
+  'With this link they watch and listen, without being asked to play. (To film the keys with a phone: “A phone as a camera”, under More.)':
+    'Avec ce lien, on regarde et on écoute, sans être invité à jouer. (Pour filmer le clavier avec un téléphone : « Un téléphone comme caméra », sous « Plus ».)',
   'Copy the link to watch': 'Copier le lien pour regarder',
   'Waiting for the musicians': 'En attente des musiciens',
   'Invite your student or your teacher': 'Invitez votre élève ou votre professeur',
@@ -890,8 +888,8 @@ export const FR: Record<string, string> = spaced({
   'No end': 'Sans fin',
   'No score open. A PDF or a photo of the page: everyone sees it, and can write on it.':
     'Aucune partition ouverte. Un PDF ou une photo de la page : tout le monde la voit, et peut écrire dessus.',
-  'Not possible in this browser: try an up-to-date Chrome, Edge or Firefox.':
-    'Impossible dans ce navigateur : essayez un Chrome, Edge ou Firefox à jour.',
+  'The blur could not start: check the connection, or try an up-to-date Chrome, Edge or Firefox.':
+    'Le flou n’a pas pu démarrer : vérifiez la connexion, ou essayez un Chrome, Edge ou Firefox à jour.',
   'Only for you, in the top bar: the time since the lesson started, or the time left, with a soft chime five minutes before the end.':
     'Pour vous seul, dans la barre du haut : le temps depuis le début du cours, ou le temps restant, avec un léger carillon cinq minutes avant la fin.',
   'Open a score': 'Ouvrir une partition',
@@ -911,6 +909,8 @@ export const FR: Record<string, string> = spaced({
   'YouTube could not be reached from here.': 'YouTube n’est pas joignable d’ici.',
   'YouTube video': 'Vidéo YouTube',
   '{name} shared a YouTube video': '{name} a partagé une vidéo YouTube',
+  '{n} file, {size}: the tracks and scores of your lessons, kept here to reopen with one tap. Never uploaded.':
+    '{n} fichier, {size} : les pistes et partitions de vos cours, gardées ici pour les rouvrir d’un geste. Jamais envoyées en ligne.',
   '{n} files, {size}: the tracks and scores of your lessons, kept here to reopen with one tap. Never uploaded.':
     '{n} fichiers, {size} : les pistes et partitions de vos cours, gardées ici pour les rouvrir d’un geste. Jamais envoyées en ligne.',
   '{n} min': '{n} min',
@@ -929,7 +929,7 @@ export const FR: Record<string, string> = spaced({
   'Show all {n}': 'Afficher les {n}',
   'Studio sound: nothing processed, the lowest delay. Wired is best: Bluetooth adds some.':
     'Son studio : rien n’est traité, le délai le plus court. Filaire de préférence : le Bluetooth en ajoute.',
-  'Your background is not blurred any more': 'Votre arrière-plan n’est plus flouté',
+  'Your background is not blurred': 'Votre arrière-plan n’est pas flouté',
   'This device could not keep up, and the lesson comes first.': 'Cet appareil ne suivait pas, et le cours passe avant.',
   'Turned off: this device could not keep up, and the lesson comes first.':
     'Désactivé : cet appareil ne suivait pas, et le cours passe avant.',

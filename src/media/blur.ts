@@ -71,6 +71,13 @@ export async function setSystemBlur(track: MediaStreamTrack, on: boolean): Promi
   }
 }
 
+/**
+ * Does the canvas know filters? Safari does not (and says nothing when one is set: the background was only a smaller
+ * copy of itself, and everybody could see the room).
+ */
+const canFilter = (): boolean =>
+  typeof CanvasRenderingContext2D !== 'undefined' && 'filter' in CanvasRenderingContext2D.prototype;
+
 /** no frame for this long: not a slow device, but one that slept (a laptop closed for a moment) */
 const SLEPT_MS = 10_000;
 
@@ -88,6 +95,8 @@ export class Blurred {
   private mask = document.createElement('canvas');
   /** the background, small (blurred there) */
   private small = document.createElement('canvas');
+  /** half of it, a quarter, an eighth: the blur of a browser whose canvas has none */
+  private smaller = Array.from({ length: canFilter() ? 0 : 3 }, () => document.createElement('canvas'));
   private stopTicker: (() => void) | null = null;
   /** the last time nothing ran here for so long that the computer must have slept */
   private sleptAt = -Infinity;
@@ -253,6 +262,7 @@ export class Blurred {
     const m = sw * 0.04;
     sg.drawImage(image, -m, -m, sw + 2 * m, sh + 2 * m);
     sg.filter = 'none';
+    this.soften(sg, sw, sh);
     g.save();
     g.clearRect(0, 0, w, h);
     g.imageSmoothingQuality = 'high';
@@ -262,6 +272,27 @@ export class Blurred {
     g.globalCompositeOperation = 'destination-over';
     g.drawImage(this.small, 0, 0, w, h);
     g.restore();
+  }
+
+  /** Without filters: down to an eighth in three steps and up again, each step mixing neighbours (a wide, soft blur). */
+  private soften(sg: CanvasRenderingContext2D, sw: number, sh: number): void {
+    let from = this.small;
+    const step = (to: HTMLCanvasElement, w: number, h: number) => {
+      const g = to.getContext('2d')!;
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(from, 0, 0, w, h);
+      from = to;
+    };
+    this.smaller.forEach((c, i) => {
+      const [w, h] = [Math.max(2, sw >> (i + 1)), Math.max(2, sh >> (i + 1))];
+      if (c.width !== w || c.height !== h) {
+        c.width = w;
+        c.height = h;
+      }
+      step(c, w, h);
+    });
+    for (const c of this.smaller.slice(0, -1).reverse()) step(c, c.width, c.height);
+    if (from !== this.small) sg.drawImage(from, 0, 0, sw, sh);
   }
 
   stop(): void {

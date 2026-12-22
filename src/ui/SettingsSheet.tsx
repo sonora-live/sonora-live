@@ -467,7 +467,7 @@ function VideoTab({ devices }: { devices: DeviceLists }) {
             session.media.blur.value === 'slow'
               ? t('Turned off: this device could not keep up, and the lesson comes first.')
               : session.media.blur.value === 'failed'
-                ? t('Not possible in this browser: try an up-to-date Chrome, Edge or Firefox.')
+                ? t('The blur could not start: check the connection, or try an up-to-date Chrome, Edge or Firefox.')
                 : t('Done on this device; the first time takes a few seconds to load. It uses some battery.')
           }
           checked={s.blur}
