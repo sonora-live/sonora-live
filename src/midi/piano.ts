@@ -16,36 +16,11 @@
 //   • a soft limiter, so a fortissimo chord with the pedal down never distorts.
 // Latency: notes start immediately on an "interactive" audio context, at the sample's first sample.
 
-import { synthNote, type InstrumentSound } from './synth.ts';
-import { signal } from '@preact/signals';
-import versions from 'virtual:sonora-assets';
+import { computed } from '@preact/signals';
+import { LOAD_ORDER, nearestSample, SampleLoader, SAMPLES, sampleName, type LayerName } from './samples.ts';
+import { synthNote, type InstrumentSound, type Ring } from './synth.ts';
 import { engine } from '../media/engine.ts';
 import { isMobile } from '../app/platform.ts';
-
-/** Sampled notes per layer (MIDI numbers), from public/piano. */
-const SAMPLES: Record<LayerName, number[]> = {
-  pp: [
-    23, 27, 29, 31, 33, 35, 37, 38, 40, 41, 43, 45, 47, 48, 50, 52, 53, 55, 56, 57, 58, 59, 60, 62, 64, 65, 67, 69, 71,
-    72, 74, 76, 77, 79, 80, 81, 82, 83, 85, 86, 87, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104,
-    105, 106, 107, 108,
-  ],
-  mp: [
-    23, 27, 29, 31, 33, 35, 37, 38, 40, 41, 43, 45, 47, 48, 50, 52, 53, 55, 56, 57, 58, 59, 60, 62, 64, 65, 67, 69, 71,
-    72, 74, 76, 77, 79, 80, 81, 82, 83, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 101, 102, 103, 104,
-    105, 106,
-  ],
-  mf: [
-    23, 27, 29, 31, 33, 35, 37, 38, 40, 41, 43, 45, 47, 48, 50, 52, 53, 55, 56, 57, 58, 59, 60, 62, 64, 65, 67, 69, 71,
-    72, 74, 76, 77, 79, 80, 81, 82, 83, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103,
-    104, 105, 106, 107, 108,
-  ],
-  ff: [
-    23, 27, 29, 31, 33, 35, 37, 38, 40, 41, 43, 45, 47, 48, 50, 52, 53, 55, 56, 57, 58, 59, 60, 62, 64, 65, 67, 69, 71,
-    72, 74, 76, 77, 79, 80, 81, 82, 83, 85, 86, 88, 89, 91, 93,
-  ],
-};
-
-type LayerName = 'pp' | 'mp' | 'mf' | 'ff';
 
 /** Velocity zones: [from, to, layer]. The softest zone uses the pp samples, darkened. */
 const ZONES: [number, number, LayerName][] = [
@@ -55,29 +30,9 @@ const ZONES: [number, number, LayerName][] = [
   [101, 127, 'ff'],
 ];
 const XFADE = 4;
-const LOAD_ORDER: LayerName[] = ['mf', 'mp', 'pp', 'ff'];
 /** first undamped key on a grand piano (F#6) */
 const FIRST_UNDAMPED = 90;
 const MAX_VOICES = 96;
-
-const PCS = ['c', 'cs', 'd', 'ds', 'e', 'f', 'fs', 'g', 'gs', 'a', 'as', 'b'];
-
-/** File name of a sample: the set names middle C "C3". */
-export function sampleName(layer: LayerName, midi: number): string {
-  const oct = Math.floor(midi / 12) - 2;
-  return `${layer}-${PCS[midi % 12]}${oct < 0 ? `m${-oct}` : oct}`;
-}
-
-/** Nearest sampled note in a layer (ties: the higher one, pitched down, sounds more natural). */
-export function nearestSample(layer: LayerName, note: number): { sample: number; dist: number } {
-  let best = SAMPLES[layer][0];
-  for (const s of SAMPLES[layer]) {
-    const d = Math.abs(s - note);
-    const bd = Math.abs(best - note);
-    if (d < bd || (d === bd && s > best)) best = s;
-  }
-  return { sample: best, dist: Math.abs(best - note) };
-}
 
 /** Layers to sound for a velocity, with their gains (equal-power crossfade at zone edges). */
 export function layersFor(vel: number): { layer: LayerName; gain: number }[] {
@@ -105,37 +60,6 @@ export function layersFor(vel: number): { layer: LayerName; gain: number }[] {
   return [{ layer: 'pp', gain: 1 }];
 }
 
-/**
- * The order to load a layer's samples in: each next one is the farthest from those already loaded (starting from
- * middle C), so the whole keyboard is soon covered by samples a few semitones away, then filled in.
- */
-export function spreadOrder(samples: number[]): number[] {
-  const left = [...samples];
-  const out: number[] = [];
-  const start = nearestIn(left, 60);
-  out.push(start);
-  left.splice(left.indexOf(start), 1);
-  while (left.length) {
-    let best = left[0];
-    let bestGap = -1;
-    for (const s of left) {
-      const gap = Math.min(...out.map((o) => Math.abs(o - s)), s - 18, 111 - s);
-      // ties: nearer the middle of the keyboard first
-      if (gap > bestGap || (gap === bestGap && Math.abs(s - 64) < Math.abs(best - 64))) {
-        best = s;
-        bestGap = gap;
-      }
-    }
-    out.push(best);
-    left.splice(left.indexOf(best), 1);
-  }
-  return out;
-}
-
-function nearestIn(list: number[], note: number): number {
-  return list.reduce((a, b) => (Math.abs(b - note) < Math.abs(a - note) ? b : a));
-}
-
 /** Loudness of a velocity (30 dB range, slightly expanded at the top). */
 export function velocityGain(vel: number): number {
   const v = Math.max(1, Math.min(127, vel)) / 127;
@@ -149,20 +73,38 @@ function isAppleWebKit(): boolean {
   return /Safari\//.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Edg|OPR|Android/.test(ua);
 }
 
+/** The layers worth having here: all, or the main one on light connections and small devices. */
+function layersToLoad(): LayerName[] {
+  const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  const light = !!conn?.saveData || /(^|-)2g|3g/.test(conn?.effectiveType ?? '');
+  // all four layers take some 500 MB once decoded: phones, tablets and small computers keep one (about 130)
+  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  const small = isMobile || (typeof memory === 'number' && memory <= 4);
+  return light || small ? LOAD_ORDER.slice(0, 1) : LOAD_ORDER;
+}
+
+/** How fast the damper stops a string (s): longer in the bass; the top octave and a half has none. */
+function damperOf(note: number): number | null {
+  return note >= FIRST_UNDAMPED ? null : 0.05 + 0.22 * Math.pow(1 - (note - 21) / 69, 1.5);
+}
+
 interface Voice {
   note: number;
   src: AudioScheduledSourceNode;
   /** the other sources of a synthesised note, stopped with it */
   others?: AudioScheduledSourceNode[];
-  /** a synthesised sound's own release (every key has a damper) */
-  releaseTau?: number;
+  /** how fast it fades once let go (s); null: no damper, it rings on */
+  damper: number | null;
+  /** how its level falls by itself while it sounds, when the graph does it (a sample falls by itself) */
+  ring?: Ring;
   out: GainNode;
   player: string;
-  started: number;
   /** key still down */
   keyDown: boolean;
   /** held by the sostenuto pedal */
   sostenuto: boolean;
+  /** the sustain pedal half down slows its damper */
+  halfDamped: boolean;
   releasing: boolean;
 }
 
@@ -172,43 +114,29 @@ interface PlayerPedals {
   soft: boolean;
 }
 
-/** background loading: the pause after each sample (ms) */
-const GENTLE_GAP_MS = 250;
-/** loading for notes about to be played: the pause after each sample (ms) */
-const URGENT_GAP_MS = 30;
-
 export class Piano {
-  readonly loaded = signal(0);
-  readonly total = signal(0);
-  /** at least one layer can play */
-  readonly ready = signal(false);
-  readonly failed = signal(false);
+  private samples = new SampleLoader((data) => this.ctx!.decodeAudioData(data));
+  /** samples in, and how many there are to have */
+  readonly loaded = computed(() => this.samples.state.value.loaded);
+  readonly total = computed(() => this.samples.state.value.total);
+  /** the main layer is in: every key plays a real piano */
+  readonly ready = computed(() => this.samples.state.value.ready);
+  /** it cannot be had now (a simpler tone plays meanwhile) */
+  readonly failed = computed(() => {
+    const { at, ready } = this.samples.state.value;
+    return !ready && (at === 'stuck' || at === 'done');
+  });
   private ctx: AudioContext | null = null;
   private bus!: GainNode;
   private reverbSend!: GainNode;
   private master!: GainNode;
-  private buffers = new Map<string, { buf: AudioBuffer; offset: number }>();
   private voices: Voice[] = [];
   /** players whose notes sound as another instrument than the grand */
   private sounds = new Map<string, InstrumentSound>();
   private pedals = new Map<string, PlayerPedals>();
-  private format: 'ogg' | 'm4a' = 'ogg';
-  private loading: Promise<void> | null = null;
-  private loaded$: (() => void) | null = null;
-  private queue: [LayerName, number][] = [];
-  private active = 0;
-  /** one sample at a time (see load) */
-  private readonly workers = 1;
-  /** background loading (entering a lesson): one sample at a time, with a pause after each (pump) */
-  private gentle = true;
   private volume = 0.8;
   private reverbOn = true;
   private wave: PeriodicWave | null = null;
-  private base: string;
-
-  constructor(base = `${import.meta.env?.BASE_URL ?? './'}piano/`) {
-    this.base = base;
-  }
 
   /**
    * The audio engine's context (src/media/engine.ts: the piano is part of what the echo canceller knows the
@@ -261,24 +189,8 @@ export class Piano {
    * keyboard so that every key soon has a real sample close by. Light connections and small devices get one layer.
    */
   load(urgent = true): Promise<void> {
-    if (urgent) this.gentle = false;
-    if (!this.loading) {
-      const ctx = this.context();
-      if (!ctx) return Promise.resolve();
-      this.format = isAppleWebKit() ? 'm4a' : 'ogg';
-      const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } })
-        .connection;
-      const light = !!conn?.saveData || /(^|-)2g|3g/.test(conn?.effectiveType ?? '');
-      // all four layers take some 500 MB once decoded: phones, tablets and small computers keep one (about 130)
-      const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
-      const small = isMobile || (typeof memory === 'number' && memory <= 4);
-      const layers = light || small ? LOAD_ORDER.slice(0, 1) : LOAD_ORDER;
-      for (const l of layers) for (const n of spreadOrder(SAMPLES[l])) this.queue.push([l, n]);
-      this.total.value = this.queue.length;
-      this.loading = new Promise((resolve) => (this.loaded$ = resolve));
-    }
-    this.pump();
-    return this.loading;
+    if (!this.context()) return Promise.resolve();
+    return this.samples.load(layersToLoad(), isAppleWebKit() ? 'm4a' : 'ogg', urgent);
   }
 
   /** Entering a lesson: load in the background, unless the connection is metered or slow. */
@@ -288,55 +200,6 @@ export class Piano {
     ).connection;
     if (conn?.saveData || conn?.type === 'cellular' || /(^|-)2g|3g/.test(conn?.effectiveType ?? '')) return;
     void this.load(false);
-  }
-
-  private pump(): void {
-    const ctx = this.ctx;
-    if (!ctx) return;
-    while (this.active < this.workers && this.queue.length) {
-      const [layer, note] = this.queue.shift()!;
-      this.active++;
-      void this.fetchSample(ctx, layer, note).then(() => {
-        this.active--;
-        this.loaded.value++;
-        if (!this.ready.peek() && this.layerComplete('mf')) this.ready.value = true;
-        if (!this.queue.length && !this.active) {
-          if (!this.buffers.size) this.failed.value = true;
-          else this.ready.value = true;
-          this.loaded$?.();
-        }
-        setTimeout(() => this.pump(), this.gentle ? GENTLE_GAP_MS : URGENT_GAP_MS);
-      });
-    }
-  }
-
-  /** A key is played whose own sample is still missing: fetch it next. */
-  private want(layer: LayerName, note: number): void {
-    const { sample } = nearestSample(layer, note);
-    const i = this.queue.findIndex(([l, n]) => l === layer && n === sample);
-    if (i > 0) this.queue.unshift(...this.queue.splice(i, 1));
-  }
-
-  private layerComplete(layer: LayerName): boolean {
-    return SAMPLES[layer].every((n) => this.buffers.has(sampleName(layer, n)));
-  }
-
-  private async fetchSample(ctx: AudioContext, layer: LayerName, note: number, retry = true): Promise<void> {
-    const name = sampleName(layer, note);
-    try {
-      const r = await fetch(
-        `${this.base}${this.format}/${name}.${this.format}${versions.piano ? `?v=${versions.piano}` : ''}`,
-      );
-      if (!r.ok) throw new Error(String(r.status));
-      const buf = await ctx.decodeAudioData(await r.arrayBuffer());
-      this.buffers.set(name, { buf, offset: onsetOf(buf) });
-    } catch {
-      if (retry && this.format === 'ogg') {
-        // this browser cannot decode Opus in Ogg: AAC from here on
-        this.format = 'm4a';
-        return this.fetchSample(ctx, layer, note, false);
-      }
-    }
   }
 
   setVolume(v: number): void {
@@ -394,18 +257,7 @@ export class Piano {
     const sound = this.soundOf(player);
     if (sound !== 'grand') {
       const s = synthNote(ctx, this.bus, sound, note, vel);
-      this.track({
-        note,
-        src: s.main,
-        others: s.others,
-        releaseTau: s.releaseTau,
-        out: s.out,
-        player,
-        started: now,
-        keyDown: true,
-        sostenuto: false,
-        releasing: false,
-      });
+      this.track(note, player, { src: s.main, others: s.others, out: s.out, damper: s.releaseTau, ring: s.ring });
       return;
     }
     const gain = velocityGain(vel);
@@ -433,7 +285,7 @@ export class Piano {
       head.connect(out);
       out.connect(this.bus);
       src.start(now, pick.offset);
-      this.track({ note, src, out, player, started: now, keyDown: true, sostenuto: false, releasing: false });
+      this.track(note, player, { src, out, damper: damperOf(note) });
     }
     if (!played) this.fallbackNote(ctx, note, gain, player);
   }
@@ -443,16 +295,16 @@ export class Piano {
     const order: LayerName[] = [layer, ...LOAD_ORDER.filter((l) => l !== layer)];
     for (const l of order) {
       const { sample, dist } = nearestSample(l, note);
-      const b = this.buffers.get(sampleName(l, sample));
+      const b = this.samples.get(sampleName(l, sample));
       if (b && dist <= 3) return { ...b, sample };
     }
     // still loading: the nearest real piano note there is, retuned, sounds far more like a piano than a synthesiser
-    this.want(layer, note);
-    if (layer !== 'mf') this.want('mf', note);
+    this.samples.want(layer, note);
+    if (layer !== 'mf') this.samples.want('mf', note);
     let best: { buf: AudioBuffer; offset: number; sample: number } | null = null;
     for (const l of order) {
       for (const n of SAMPLES[l]) {
-        const b = this.buffers.get(sampleName(l, n));
+        const b = this.samples.get(sampleName(l, n));
         if (b && Math.abs(n - note) <= 12 && (!best || Math.abs(n - note) < Math.abs(best.sample - note)))
           best = { ...b, sample: n };
       }
@@ -478,10 +330,11 @@ export class Piano {
     osc.connect(f).connect(out).connect(this.bus);
     osc.start(now);
     osc.stop(now + decay * 6);
-    this.track({ note, src: osc, out, player, started: now, keyDown: true, sostenuto: false, releasing: false });
+    this.track(note, player, { src: osc, out, damper: damperOf(note), ring: { to: 0, tau: decay } });
   }
 
-  private track(v: Voice): void {
+  private track(note: number, player: string, made: Pick<Voice, 'src' | 'others' | 'out' | 'damper' | 'ring'>): void {
+    const v: Voice = { note, player, ...made, keyDown: true, sostenuto: false, halfDamped: false, releasing: false };
     this.voices.push(v);
     v.src.onended = () => {
       const i = this.voices.indexOf(v);
@@ -516,18 +369,17 @@ export class Piano {
     for (const v of this.voices) {
       if (v.note !== note || v.player !== player || !v.keyDown) continue;
       v.keyDown = false;
-      if (pedals.sustain >= 64 || v.sostenuto || v.note >= FIRST_UNDAMPED) continue;
-      if (pedals.sustain > 20) v.out.gain.setTargetAtTime(0, ctx.currentTime, halfPedalTau(pedals.sustain));
-      else this.damp(v, ctx.currentTime);
+      if (pedals.sustain >= 64 || v.sostenuto || v.damper === null) continue;
+      if (pedals.sustain > 20) {
+        v.halfDamped = true;
+        v.out.gain.setTargetAtTime(0, ctx.currentTime, halfPedalTau(pedals.sustain));
+      } else this.damp(v, ctx.currentTime);
     }
   }
 
-  /** The damper falls on the string (none in the top octave and a half). */
+  /** The damper falls on the string, if it has one. */
   private damp(v: Voice, now: number): void {
-    if (v.releaseTau) return this.release(v, now, v.releaseTau);
-    if (v.note >= FIRST_UNDAMPED) return;
-    const tau = 0.05 + 0.22 * Math.pow(1 - (v.note - 21) / 69, 1.5);
-    this.release(v, now, tau);
+    if (v.damper !== null) this.release(v, now, v.damper);
   }
 
   private release(v: Voice, now: number, tau: number): void {
@@ -553,15 +405,20 @@ export class Piano {
     // a little more room while the strings resonate freely
     if (this.reverbOn && this.reverbSend) this.reverbSend.gain.setTargetAtTime(value >= 64 ? 0.22 : 0.16, now, 0.3);
     for (const v of this.voices) {
-      if (v.player !== player || v.keyDown || v.releasing || v.sostenuto || v.note >= FIRST_UNDAMPED) continue;
+      if (v.player !== player || v.keyDown || v.releasing || v.sostenuto || v.damper === null) continue;
       if (value <= 20) {
         this.damp(v, now);
-      } else {
-        // dampers lifted (the strings keep what they have) or touching lightly (half pedal)
-        v.out.gain.cancelScheduledValues(now);
-        v.out.gain.setValueAtTime(v.out.gain.value, now);
-        if (value < 64) v.out.gain.setTargetAtTime(0, now, halfPedalTau(value));
+        continue;
       }
+      // fully down and it was: nothing touches the string (a pedal sends many values on its way)
+      if (value >= 64 && !v.halfDamped) continue;
+      const left = v.out.gain.value;
+      v.out.gain.cancelScheduledValues(now);
+      v.out.gain.setValueAtTime(left, now);
+      // touching lightly (half pedal), or lifted again: the string keeps what it has left, and rings on
+      v.halfDamped = value < 64;
+      if (v.halfDamped) v.out.gain.setTargetAtTime(0, now, halfPedalTau(value));
+      else if (v.ring) v.out.gain.setTargetAtTime(Math.min(left, v.ring.to), now, v.ring.tau);
     }
   }
 
@@ -599,14 +456,6 @@ export class Piano {
 /** Decay time constant with the sustain pedal half down (21..63): the deeper, the longer. */
 function halfPedalTau(value: number): number {
   return 0.15 + ((value - 20) / 44) * 1.5;
-}
-
-/** Where the note starts (the files may have a little silence before the hammer). */
-function onsetOf(buf: AudioBuffer): number {
-  const d = buf.getChannelData(0);
-  const max = Math.min(d.length, Math.floor(buf.sampleRate * 0.05));
-  for (let i = 0; i < max; i++) if (Math.abs(d[i]) > 0.003) return Math.max(0, (i - 16) / buf.sampleRate);
-  return 0;
 }
 
 /** A medium room: early reflections and a darkening 1.7 s tail, generated (no file to load). */

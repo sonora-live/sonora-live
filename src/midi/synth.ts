@@ -6,6 +6,12 @@ export type InstrumentSound = 'grand' | 'epiano' | 'organ' | 'strings';
 
 export const SOUNDS: InstrumentSound[] = ['grand', 'epiano', 'organ', 'strings'];
 
+/** A level that falls by itself: towards `to`, with time constant `tau` (s). */
+export interface Ring {
+  to: number;
+  tau: number;
+}
+
 export interface SynthVoice {
   /** what stops the voice (and ends it: onended) */
   main: AudioScheduledSourceNode;
@@ -14,6 +20,8 @@ export interface SynthVoice {
   out: GainNode;
   /** how fast it fades once let go (s) */
   releaseTau: number;
+  /** how it fades while held (absent: it does not) */
+  ring?: Ring;
 }
 
 const hz = (note: number) => 440 * Math.pow(2, (note - 69) / 12);
@@ -68,10 +76,11 @@ export function synthNote(
     out.gain.setValueAtTime(0, now);
     out.gain.linearRampToValueAtTime(level, now + 0.003);
     // long, lower notes longer
-    out.gain.setTargetAtTime(level * 0.35, now + 0.003, 0.9 + (108 - note) / 45);
+    const ring = { to: level * 0.35, tau: 0.9 + (108 - note) / 45 };
+    out.gain.setTargetAtTime(ring.to, now + 0.003, ring.tau);
     car.connect(out);
     for (const o of [car, mod, tine]) o.start(now);
-    return { main: car, others: [mod, tine], out, releaseTau: 0.12 };
+    return { main: car, others: [mod, tine], out, releaseTau: 0.12, ring };
   }
   if (sound === 'organ') {
     // an organ does not know velocity: every key the same, until it is let go

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { layersFor, nearestSample, sampleName, spreadOrder, velocityGain } from '../../src/midi/piano.ts';
+import { layersFor, velocityGain } from '../../src/midi/piano.ts';
+import { nearestSample, sampleName, spreadOrder } from '../../src/midi/samples.ts';
 import { existsSync } from 'node:fs';
 
 describe('built-in piano', () => {
