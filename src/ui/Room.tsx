@@ -194,7 +194,7 @@ function TopBar() {
         data-testid="code-chip"
       >
         <span class="lbl">{t('Room')}</span>
-        {prettyCode(code)}
+        <span class="code-text">{prettyCode(code)}</span>
         <span class="share-ico">
           <Share2 />
         </span>

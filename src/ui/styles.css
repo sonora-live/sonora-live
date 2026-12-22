@@ -1046,6 +1046,7 @@ a:hover {
   border: 1px solid var(--line-2);
   font: 600 14.5px var(--mono);
   letter-spacing: 0.12em;
+  white-space: nowrap;
   transition: background 0.15s;
 }
 
@@ -2439,6 +2440,8 @@ a:hover {
   grid-area: chat;
   width: var(--chat-w);
   display: grid;
+  /* never wider than the panel, whatever is in it (its close and send buttons went over the edge) */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   background: rgba(20, 18, 25, 0.92);
   border-left: 1px solid var(--line);
@@ -4408,6 +4411,17 @@ kbd {
   .net-chip .txt,
   .lock-chip .txt {
     display: none;
+  }
+
+  /* while recording or timing, what is said once gives way (the share button stays), and with both, the lock too
+     (it is also in the settings) */
+  .topbar:is(:has(.rec-chip), :has(.timer-wrap)) :is(.brand-mark, .code-text),
+  .topbar:has(.rec-chip):has(.timer-wrap) .lock-chip {
+    display: none;
+  }
+
+  .topbar:is(:has(.rec-chip), :has(.timer-wrap)) .code-chip {
+    padding: 0 7px;
   }
 
   .stage {

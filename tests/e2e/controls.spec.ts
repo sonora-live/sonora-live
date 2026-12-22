@@ -3,17 +3,18 @@
 
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { closeAll, media } from './media.ts';
+import { codeOf, Q } from './people.ts';
 import { openTool } from './sim.ts';
 
 test.afterEach(closeAll);
-
-const Q = '?relay=local&debug';
 
 interface Screen {
   width: number;
   height?: number;
   touch?: boolean;
   language?: string;
+  /** the lesson timer is shown */
+  timer?: boolean;
 }
 
 /** Someone in a lesson, on a screen of this size. */
@@ -25,11 +26,10 @@ async function inLesson(browser: Browser, name: string, screen: Screen, hash = '
     isMobile: !!screen.touch,
   });
   await ctx.addInitScript(
-    ([language, n]) => {
-      if (!localStorage.getItem('sonora.settings.v1'))
-        localStorage.setItem('sonora.settings.v1', JSON.stringify({ language, name: n }));
+    (settings) => {
+      if (!localStorage.getItem('sonora.settings.v1')) localStorage.setItem('sonora.settings.v1', settings);
     },
-    [screen.language ?? 'en', name],
+    JSON.stringify({ language: screen.language ?? 'en', name, timer: { on: !!screen.timer } }),
   );
   const page = await ctx.newPage();
   await page.goto(`/${Q}${hash ? `#${hash}` : ''}`);
@@ -38,7 +38,13 @@ async function inLesson(browser: Browser, name: string, screen: Screen, hash = '
   return page;
 }
 
-const codeOf = (page: Page) => page.evaluate(() => location.hash.slice(1));
+/** How far what is directly in `box` goes over its right edge, in pixels (0: it fits). */
+const past = (page: Page, box: string) =>
+  page.evaluate((box) => {
+    const el = document.querySelector(box)!;
+    const edge = el.getBoundingClientRect().right;
+    return Math.max(0, ...[...el.children].map((c) => Math.round(c.getBoundingClientRect().right - edge)));
+  }, box);
 
 /** How far the buttons of the control bar go over the edges of their row, and over each other (0: they fit). */
 const overflow = (page: Page) =>
@@ -81,7 +87,24 @@ test('beside the open chat, on a small laptop, every button is there', async ({ 
   for (const width of [910, 1024, 1100, 1180, 1280]) {
     await p.setViewportSize({ width, height: 720 });
     expect(await overflow(p), `${width} px`).toBeLessThanOrEqual(0.5);
+    // and the chat's own: its close button, and Send
+    expect(await past(p, '.chat'), `the chat at ${width} px`).toBe(0);
   }
+});
+
+test('on a narrow phone the top bar keeps to one line, also while recording with the timer on', async ({ browser }) => {
+  const a = await inLesson(browser, 'Clara', { width: 320, height: 640, touch: true, timer: true });
+  const b = await inLesson(browser, 'Leo', { width: 1360 }, await codeOf(a));
+  await expect(b.getByTestId('tile')).toContainText('Clara');
+  await expect(a.locator('.net-chip')).toBeVisible();
+  expect((await a.locator('.code-chip').innerText()).trim()).not.toContain('\n');
+  expect(await past(a, '.topbar')).toBe(0);
+  await a.getByTestId('btn-more').click();
+  await a.getByTestId('more-rec').click();
+  await a.getByTestId('rec-start').click();
+  await expect(a.locator('.rec-chip.mine')).toBeVisible();
+  await expect(a.getByTestId('lesson-timer')).toBeVisible();
+  expect(await past(a, '.topbar')).toBe(0);
 });
 
 test('the menus opened from More stay on the screen of a narrow phone', async ({ browser }) => {
