@@ -391,7 +391,7 @@ instead, and `?debug` to see the connection log in the console.
 |---|---|
 | `npm run dev` | Development server with live reload and the local relay |
 | `npm run typecheck` | TypeScript, strict |
-| `npm test` | Unit tests: room rendezvous, MIDI wire protocol under loss, BLE-MIDI parser, echo filter, Opus tuning, piano mapping and loading order, translations complete |
+| `npm test` | Unit tests: room rendezvous, whole lessons in one process (arrivals, reloads, sleeping laptops, failing networks, also in random order), MIDI wire protocol under loss, BLE-MIDI parser, echo filter, Opus tuning, piano mapping and loading order, translations complete |
 | `npm run e2e` | Browser tests, both projects below. `-- --project chromium`: real WebRTC between Chromium instances (meet, stereo Opus in 10 ms frames, chat, MIDI to the other side's instrument without echo, lock and knock, reload, simultaneous join, auto voice mode, leave, recording and its recovery, the score with ink saved as PDF, the host's controls, a phone as a camera, a screen's sound, background blur, YouTube in time, shortcuts, six languages) |
 | `npm run e2e -- --project network` | Over simulated networks (`server/netsim.ts`, its own CI job): delay, jitter, loss and capacity. A long-distance link (up to 200 ms each way, jitter): backing track, metronome and MIDI in time with the other side's sound, measured by ear, and the track's echo removed on speakers; a narrow link: the sound kept whole while the picture gives way |
 | | Also MIDI and the microphone without a track over bad networks: rhythm under jitter, 3% loss, an uneven link, the other side's sound coming back from speakers, the delay shown against the real one as the network worsens |

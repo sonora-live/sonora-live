@@ -1,0 +1,226 @@
+// Lessons with everything but the screen: the whole session on every page (tests/unit/support/app.ts), each with a
+// browser of its own. What a person would notice of how its parts work together: nobody is told twice, nothing is
+// left on, what one wrote is there after a reload. How connections are made and repaired: lesson.test.ts.
+
+import { afterEach, describe, expect, it } from 'vitest';
+import { PUBLIC_BROKERS } from '../../src/net/relay.ts';
+import { App, type Visitor } from './support/app.ts';
+import { pass, seeded } from './support/pages.ts';
+
+afterEach(() => App.over());
+
+/** Ana opened the room, Ben followed her link. */
+async function pair(app: App): Promise<{ ana: Visitor; ben: Visitor }> {
+  const ana = await app.enter('Ana');
+  await pass(1000);
+  const ben = await app.enter('Ben', ana.code);
+  await app.until(() => app.whole());
+  return { ana, ben };
+}
+
+/** Nothing of a lesson is left at `v`'s: no connection, nobody listening, microphone, camera and screen released. */
+function expectNothingLeft(app: App, v: Visitor): void {
+  expect(app.paths.of(v.page), 'connections').toEqual([]);
+  expect(app.brokers.listening(v.page), 'brokers listened to').toBe(0);
+  expect(v.tab.using, 'microphone and camera').toEqual([]);
+  expect(v.tab.screenLocks, 'locks on the screen').toBe(0);
+}
+
+describe('a lesson', () => {
+  it('two people meet, talk, and leave: each is told once, and nothing is left on', async () => {
+    const app = new App();
+    const { ana, ben } = await pair(app);
+    ben.do((s) => s.sendChat('Good morning'));
+    await pass(1000);
+    expect(ana.chat).toEqual(['Ben (Musician) joined the lesson', 'Ben: Good morning']);
+    expect(ana.tab.using).toEqual(['audio', 'video']);
+    expect(ana.tab.screenLocks).toBe(1);
+    ben.do((s) => s.leave());
+    app.people.delete('Ben');
+    await pass(5000);
+    expect(ana.chat.slice(2)).toEqual(['Ben left the lesson']);
+    expect(ana.screen).toBe('room, in: nobody');
+    ana.do((s) => s.leave());
+    await pass(5000);
+    for (const v of [ana, ben]) expectNothingLeft(app, v);
+  });
+
+  it('left while it was still being entered, at whatever moment: as if never entered', async () => {
+    for (const reachable of [true, false])
+      for (const after of [0, 20, 100, 1000]) {
+        const app = new App();
+        const ana = await app.enter('Ana');
+        const ben = await app.open('Ben', ana.code);
+        await pass(500);
+        // (without a broker, entering waits for one)
+        if (!reachable) {
+          for (const url of PUBLIC_BROKERS) app.brokers.blocked.add(url);
+          app.brokers.drop(ben.page);
+          await pass(500);
+        }
+        void ben.do((s) => s.enter());
+        await pass(after);
+        ben.do((s) => s.leave());
+        app.people.delete('Ben');
+        app.brokers.blocked.clear();
+        await pass(20_000);
+        expectNothingLeft(app, ben);
+        expect(ben.session.phase.peek()).toBe('left');
+        expect(ana.screen).toBe('room, in: nobody');
+        App.over();
+      }
+  });
+
+  it('left and entered again at once: in it, once', async () => {
+    const app = new App();
+    const { ana, ben } = await pair(app);
+    ben.do((s) => s.leave());
+    ben.comeBack();
+    ben.do((s) => void s.enter()); // (pressed twice)
+    await app.until(() => app.whole());
+    await pass(10_000);
+    expect(app.whole()).toBe(true);
+    expect(app.paths.of(ben.page)).toHaveLength(1);
+    expect(ana.chat).toEqual(['Ben (Musician) joined the lesson']);
+  });
+
+  it('a page reloaded: the same person, their words still there, and nobody else notices', async () => {
+    const app = new App();
+    const { ana, ben } = await pair(app);
+    ana.do((s) => s.sendChat('Bar 12, please'));
+    await pass(500);
+    ben.do((s) => s.sendChat('From the start?'));
+    await pass(500);
+    const id = ben.session.selfId;
+    await ben.reload();
+    await app.until(() => app.whole());
+    await pass(10_000);
+    expect(ben.session.selfId).toBe(id);
+    expect(ben.chat).toEqual(expect.arrayContaining(['Ana: Bar 12, please', 'Ben: From the start?']));
+    expect(ana.chat).toEqual(['Ben (Musician) joined the lesson', 'Ana: Bar 12, please', 'Ben: From the start?']);
+  });
+
+  it('muted before a reload: still muted after it', async () => {
+    const app = new App();
+    const { ana, ben } = await pair(app);
+    ben.do((s) => s.media.setMicOn(false));
+    await pass(500);
+    expect(ana.session.peers.peek()[0].remote?.mic).toBe(false);
+    await ben.reload();
+    await app.until(() => app.whole());
+    expect(ben.session.media.micOn.peek()).toBe(false);
+    expect(ana.session.peers.peek()[0].remote?.mic).toBe(false);
+  });
+
+  it('an interruption of someone’s Wi-Fi: nothing said before is sent again', async () => {
+    const app = new App();
+    const { ana, ben } = await pair(app);
+    for (let i = 0; i < 20; i++) ana.do((s) => s.sendChat(`Note ${i}`));
+    await pass(3000);
+    const before = ana.sent;
+    for (let i = 0; i < 3; i++) {
+      ben.page.online = false;
+      await app.until(() => ana.screen === 'room, in: Ben reconnecting');
+      // (what is written meanwhile arrives when it is over)
+      ana.do((s) => s.sendChat(`Are you there? ${i}`));
+      ben.page.online = true;
+      await app.until(() => app.whole());
+      await pass(3000);
+    }
+    const again = ana.sent;
+    for (const kind of ['history', 'policy', 'state']) expect(again[kind], kind).toBe(before[kind]);
+    expect(ben.chat.slice(-3)).toEqual(['Ana: Are you there? 0', 'Ana: Are you there? 1', 'Ana: Are you there? 2']);
+  });
+
+  it('a full room: someone knocks, and is let in', async () => {
+    const app = new App();
+    const { ana } = await pair(app);
+    ana.do((s) => s.setPolicy({ locked: true, limit: 2 }));
+    await pass(500);
+    const cleo = await app.enter('Cleo', ana.code);
+    await app.until(() => cleo.session.denied.peek() === 'full');
+    await app.until(() => ana.session.knocks.peek().length === 1);
+    ana.do((s) => s.letIn(s.knocks.peek()[0]));
+    await app.until(() => app.whole());
+    expect(ana.session.knocks.peek()).toEqual([]);
+    expect(cleo.session.denied.peek()).toBe(null);
+  });
+});
+
+// The same idea as in lesson.test.ts, with everything the session holds on to: fewer, for they take longer.
+describe('anything, in any order, with the whole app', () => {
+  const NAMES = ['Ana', 'Ben', 'Cleo'];
+  const sequences = Number(process.env.SEQUENCES ?? 8);
+  for (let seed = 1; seed <= sequences; seed++)
+    it(`sequence ${seed}`, async () => {
+      const app = new App(seed);
+      const random = seeded(seed * 104_729);
+      const upTo = (n: number) => Math.floor(random() * n);
+      app.brokers.latency = 20 + upTo(150);
+      app.paths.latency = 10 + upTo(100);
+      // (each of them may find the room empty at some moment, and open it again with their own rules)
+      const settings = { roomLimit: NAMES.length };
+      const { code } = await app.enter(NAMES[0], '', settings);
+      for (const name of NAMES.slice(1)) {
+        await pass(upTo(3000));
+        await app.enter(name, code, settings);
+      }
+      const things: [string, (v: Visitor) => unknown][] = [
+        ['reloads', (v) => v.reload()],
+        ['crashes and reloads', (v) => v.reload(true)],
+        [
+          'leaves and comes back',
+          async (v) => {
+            v.do((s) => s.leave());
+            await pass(upTo(3000));
+            v.comeBack();
+          },
+        ],
+        ['sleeps', (v) => v.sleep(3000 + upTo(70_000))],
+        [
+          'is offline',
+          async (v) => {
+            v.page.online = false;
+            await pass(upTo(20_000));
+            v.page.online = true;
+            v.tell('window', 'online');
+          },
+        ],
+        [
+          'changes networks',
+          (v) => {
+            app.paths.move(v.page);
+            app.brokers.lose(v.page);
+          },
+        ],
+        ['writes', (v) => v.do((s) => s.sendChat(`from ${v.name} at ${Date.now()}`))],
+        ['mutes', (v) => v.do((s) => s.media.setMicOn(!s.media.micOn.peek()))],
+      ];
+      for (let i = 0; i < 8; i++) {
+        const [what, happens] = things[upTo(things.length)];
+        const v = app.people.get(NAMES[upTo(NAMES.length)])!;
+        app.log('***', v.name, what);
+        await happens(v);
+        await pass(upTo(6000));
+      }
+      app.log('*** quiet');
+      await pass(8000);
+      await app.until(() => app.whole(), 40_000);
+      await pass(20_000);
+      expect(app.whole(), app.describe()).toBe(true);
+      const all = [...app.people.values()];
+      for (const v of all) {
+        expect(app.paths.of(v.page)).toHaveLength(NAMES.length - 1);
+        // what each of them says of itself is what the others see
+        const mic = v.session.media.micOn.peek();
+        for (const o of all)
+          if (o !== v) {
+            const seen = o.session.peers.peek().find((p) => p.info.name === v.name)!;
+            expect(seen.remote?.mic, `${v.name} as ${o.name} sees them\n${app.describe()}`).toBe(mic);
+          }
+      }
+      for (const v of all) v.do((s) => s.leave());
+      await pass(10_000);
+      for (const v of all) expectNothingLeft(app, v);
+    });
+});

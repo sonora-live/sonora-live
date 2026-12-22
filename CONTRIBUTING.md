@@ -52,6 +52,12 @@ production build.
 - Keep the code in the style of the files around it: TypeScript strict, small modules, comments that explain *why*.
 - Where it fits, write tests in `tests/unit` (Vitest) or `tests/e2e` (Playwright; `tests/e2e/fake-midi.ts` provides a
   pretend MIDI instrument).
+- What happens to people's connections (someone reloads, sleeps, changes networks, leaves while entering) is quickest
+  to try and to test in `tests/unit/lesson.test.ts` and, with the whole session, `tests/unit/session.test.ts`: several
+  people in one process, on a clock that only moves when told. After a change to `src/net`,
+  `src/app/participants.ts` or `src/app/session.ts`, let them play many random sequences:
+  `SEQUENCES=2000 npx vitest run tests/unit/lesson.test.ts`, and 200 of `session.test.ts` (a failure has everyone's
+  screen and what happened before; its number brings it back).
 
 ## Project layout
 

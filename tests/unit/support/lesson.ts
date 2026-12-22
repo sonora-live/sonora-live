@@ -11,18 +11,15 @@
 // Person does for them what src/app/session.ts does in the app, as little as these modules need. Names are ids: a
 // reload is the same name on a new page. What someone's screen told them is in `news`.
 //
-// Without Web Crypto here (its work happens outside this clock) the room's messages are not encrypted; the
-// encryption is covered in room.test.ts.
+// With the whole session on each page, and the clock and the network explained: app.ts, world.ts.
 
-import { vi } from 'vitest';
 import { Participants, type PeerView, type RemoteState } from '../../../src/app/participants.ts';
 import { PeerLink, type SignalData } from '../../../src/net/peer.ts';
 import { MqttRelay } from '../../../src/net/relay.ts';
 import { newerPolicy, Room, validInfo, validPolicy, type MemberInfo, type Policy } from '../../../src/net/room.ts';
 import { DEFAULT_TUNING } from '../../../src/net/sdp.ts';
-import { Brokers } from './brokers.ts';
-import { fakeClock, Page, pass, seeded } from './pages.ts';
-import { DirectPaths } from './webrtc.ts';
+import { Page, pass } from './pages.ts';
+import { World, type Someone } from './world.ts';
 
 const CODE = 'ABC234';
 export const BROKERS = ['wss://one.test', 'wss://two.test', 'wss://three.test'];
@@ -44,7 +41,7 @@ export interface EnterOptions {
   limit?: number;
 }
 
-export class Person {
+export class Person implements Someone {
   readonly page: Page;
   readonly relay: MqttRelay;
   readonly room: Room;
@@ -238,35 +235,7 @@ export class Person {
   }
 }
 
-export class Lesson {
-  readonly brokers: Brokers;
-  readonly paths: DirectPaths;
-  /** everyone whose page is open */
-  readonly people = new Map<string, Person>();
-  private lines: string[] = [];
-  private start: number;
-
-  constructor(seed = 1) {
-    fakeClock();
-    const random = seeded(seed);
-    vi.spyOn(Math, 'random').mockImplementation(random);
-    vi.stubGlobal('crypto', {
-      getRandomValues: (a: Uint8Array) => a.map((_, i) => (a[i] = Math.floor(random() * 256))),
-    });
-    this.brokers = new Brokers();
-    this.paths = new DirectPaths();
-    vi.stubGlobal('WebSocket', this.brokers.WebSocket);
-    vi.stubGlobal('RTCPeerConnection', this.paths.RTCPeerConnection);
-    this.start = Date.now();
-  }
-
-  /** Call after each test: the clock and the browser's classes are the real ones again. */
-  static over(): void {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-  }
-
+export class Lesson extends World<Person> {
   /** Someone opens the page (their brokers connect), without entering yet. */
   arrive(name: string, opts: EnterOptions = {}): Person {
     const p = new Person(this, name, opts);
@@ -281,30 +250,5 @@ export class Lesson {
     await pass(200);
     await p.enter();
     return p;
-  }
-
-  /** Time passes until `cond` holds; resolves to how long it took (ms). */
-  async until(cond: () => boolean, atMost = 10_000): Promise<number> {
-    for (let t = 0; ; t += 100) {
-      if (cond()) return t;
-      if (t >= atMost) throw new Error(`still not after ${atMost / 1000} s\n${this.describe()}`);
-      await pass(100);
-    }
-  }
-
-  /** Everyone in the room (whose page is open) is connected to everyone else, and to nobody more. */
-  whole(): boolean {
-    const names = [...this.people.keys()];
-    return [...this.people.values()].every((p) => p.sees(...names.filter((n) => n !== p.name)));
-  }
-
-  log(...args: unknown[]): void {
-    this.lines.push(`${((Date.now() - this.start) / 1000).toFixed(1)} s  ${args.map(String).join(' ')}`);
-  }
-
-  /** For a failure: everyone's screen, and the last things that happened. */
-  describe(): string {
-    const screens = [...this.people.values()].map((p) => `  ${p.name}: ${p.screen}`);
-    return [...screens, 'before that:', ...this.lines.slice(-40).map((l) => `  ${l}`)].join('\n');
   }
 }
