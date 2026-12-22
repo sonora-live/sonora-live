@@ -144,7 +144,14 @@ export class Voices {
 
   /** From its element, or through the engine. */
   private choose(key: string, v: Voice): void {
-    v.el.muted = engine.hear(key, v.stream, this.host.cleans(key));
+    let through = false;
+    try {
+      through = engine.hear(key, v.stream, this.host.cleans(key));
+    } catch (e) {
+      // (whatever goes wrong there, their voice is heard)
+      console.warn('[sonora] a voice plays without the engine', e);
+    }
+    v.el.muted = through;
     if (v.state.peek() === 'playing' || v.state.peek() === 'engine') this.plays(v);
   }
 

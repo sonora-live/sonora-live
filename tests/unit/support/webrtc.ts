@@ -8,6 +8,7 @@
 //  - A page that sleeps notices nothing: at wake-up its connections still say "connected".
 // It says nothing about media, codecs or real networks: that is what the browser tests are for.
 
+import { Track } from './browser.ts';
 import { outside, thisPage, type Page } from './pages.ts';
 
 const SILENT_MS = 5000;
@@ -80,7 +81,7 @@ interface FakeTransceiver {
   mid: string | null;
   direction: string;
   stop(): void;
-  receiver: { track: { kind: string; readyState: 'live' | 'ended' }; getSynchronizationSources(): [] };
+  receiver: { track: Track; getSynchronizationSources(): [] };
   sender: {
     replaceTrack(t: unknown): Promise<void>;
     setStreams(): void;
@@ -145,7 +146,7 @@ export class FakeConnection {
       mid,
       direction: 'sendrecv',
       stop() {},
-      receiver: { track: { kind, readyState: 'live' }, getSynchronizationSources: () => [] },
+      receiver: { track: new Track(kind), getSynchronizationSources: () => [] },
       sender: {
         replaceTrack: async () => {},
         setStreams() {},
@@ -303,7 +304,7 @@ export class FakeConnection {
     this.signalingState = 'closed';
     this.connectionState = 'closed';
     for (const c of this.channels) c.readyState = 'closed';
-    for (const t of this.media) t.receiver.track.readyState = 'ended';
+    for (const t of this.media) t.receiver.track.stop();
     if (!far || !reaches) return;
     outside(() =>
       setTimeout(() => {

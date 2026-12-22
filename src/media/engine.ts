@@ -26,7 +26,13 @@
 // The engine's state (`state`), one at a time:
 //
 //   idle ──a tap──► running ◄──────────► stopped (interrupted for 2 s: a call, another app took the sound)
-//     └──────────────┴───────────────────┴──► unable (no AudioWorklet or WebAssembly, or the canceller failed: for good)
+//     └──────────────┴───────────────────┴──► unable (no AudioWorklet or WebAssembly, or a processor failed: for good;
+//                    ▲                          │      or they could not be downloaded)
+//                    └──downloaded after all────┘
+//
+// A processor that fails leaves silence where its sound was. Whatever went through it goes around it from then on: the
+// microphone is sent as the browser gives it, the voices play from their elements. It is not tried again: it would
+// fail again, in the middle of a sentence.
 
 import { signal } from '@preact/signals';
 import aecWorkletUrl from './aec.worklet.ts?worker&url';
@@ -61,6 +67,8 @@ const TAIL_S = 0.3;
 /** stopped for longer than this, the engine is not counted on any more (the microphone falls back to what works
  * without it); shorter interruptions are ridden out: opening a microphone can itself interrupt a phone's sound */
 const STOPPED_MS = 2000;
+/** what could not be downloaded is asked for once more after this long */
+const RELOAD_MS = 20_000;
 
 /** Someone's sound: played by their element, or through the engine while this listener cleans it. */
 interface Voice {
@@ -79,8 +87,13 @@ class AudioEngine {
   trackBus: GainNode | null = null;
   /** copies of the others' voices, for the canceller only (never heard) */
   private voices: GainNode | null = null;
-  /** worklets loaded (both), or false when this browser cannot run them */
+  /** worklets loaded (all), or false when they cannot run here */
   private ready: Promise<boolean> | null = null;
+  /** the worklets that are there (one is registered once: asking for it again fails) */
+  private readonly modules = new Set<string>();
+  private reloads = 0;
+  /** the level's worker could not run: the audio context does its work */
+  private noFrames = false;
   wasm: ArrayBuffer | null = null;
   readonly state = signal<EngineState>('idle');
   private stopTimer: ReturnType<typeof setTimeout> | null = null;
@@ -116,6 +129,9 @@ class AudioEngine {
   private module: WebAssembly.Module | null = null;
   /** the others are playing (the automatic level holds) */
   private far = false;
+
+  /** something in the microphone's way failed: `process` again, and it goes around it */
+  onFailure: () => void = () => {};
 
   /** Create the context (in a tap the first time: Safari starts audio only then) and wake it. */
   ensure(): AudioContext | null {
@@ -175,7 +191,7 @@ class AudioEngine {
       }, STOPPED_MS);
   }
 
-  /** The canceller and the noise reduction cannot run here: for good. */
+  /** The canceller and the noise reduction cannot run here. */
   private cannot(why: unknown): void {
     console.warn('[sonora] audio processing unavailable', why);
     if (this.stopTimer) clearTimeout(this.stopTimer);
@@ -183,7 +199,22 @@ class AudioEngine {
     this.state.value = 'unable';
   }
 
-  /** Load the worklets and the canceller (once). False: they cannot run in this browser. */
+  /** One of our processors failed on the audio thread: its node gives silence from now on. None is used any more. */
+  private broke(what: string): void {
+    if (!this.loaded.peek()) return;
+    this.ready = Promise.resolve(false);
+    this.loaded.value = false;
+    this.cannot(`the ${what} failed`);
+    this.onFailure();
+  }
+
+  /** The connection may be back: the download once more. */
+  private async reload(): Promise<void> {
+    this.ready = null;
+    if (await this.load()) this.state.value = this.running.peek() ? 'running' : 'stopped';
+  }
+
+  /** Load the worklets and the canceller (once). False: they cannot run here (or not yet: `state` says when). */
   load(): Promise<boolean> {
     if (!this.ready) {
       const ctx = this.ensure();
@@ -192,11 +223,17 @@ class AudioEngine {
           this.cannot('no AudioWorklet or WebAssembly');
           return false;
         }
+        const module = async (url: string) => {
+          if (this.modules.has(url)) return;
+          // (a browser may remember that an address failed: another name for the same file)
+          await ctx.audioWorklet.addModule(this.reloads ? `${url}#${this.reloads}` : url);
+          this.modules.add(url);
+        };
         try {
           const [, , , bytes] = await Promise.all([
-            ctx.audioWorklet.addModule(aecWorkletUrl),
-            ctx.audioWorklet.addModule(denoiseWorkletUrl),
-            ctx.audioWorklet.addModule(levelWorkletUrl),
+            module(aecWorkletUrl),
+            module(denoiseWorkletUrl),
+            module(levelWorkletUrl),
             fetch(aecWasmUrl).then((r) => {
               if (!r.ok) throw new Error(`aec.wasm: ${r.status}`);
               return r.arrayBuffer();
@@ -209,6 +246,11 @@ class AudioEngine {
           return true;
         } catch (e) {
           this.cannot(e);
+          // a file that did not arrive may arrive later; what this browser cannot compile, it never will
+          if (!this.reloads && !(e instanceof WebAssembly.CompileError)) {
+            this.reloads++;
+            setTimeout(() => void this.reload(), RELOAD_MS);
+          }
           return false;
         }
       })();
@@ -228,7 +270,7 @@ class AudioEngine {
     }
     if (track.readyState !== 'live') return track;
     // the level alone: on the microphone's frames where the browser allows it (no audio context, no tap needed)
-    if (!want.voices && !want.own && framePath()) {
+    if (!want.voices && !want.own && framePath() && !this.noFrames) {
       const c = this.chain;
       if (c?.frames && c.track === track) return c.output;
       this.dropChain();
@@ -323,6 +365,12 @@ class AudioEngine {
 
   /** The cancellers' node: the module compiled here when the browser can hand it over, else the bytes. */
   private aecNode(ctx: AudioContext, channels: number, sources: number): AudioWorkletNode {
+    const node = this.makeAecNode(ctx, channels, sources);
+    node.onprocessorerror = () => this.broke('echo canceller');
+    return node;
+  }
+
+  private makeAecNode(ctx: AudioContext, channels: number, sources: number): AudioWorkletNode {
     const opts = {
       numberOfInputs: 1 + sources,
       numberOfOutputs: 1,
@@ -353,6 +401,7 @@ class AudioEngine {
     });
     lv.port.onmessage = (e: MessageEvent<{ gainDb: number }>) => (this.levelDb.value = e.data.gainDb);
     lv.port.postMessage({ far: this.far });
+    lv.onprocessorerror = () => this.broke('automatic level');
     return lv;
   }
 
@@ -379,6 +428,14 @@ class AudioEngine {
       gen.writable as unknown as Transferable,
     ]);
     worker.postMessage({ far: this.far });
+    // (its script did not arrive, or failed: nothing would come out of it)
+    worker.onerror = (e) => {
+      console.warn('[sonora] the level’s worker failed', e.message);
+      this.noFrames = true;
+      if (this.chain?.frames?.worker !== worker) return;
+      this.dropChain();
+      this.onFailure();
+    };
     gen.contentHint = 'music';
     this.chain = { track, want: { ...want }, src: null, nodes: [], aec: null, output: gen, frames: { worker, input } };
     this.path.value = 'frames';
@@ -483,6 +540,7 @@ class AudioEngine {
       channelCount: channels,
       channelCountMode: 'explicit',
     });
+    clean.onprocessorerror = () => this.broke('noise reduction');
     src.connect(clean).connect(out);
     return { src, clean };
   }

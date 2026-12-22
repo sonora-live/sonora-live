@@ -231,6 +231,7 @@ export class LocalMedia {
       void engine.running.value;
       void this.settle();
     });
+    engine.onFailure = () => void this.settle();
   }
 
   /** a track the peers should send now changed */
