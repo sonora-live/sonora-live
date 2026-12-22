@@ -10,6 +10,10 @@
 // Then the piano played here (by you, or by the lab itself through MIDI when a digital piano is connected), alone
 // and while "the other side" plays. Out: room noise, echo removed, levels, how much of your piano is kept while the
 // others play; a summary to copy and a recording (with what the speakers played) to download, for offline work.
+//
+//   intro → running → done → intro (again)
+//              │  └──→ error → intro
+//              └─ Stop → stopping → intro    everything started is put away first (stop.ts)
 
 import { useRef, useState } from 'preact/hooks';
 import { session } from '../app/session.ts';
@@ -17,6 +21,7 @@ import { trackEvent } from '../app/analytics.ts';
 import { audioConstraints } from '../media/constraints.ts';
 import { engine } from '../media/engine.ts';
 import { analyzePass, power, SR, wav, type PassReport, type Report, type Segments } from './analyze.ts';
+import { orStop, sleep, Stopped } from './stop.ts';
 import recWorkletUrl from './rec.worklet.ts?worker&url';
 
 type Kind = 'raw' | 'browserEcho' | 'voice' | 'musicSafe';
@@ -28,8 +33,6 @@ const LABEL: Record<Kind, string> = {
   musicSafe: 'Music-safe echo cancelling',
 };
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 interface Result {
   report: Report;
   summary: Record<string, unknown>;
@@ -37,7 +40,7 @@ interface Result {
 }
 
 /** The other side's piano: chords and a melody in the middle register, from the built-in piano. */
-async function playFarPiano(seconds: number, stop: () => boolean): Promise<void> {
+async function playFarPiano(seconds: number, stop: AbortSignal): Promise<void> {
   const p = session.midi.piano;
   const chords = [
     [60, 64, 67],
@@ -48,19 +51,22 @@ async function playFarPiano(seconds: number, stop: () => boolean): Promise<void>
   const melody = [72, 74, 76, 79, 77, 76, 74, 72, 71, 72, 76, 79];
   const end = performance.now() + seconds * 1000;
   let k = 0;
-  while (performance.now() < end && !stop()) {
-    const notes = k % 2 === 0 ? chords[(k / 2) % chords.length] : [melody[k % melody.length]];
-    const vel = 60 + ((k * 37) % 50);
-    for (const n of notes) p.midi([0x90, n, vel], 'lab-far');
-    await sleep(380);
-    for (const n of notes) p.midi([0x80, n, 0], 'lab-far');
-    k++;
+  try {
+    while (performance.now() < end) {
+      const notes = k % 2 === 0 ? chords[(k / 2) % chords.length] : [melody[k % melody.length]];
+      const vel = 60 + ((k * 37) % 50);
+      for (const n of notes) p.midi([0x90, n, vel], 'lab-far');
+      await sleep(380, stop);
+      for (const n of notes) p.midi([0x80, n, 0], 'lab-far');
+      k++;
+    }
+  } finally {
+    p.midi([0xb0, 123, 0], 'lab-far');
   }
-  p.midi([0xb0, 123, 0], 'lab-far');
 }
 
 /** The other side talking: a voice-like sound (a buzz through moving formants, in syllables). */
-async function playFarVoice(ctx: AudioContext, out: AudioNode, seconds: number): Promise<void> {
+async function playFarVoice(ctx: AudioContext, out: AudioNode, seconds: number, stop: AbortSignal): Promise<void> {
   const t0 = ctx.currentTime + 0.05;
   const src = ctx.createOscillator();
   src.type = 'sawtooth';
@@ -101,12 +107,15 @@ async function playFarVoice(ctx: AudioContext, out: AudioNode, seconds: number):
   vib.start(t0);
   src.stop(t0 + seconds);
   vib.stop(t0 + seconds);
-  await sleep(seconds * 1000 + 100);
-  env.disconnect();
+  try {
+    await sleep(seconds * 1000 + 100, stop);
+  } finally {
+    env.disconnect();
+  }
 }
 
 /** The piano played here, by the lab through a MIDI output (a digital piano connected to this device). */
-async function playNearMidi(out: MIDIOutput, seconds: number): Promise<void> {
+async function playNearMidi(out: MIDIOutput, seconds: number, stop: AbortSignal): Promise<void> {
   const seq = [48, 52, 55, 60, 59, 55, 52, 50, 53, 57, 62, 60];
   const end = performance.now() + seconds * 1000;
   let k = 0;
@@ -116,24 +125,34 @@ async function playNearMidi(out: MIDIOutput, seconds: number): Promise<void> {
     const vel = k % 8 < 4 ? 40 + k * 3 : 100;
     out.send([0x90, n, Math.min(120, vel)]);
     out.send([0x90, n - 12, Math.min(120, vel)]);
-    await sleep(450);
-    out.send([0x80, n, 0]);
-    out.send([0x80, n - 12, 0]);
+    try {
+      await sleep(450, stop);
+    } finally {
+      // (its own releases: not every piano knows "all notes off")
+      out.send([0x80, n, 0]);
+      out.send([0x80, n - 12, 0]);
+    }
     k++;
   }
   out.send([0xb0, 123, 0]);
 }
 
+type Phase =
+  | { at: 'intro' }
+  | { at: 'running'; stop: AbortController }
+  | { at: 'stopping' }
+  | { at: 'done'; result: Result }
+  | { at: 'error'; error: string };
+
 export function Lab() {
-  const [phase, setPhase] = useState<'intro' | 'running' | 'done' | 'error'>('intro');
+  const [phase, setPhase] = useState<Phase>({ at: 'intro' });
+  const result = phase.at === 'done' ? phase.result : null;
+  /** what to do now, and for how many seconds; then what became of the summary */
   const [prompt, setPrompt] = useState('');
   const [left, setLeft] = useState(0);
-  const [result, setResult] = useState<Result | null>(null);
-  const [error, setError] = useState('');
   const [midiOuts, setMidiOuts] = useState<MIDIOutput[]>([]);
   // ?lab&auto&near=skip: echo only (a script without a pianist)
   const [nearBy, setNearBy] = useState<string>(new URLSearchParams(location.search).get('near') ?? 'me');
-  const stopped = useRef(false);
   const started = useRef(false);
   const auto = new URLSearchParams(location.search).has('auto');
 
@@ -146,14 +165,15 @@ export function Lab() {
     }
   };
 
-  const countdown = async (text: string, seconds: number, during?: () => Promise<void>) => {
+  const countdown = async (stop: AbortSignal, text: string, seconds: number, during?: () => Promise<void>) => {
     setPrompt(text);
     const end = performance.now() + seconds * 1000;
     const tick = setInterval(() => setLeft(Math.max(0, Math.ceil((end - performance.now()) / 1000))), 200);
     try {
-      await Promise.all([during?.(), sleep(seconds * 1000)]);
+      await Promise.all([during?.(), sleep(seconds * 1000, stop)]);
     } finally {
       clearInterval(tick);
+      setLeft(0);
     }
   };
 
@@ -162,6 +182,7 @@ export function Lab() {
    * capture with other settings silently gets the first one's), so each gets its own pass over the same program.
    */
   const measurePass = async (
+    stop: AbortSignal,
     ctx: AudioContext,
     kind: 'raw' | 'browserEcho' | 'voice',
     pass: number,
@@ -173,147 +194,163 @@ export function Lab() {
         : kind === 'browserEcho'
           ? audioConstraints('pure', undefined, true)
           : audioConstraints('voice');
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { ...constraints, channelCount: { ideal: 1 } } });
-    const track = stream.getAudioTracks()[0];
-    const st = track.getSettings() as MediaTrackSettings & { latency?: number };
+    const nodes: AudioNode[] = [];
     const out = engine.out!;
-    const mono = () => {
-      const g = ctx.createGain();
-      g.channelCount = 1;
-      g.channelCountMode = 'explicit';
-      return g;
+    const asked = navigator.mediaDevices.getUserMedia({ audio: { ...constraints, channelCount: { ideal: 1 } } });
+    // whatever happens, the microphone is given back (allowed after Stop, it is closed as it opens), and nothing of
+    // the pass stays connected
+    const putAway = () => {
+      void asked.then((s) => s.getTracks().forEach((t) => t.stop())).catch(() => {});
+      for (const n of nodes) {
+        // (disconnected only, a worklet would go on computing)
+        if (n instanceof AudioWorkletNode) n.port.postMessage({ stop: true });
+        n.disconnect();
+      }
+      try {
+        if (nodes[0]) out.disconnect(nodes[0]);
+      } catch {
+        // already
+      }
     };
-    const ref = mono();
-    out.connect(ref);
-    const src = ctx.createMediaStreamSource(stream);
-    // record: what the speakers play, the microphone, and (raw pass) the music-safe canceller's output
-    const rec = new AudioWorkletNode(ctx, 'sonora-rec', {
-      numberOfInputs: 3,
-      numberOfOutputs: 1,
-      channelCount: 1,
-      channelCountMode: 'explicit',
-    });
-    const nodes: AudioNode[] = [ref, src, rec];
-    ref.connect(rec, 0, 0);
-    const m = mono();
-    nodes.push(m);
-    src.connect(m).connect(rec, 0, 1);
-    let aecStats: unknown = null;
-    if (kind === 'raw' && engine.wasm) {
-      const aec = new AudioWorkletNode(ctx, 'sonora-aec', {
-        numberOfInputs: 2,
+    try {
+      return await record(await orStop(asked, stop));
+    } finally {
+      putAway();
+    }
+
+    async function record(stream: MediaStream) {
+      const track = stream.getAudioTracks()[0];
+      const st = track.getSettings() as MediaTrackSettings & { latency?: number };
+      const mono = () => {
+        const g = ctx.createGain();
+        g.channelCount = 1;
+        g.channelCountMode = 'explicit';
+        return g;
+      };
+      const ref = mono();
+      out.connect(ref);
+      nodes.push(ref);
+      const src = ctx.createMediaStreamSource(stream);
+      // record: what the speakers play, the microphone, and (raw pass) the music-safe canceller's output
+      const rec = new AudioWorkletNode(ctx, 'sonora-rec', {
+        numberOfInputs: 3,
         numberOfOutputs: 1,
-        outputChannelCount: [1],
         channelCount: 1,
         channelCountMode: 'explicit',
-        processorOptions: { bytes: engine.wasm.slice(0), tail: 0.3 },
       });
-      aec.port.onmessage = (e) => (aecStats = e.data);
-      m.connect(aec, 0, 0);
-      ref.connect(aec, 0, 1);
-      aec.connect(rec, 0, 2);
-      nodes.push(aec);
-    }
-    const silent = ctx.createGain();
-    silent.gain.value = 0;
-    rec.connect(silent).connect(ctx.destination);
-    nodes.push(silent);
-    const chunks: Float32Array[][] = [];
-    rec.port.onmessage = (e: MessageEvent<Float32Array[]>) => chunks.push(e.data);
-    const t0 = ctx.currentTime;
-    const now = () => ctx.currentTime - t0;
-    const mark = async (text: string, seconds: number, during?: () => Promise<void>) => {
-      const a = now();
-      await countdown(`${pass}/3 · ${text}`, seconds, during);
-      return [a, now()] as [number, number];
-    };
-    const inner = (x: [number, number], head: number) => [x[0] + head, x[1] - 0.3] as [number, number];
+      nodes.push(src, rec);
+      ref.connect(rec, 0, 0);
+      const m = mono();
+      nodes.push(m);
+      src.connect(m).connect(rec, 0, 1);
+      let aecStats: unknown = null;
+      if (kind === 'raw' && engine.wasm) {
+        const aec = new AudioWorkletNode(ctx, 'sonora-aec', {
+          numberOfInputs: 2,
+          numberOfOutputs: 1,
+          outputChannelCount: [1],
+          channelCount: 1,
+          channelCountMode: 'explicit',
+          processorOptions: { bytes: engine.wasm.slice(0), tail: 0.3 },
+        });
+        aec.port.onmessage = (e) => (aecStats = e.data);
+        m.connect(aec, 0, 0);
+        ref.connect(aec, 0, 1);
+        aec.connect(rec, 0, 2);
+        nodes.push(aec);
+      }
+      const silent = ctx.createGain();
+      silent.gain.value = 0;
+      rec.connect(silent).connect(ctx.destination);
+      nodes.push(silent);
+      const chunks: Float32Array[][] = [];
+      rec.port.onmessage = (e: MessageEvent<Float32Array[]>) => chunks.push(e.data);
+      const t0 = ctx.currentTime;
+      const now = () => ctx.currentTime - t0;
+      const mark = async (text: string, seconds: number, during?: () => Promise<void>) => {
+        const a = now();
+        await countdown(stop, `${pass}/3 · ${text}`, seconds, during);
+        return [a, now()] as [number, number];
+      };
+      const inner = (x: [number, number], head: number) => [x[0] + head, x[1] - 0.3] as [number, number];
 
-    const seg: Segments = { noise: [0, 0], echoPiano: [0, 0], echoVoice: [0, 0], near: null, both: null };
-    seg.noise = inner(await mark('Quiet please: measuring the room', 3), 0.5);
-    // the first seconds: the music-safe canceller learns the room
-    seg.echoPiano = inner(
-      await mark('The other side plays the piano (from your speakers)', 9, () =>
-        playFarPiano(9, () => stopped.current),
-      ),
-      3,
-    );
-    seg.echoVoice = inner(
-      await mark('The other side talks (from your speakers)', 6, () => playFarVoice(ctx, out, 6)),
-      1,
-    );
-    if (nearBy !== 'skip') {
-      if (!midiOut) await countdown(`${pass}/3 · Get ready to play your piano…`, 3);
-      seg.near = inner(
-        await mark(
-          midiOut ? 'Your piano plays (through MIDI)' : 'Your turn: play your piano, soft and loud',
-          10,
-          midiOut ? () => playNearMidi(midiOut, 10) : undefined,
-        ),
+      const seg: Segments = { noise: [0, 0], echoPiano: [0, 0], echoVoice: [0, 0], near: null, both: null };
+      seg.noise = inner(await mark('Quiet please: measuring the room', 3), 0.5);
+      // the first seconds: the music-safe canceller learns the room
+      seg.echoPiano = inner(
+        await mark('The other side plays the piano (from your speakers)', 9, () => playFarPiano(9, stop)),
+        3,
+      );
+      seg.echoVoice = inner(
+        await mark('The other side talks (from your speakers)', 6, () => playFarVoice(ctx, out, 6, stop)),
         1,
       );
-      seg.both = inner(
-        await mark(midiOut ? 'Both play' : 'Keep playing while the other side plays', 10, () =>
-          Promise.all([
-            playFarPiano(10, () => stopped.current),
-            midiOut ? playNearMidi(midiOut, 10) : Promise.resolve(),
-          ]).then(() => {}),
-        ),
-        1,
-      );
+      if (nearBy !== 'skip') {
+        if (!midiOut) await countdown(stop, `${pass}/3 · Get ready to play your piano…`, 3);
+        seg.near = inner(
+          await mark(
+            midiOut ? 'Your piano plays (through MIDI)' : 'Your turn: play your piano, soft and loud',
+            10,
+            midiOut ? () => playNearMidi(midiOut, 10, stop) : undefined,
+          ),
+          1,
+        );
+        seg.both = inner(
+          await mark(midiOut ? 'Both play' : 'Keep playing while the other side plays', 10, () =>
+            Promise.all([playFarPiano(10, stop), midiOut ? playNearMidi(midiOut, 10, stop) : Promise.resolve()]).then(
+              () => {},
+            ),
+          ),
+          1,
+        );
+      }
+      rec.port.postMessage({ stop: true });
+      await sleep(300, stop);
+      const len = chunks.reduce((n, c) => n + c[0].length, 0);
+      const pcm = [0, 1, 2].map(() => new Float32Array(len));
+      let at = 0;
+      for (const c of chunks) {
+        c.forEach((x, k) => pcm[k].set(x, at));
+        at += c[0].length;
+      }
+      return {
+        seg,
+        pcm,
+        aecStats,
+        settings: {
+          echoCancellation: st.echoCancellation,
+          noiseSuppression: st.noiseSuppression,
+          autoGainControl: st.autoGainControl,
+          channelCount: st.channelCount,
+          sampleRate: st.sampleRate,
+          latency: st.latency,
+        },
+      };
     }
-    rec.port.postMessage({ stop: true });
-    await sleep(300);
-    for (const n of nodes) n.disconnect();
-    try {
-      out.disconnect(ref);
-    } catch {
-      // already
-    }
-    stream.getTracks().forEach((t) => t.stop());
-    const len = chunks.reduce((n, c) => n + c[0].length, 0);
-    const pcm = [0, 1, 2].map(() => new Float32Array(len));
-    let at = 0;
-    for (const c of chunks) {
-      c.forEach((x, k) => pcm[k].set(x, at));
-      at += c[0].length;
-    }
-    return {
-      seg,
-      pcm,
-      aecStats,
-      settings: {
-        echoCancellation: st.echoCancellation,
-        noiseSuppression: st.noiseSuppression,
-        autoGainControl: st.autoGainControl,
-        channelCount: st.channelCount,
-        sampleRate: st.sampleRate,
-        latency: st.latency,
-      },
-    };
   };
 
   const run = async () => {
-    stopped.current = false;
-    setPhase('running');
-    setError('');
+    const ending = new AbortController();
+    const stop = ending.signal;
+    setPhase({ at: 'running', stop: ending });
     trackEvent('sound_lab_run');
     try {
       const ctx = engine.ensure();
       if (!ctx || !engine.out) throw new Error('No audio engine in this browser');
-      await ctx.resume();
-      if (!(await engine.load()) || !engine.wasm) throw new Error('The echo canceller cannot run in this browser');
-      await ctx.audioWorklet.addModule(recWorkletUrl);
+      await orStop(ctx.resume(), stop);
+      if (!(await orStop(engine.load(), stop)) || !engine.wasm)
+        throw new Error('The echo canceller cannot run in this browser');
+      await orStop(ctx.audioWorklet.addModule(recWorkletUrl), stop);
       setPrompt('Loading the piano…');
       session.midi.piano.context();
-      await session.midi.piano.load(true);
+      await orStop(session.midi.piano.load(true), stop);
       const midiOut = midiOuts.find((o) => o.id === nearBy) ?? null;
 
-      const raw = await measurePass(ctx, 'raw', 1, midiOut);
-      await sleep(400);
-      const be = await measurePass(ctx, 'browserEcho', 2, midiOut);
-      await sleep(400);
-      const vo = await measurePass(ctx, 'voice', 3, midiOut);
+      const raw = await measurePass(stop, ctx, 'raw', 1, midiOut);
+      await sleep(400, stop);
+      const be = await measurePass(stop, ctx, 'browserEcho', 2, midiOut);
+      await sleep(400, stop);
+      const vo = await measurePass(stop, ctx, 'voice', 3, midiOut);
       setPrompt('Measuring…');
 
       const passes: Record<Kind, PassReport> = {
@@ -365,12 +402,12 @@ export function Lab() {
         raw.pcm[0].length / SR,
         (raw.pcm[0].length + be.pcm[0].length) / SR,
       ];
-      setResult({ report, summary, recording });
       (window as unknown as { __labResult: unknown }).__labResult = summary;
-      setPhase('done');
+      setPrompt('');
+      setPhase({ at: 'done', result: { report, summary, recording } });
     } catch (e) {
-      setError(String((e as Error)?.message ?? e));
-      setPhase('error');
+      if (e instanceof Stopped) setPhase({ at: 'intro' });
+      else setPhase({ at: 'error', error: String((e as Error)?.message ?? e) });
     }
   };
 
@@ -403,7 +440,7 @@ export function Lab() {
     ['Your piano kept while the others play (dB)', 'nearKeptWhileOthersPlay'],
   ];
 
-  if (auto && phase === 'intro' && !started.current) {
+  if (auto && phase.at === 'intro' && !started.current) {
     // driven by a script: start at once (the script grants the microphone)
     started.current = true;
     setTimeout(() => void run(), 0);
@@ -412,7 +449,7 @@ export function Lab() {
   return (
     <main class="lab" data-testid="lab">
       <h1>Sonora sound lab</h1>
-      {phase === 'intro' && (
+      {phase.at === 'intro' && (
         <>
           <p>
             Put this laptop where it will be during a lesson, next to the piano, with the speakers at the volume you
@@ -442,26 +479,38 @@ export function Lab() {
           </button>
         </>
       )}
-      {phase === 'running' && (
+      {phase.at === 'running' && (
         <div class="lab-now" role="status">
           <b>{prompt}</b>
           {left > 0 && <span class="lab-left">{left}</span>}
-          <button class="btn btn-ghost" onClick={() => (stopped.current = true)}>
+          <button
+            class="btn btn-ghost"
+            onClick={() => {
+              setPhase({ at: 'stopping' });
+              phase.stop.abort();
+            }}
+            data-testid="lab-stop"
+          >
             Stop
           </button>
         </div>
       )}
-      {phase === 'error' && (
+      {phase.at === 'stopping' && (
+        <div class="lab-now" role="status">
+          <b>Stopping…</b>
+        </div>
+      )}
+      {phase.at === 'error' && (
         <p class="hint hint-bad">
-          {error}{' '}
-          <button class="btn btn-sm" onClick={() => setPhase('intro')}>
+          {phase.error}{' '}
+          <button class="btn btn-sm" onClick={() => setPhase({ at: 'intro' })}>
             Back
           </button>
         </p>
       )}
-      {phase === 'done' && result && (
+      {result && (
         <>
-          <p>{prompt}</p>
+          {prompt && <p>{prompt}</p>}
           <table class="lab-table" data-testid="lab-results">
             <thead>
               <tr>
@@ -493,7 +542,7 @@ export function Lab() {
             <button class="btn" onClick={download}>
               Download the recording
             </button>
-            <button class="btn btn-ghost" onClick={() => setPhase('intro')}>
+            <button class="btn btn-ghost" onClick={() => setPhase({ at: 'intro' })}>
               Run again
             </button>
           </p>
