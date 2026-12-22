@@ -107,6 +107,23 @@ test('on a narrow phone the top bar keeps to one line, also while recording with
   expect(await past(a, '.topbar')).toBe(0);
 });
 
+test('what is wrong is said in a few lines on a narrow phone, in every language, with its buttons', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  for (const language of ['en', 'fr', 'es', 'de', 'it', 'pt']) {
+    const p = await inLesson(browser, 'Clara', { width: 320, height: 640, touch: true, language });
+    await p.evaluate(() => {
+      const { mic } = (window as unknown as { sonora: { media: { mic: { value: unknown } } } }).sonora.media;
+      mic.value = { is: 'lost', why: 'busy', again: false };
+    });
+    const box = (await p.getByTestId('mic-trouble').boundingBox())!;
+    expect(box.height, language).toBeLessThan(230);
+    expect(await past(p, '[data-testid=mic-trouble]'), language).toBe(0);
+    await p.context().close();
+  }
+});
+
 test('the menus opened from More stay on the screen of a narrow phone', async ({ browser }) => {
   const p = await inLesson(browser, 'Clara', { width: 320, height: 700, touch: true, language: 'de' });
   const inside = async () => {

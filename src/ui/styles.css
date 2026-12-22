@@ -1666,6 +1666,29 @@ a:hover {
   flex: none;
 }
 
+/* on a phone the button goes under the words: beside them it left them a column one word wide (in German) */
+@media (max-width: 520px) {
+  .banner {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: start;
+    gap: 10px 12px;
+  }
+
+  .banner > svg {
+    margin-top: 2px;
+  }
+
+  .banner > .icon-btn {
+    grid-area: 1 / 3;
+  }
+
+  .banner > .btn {
+    grid-area: 2 / 2 / auto / -1;
+    justify-self: start;
+  }
+}
+
 @keyframes drop {
   from {
     transform: translateY(-14px);
