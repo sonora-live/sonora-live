@@ -51,7 +51,13 @@ class Element extends EventTarget {
     this.paused = true;
     this.dispatchEvent(new Event('pause'));
   }
-  async setSinkId(id: string): Promise<void> {
+  /** (undefined in a browser that cannot: Safari on a phone) */
+  get setSinkId(): ((id: string) => Promise<void>) | undefined {
+    return this.tab.moves === 'never' ? undefined : (id) => this.move(id);
+  }
+  private async move(id: string): Promise<void> {
+    this.tab.moved++;
+    if (this.tab.moves === 'refused') throw new DOMException('not allowed', 'NotAllowedError');
     if (id && !this.tab.outputs.some((d) => d.deviceId === id))
       throw new DOMException('no such output', 'NotFoundError');
     this.sinkId = id;
@@ -150,6 +156,9 @@ export class Tab {
   /** the microphones; `busy`: another app has it */
   mics: { deviceId: string; label: string; busy?: boolean }[] = [{ deviceId: 'default', label: 'audio' }];
   outputs: { deviceId: string; label: string }[] = [{ deviceId: 'default', label: 'Speakers' }];
+  /** may the page choose where an element plays? And how often it asked */
+  moves: 'yes' | 'refused' | 'never' = 'yes';
+  moved = 0;
   /** sound plays only once the page was tapped */
   wantsTap = false;
   /** a microphone opened twice is one capture, with the processing it was opened with first (Chrome on a phone) */

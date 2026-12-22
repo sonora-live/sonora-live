@@ -63,6 +63,18 @@ describe('another microphone', () => {
     expect(names(ana)).toEqual(['Interface']);
   });
 
+  it('that is unplugged, and for a moment only says it cannot start: the computer’s own all the same', async () => {
+    const { ana, media, tab } = await alone({ micId: 'interface' }, { mics: [LAPTOP, { ...INTERFACE }] });
+    const [track] = tab.open;
+    tab.mics[1].busy = true;
+    ana.page.run(() => track.end());
+    await pass(300);
+    tab.devices(ana.page, (t) => t.mics.pop());
+    await pass(500);
+    expect(names(ana)).toEqual(['Laptop']);
+    expect(media.audioProblem.peek()).toBeNull();
+  });
+
   it('chosen last time, and another app has it now: said, and not another one in its place', async () => {
     const { ana, media } = await alone({ micId: 'interface' }, { mics: [LAPTOP, { ...INTERFACE, busy: true }] });
     expect(names(ana)).toEqual([]);
@@ -99,6 +111,19 @@ describe('a microphone that was lost', () => {
     await pass(500);
     expect(names(ana)).toEqual(['Laptop']);
     expect([media.audioProblem.peek(), media.micLive.peek()]).toEqual([null, true]);
+  });
+
+  it('lost after a choice that could not be had: tried again by itself as well', async () => {
+    const { ana, tab } = await alone({}, { mics: [{ ...LAPTOP }, { deviceId: 'usb', label: 'USB', busy: true }] });
+    void ana.do((s) => s.media.setMicrophone('usb'));
+    await pass(1000);
+    const [track] = tab.open;
+    tab.mics[0].busy = true;
+    ana.page.run(() => track.end());
+    await pass(500);
+    tab.mics[0].busy = false;
+    await pass(2000);
+    expect(names(ana)).toEqual(['Laptop']);
   });
 
   it('is not asked for again and again', async () => {

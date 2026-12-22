@@ -325,7 +325,8 @@ export class LocalMedia {
    * microphone asked for is not the one in use, if so.
    */
   private settle(reopen = false): Promise<MediaProblem | null> {
-    const idle = (m: MicState) => m.is === 'off' || (m.is === 'lost' && !reopen);
+    // (where no page may open one, asking again would only give a vaguer reason)
+    const idle = (m: MicState) => m.is === 'off' || (m.is === 'lost' && !(reopen && this.supported));
     if (idle(this.mic.peek())) return Promise.resolve(null);
     const era = this.era;
     return this.run(async () => {
@@ -360,6 +361,7 @@ export class LocalMedia {
     // another microphone could not open: the one in use stays, if it still runs
     if (typeof next === 'string' && was?.track.readyState === 'live') {
       this.micId = was.id;
+      this.lastTry = false;
       this.mic.value = { is: 'open', mic: was, silent: false };
       this.lookSilent();
       return next;

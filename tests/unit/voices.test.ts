@@ -71,6 +71,26 @@ describe('the output in use', () => {
   });
 });
 
+describe('an output the browser does not give', () => {
+  const outputs = [{ deviceId: 'default', label: 'Speakers' }, USB];
+
+  it('refused: heard where it was, and asked for again only when the devices change', async () => {
+    const { ana } = await pair({ outputs, moves: 'refused' }, 'usb');
+    await pass(10_000);
+    expect(ana.tab.heard).toEqual(['']);
+    expect(ana.tab.moved).toBe(1);
+    ana.tab.moves = 'yes';
+    ana.tab.devices(ana.page, () => {});
+    await pass(100);
+    expect(ana.tab.heard).toEqual(['usb']);
+  });
+
+  it('no choice at all (Safari on a phone): heard', async () => {
+    const { ana } = await pair({ outputs, moves: 'never' }, 'usb');
+    expect(ana.tab.heard).toEqual(['']);
+  });
+});
+
 describe('sound that stopped', () => {
   it('a browser that wants a tap first: a button says so, and any tap will do', async () => {
     const { ana } = await pair({ wantsTap: true });
