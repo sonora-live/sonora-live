@@ -95,9 +95,22 @@ export function t(text: string, vars?: Vars): string {
   return vars ? fill(s, vars) : s;
 }
 
+/** Made once per language: building one of the browser's formatters takes longer than everything around it. */
+function perLang<T>(make: (l: Lang) => T): () => T {
+  const made = new Map<Lang, T>();
+  return () => {
+    const l = lang.value;
+    let x = made.get(l);
+    if (!x) made.set(l, (x = make(l)));
+    return x;
+  };
+}
+
+const plural = perLang((l) => new Intl.PluralRules(l));
+
 /** Singular or plural by the rules of the current language (in French, 0 and 1 are singular); `{n}` is the count. */
 export function tn(n: number, one: string, other: string, vars?: Vars): string {
-  const form = new Intl.PluralRules(lang.value).select(n) === 'one' ? one : other;
+  const form = plural().select(n) === 'one' ? one : other;
   return t(form, { n, ...vars });
 }
 
@@ -106,7 +119,10 @@ export function capital(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-/** A time of day, in the current language's format. */
+const timeOfDay = perLang((l) => new Intl.DateTimeFormat(l, { hour: '2-digit', minute: '2-digit' }));
+
+/** A time of day, in the current language's format ('' for what is no time at all, whoever sent it). */
 export function clock(ms: number): string {
-  return new Date(ms).toLocaleTimeString(lang.value, { hour: '2-digit', minute: '2-digit' });
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? '' : timeOfDay().format(d);
 }

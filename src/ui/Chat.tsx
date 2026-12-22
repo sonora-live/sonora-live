@@ -1,3 +1,7 @@
+// The Chat tab: the messages, and what is being written. The list and the box to write in are apart, and each
+// message is its own component: a letter typed, or one more message, draws nothing but itself again (a preact
+// component that reads a signal, here the language, is skipped while its props are the same).
+
 import type { ComponentChildren } from 'preact';
 import { SideHead } from './SoundPanel.tsx';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -5,9 +9,9 @@ import { find as findLinks } from 'linkifyjs';
 import { Download, FileMusic, FileText, Lock, Paperclip, SendHorizontal, Smile } from 'lucide-preact';
 import { session, roleLabel } from '../app/session.ts';
 import { emojiOnly, formatBytes, type ChatMessage } from '../app/chat.ts';
-import frPicker from 'emoji-picker-element/i18n/fr';
-import versions from 'virtual:sonora-assets';
 import { clock, lang, t, tn } from '../app/i18n.ts';
+import { emojiData, pickerWords } from './emoji.ts';
+import { draft } from './state.ts';
 
 /** quick reactions: they float over the video for everyone */
 const REACTIONS = ['👏', '👍', '❤️', '🎵', '😂', '🔥', '🙌', '🤔'];
@@ -93,15 +97,15 @@ function EmojiPicker({ onPick, onClose }: { onPick: (e: string) => void; onClose
   useEffect(() => {
     let picker: HTMLElement | null = null;
     let alive = true;
-    void import('emoji-picker-element').then(({ Picker }) => {
+    const l = lang.peek();
+    void Promise.all([import('emoji-picker-element'), pickerWords(l)]).then(([{ Picker }, words]) => {
       if (!alive || !host.current) return;
-      const l = lang.peek();
       // the picker's own words and the emoji names (for search) in the language in use; English is its default
       const p = new Picker({
         locale: l,
-        dataSource: `${import.meta.env.BASE_URL}emoji/${l}.json${versions.emoji[l] ? `?v=${versions.emoji[l]}` : ''}`,
+        dataSource: emojiData(l),
         skinToneEmoji: '👍',
-        ...(l === 'fr' ? { i18n: frPicker } : {}),
+        ...(words ? { i18n: words } : {}),
       });
       p.addEventListener('emoji-click', (e) => onPick(e.detail.unicode ?? ''));
       host.current.appendChild(p);
@@ -124,32 +128,101 @@ function EmojiPicker({ onPick, onClose }: { onPick: (e: string) => void; onClose
   return <div class="emoji-pop" ref={host} />;
 }
 
-export function ChatPanel() {
+/** One message; `first`: the first of a run from one person, with their name and the time. */
+function Message({ m, first }: { m: ChatMessage; first: boolean }) {
+  // (read here so that a message without a single word of ours follows the language too: see the top)
+  void lang.value;
+  if (m.kind === 'system') return <div class="msg-sys">{m.text}</div>;
+  const big = m.kind === 'text' && emojiOnly(m.text ?? '');
+  return (
+    <div
+      class={`msg ${m.mine ? 'mine' : ''} ${first ? 'first' : ''}`}
+      data-role={m.mine ? 'self' : (m.role ?? undefined)}
+    >
+      {first && (
+        <div class="who">
+          {m.mine ? t('You') : m.name}
+          {!m.mine && m.role && <span style="color:var(--faint);font-weight:500">{roleLabel(m.role)}</span>}
+          <time>{clock(m.ts)}</time>
+        </div>
+      )}
+      {m.kind === 'file' ? (
+        <FileBubble m={m} />
+      ) : (
+        <div class={`bubble ${big ? 'emoji' : ''}`}>
+          <Linkified text={m.text ?? ''} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The messages, kept at the last one unless one scrolled up to read (`stick`). */
+function Messages({ stick }: { stick: { current: boolean } }) {
   const chat = session.chat;
   const messages = chat.messages.value;
-  const typing = chat.typing.value;
-  const peers = session.peers.value.filter((p) => !p.info.of);
-  const [text, setText] = useState('');
-  const [emoji, setEmoji] = useState(false);
-  const [drag, setDrag] = useState(false);
   const list = useRef<HTMLDivElement>(null);
-  const ta = useRef<HTMLTextAreaElement>(null);
-  const file = useRef<HTMLInputElement>(null);
-  const stick = useRef(true);
-
-  useEffect(() => {
-    chat.visible = true;
-    chat.markRead();
-    return () => {
-      chat.visible = false;
-    };
-  }, []);
-
-  useLayoutEffect(() => {
+  const toEnd = () => {
     const el = list.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
+  };
+  useLayoutEffect(() => {
+    toEnd();
     chat.markRead();
-  }, [messages.length, typing.length]);
+  }, [messages.length]);
+  return (
+    <div
+      class="chat-list"
+      ref={list}
+      onScroll={(e) => {
+        const el = e.currentTarget as HTMLDivElement;
+        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+      }}
+      // a picture has its height only once loaded: it pushed itself, and what followed, out of sight
+      onLoadCapture={toEnd}
+      role="log"
+      aria-live="polite"
+    >
+      {messages.length === 0 && (
+        <div class="chat-empty">
+          <Lock />
+          <span>{t('Messages and files go straight to the others and disappear when the lesson ends.')}</span>
+          <span style="font-size:12.5px">{t('Drop sheet music (PDF, images, MusicXML) here to share it.')}</span>
+        </div>
+      )}
+      {messages.map((m, i) => {
+        const prev = messages[i - 1];
+        const first = !prev || prev.from !== m.from || prev.kind === 'system' || m.ts - prev.ts > 5 * 60_000;
+        return <Message m={m} first={first} key={m.id} />;
+      })}
+    </div>
+  );
+}
+
+function Typing() {
+  const names = session.chat.typing.value.filter((x) => x.until > Date.now()).map((x) => x.name);
+  return (
+    <div class="typing" aria-live="polite">
+      {names.length > 0 && (
+        <>
+          <span class="dots">
+            <i />
+            <i />
+            <i />
+          </span>
+          {tn(names.length, '{names} is typing', '{names} are typing', { names: names.join(', ') })}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Where one writes: what is written stays there until it is sent, also while the panel is closed. */
+function Composer({ files, onSend }: { files: (fl: FileList | null | undefined) => void; onSend: () => void }) {
+  const text = draft.value;
+  const [emoji, setEmoji] = useState(false);
+  const ta = useRef<HTMLTextAreaElement>(null);
+  const file = useRef<HTMLInputElement>(null);
 
   const autosize = () => {
     const el = ta.current;
@@ -158,11 +231,15 @@ export function ChatPanel() {
     el.style.height = `${Math.min(140, el.scrollHeight)}px`;
   };
 
+  // as high as what was left there
+  useLayoutEffect(autosize, []);
+
   const send = () => {
+    const text = draft.peek();
     if (!text.trim()) return;
     session.sendChat(text);
-    setText('');
-    stick.current = true;
+    draft.value = '';
+    onSend();
     requestAnimationFrame(autosize);
   };
 
@@ -170,7 +247,7 @@ export function ChatPanel() {
   const insert = (s: string) => {
     const el = ta.current;
     if (!el) {
-      setText((cur) => cur + s);
+      draft.value += s;
       return;
     }
     const cur = el.value;
@@ -179,7 +256,7 @@ export function ChatPanel() {
     const next = cur.slice(0, a) + s + cur.slice(b);
     el.value = next;
     el.selectionStart = el.selectionEnd = a + s.length;
-    setText(next);
+    draft.value = next;
     requestAnimationFrame(() => {
       el.focus();
       el.selectionStart = el.selectionEnd = a + s.length;
@@ -187,14 +264,96 @@ export function ChatPanel() {
     });
   };
 
+  return (
+    <div class="composer">
+      {emoji && <EmojiPicker onPick={insert} onClose={() => setEmoji(false)} />}
+      <div class="react-row" role="group" aria-label={t('React')}>
+        {REACTIONS.map((e) => (
+          <button type="button" aria-label={t('React {emoji}', { emoji: e })} onClick={() => session.react(e)}>
+            {e}
+          </button>
+        ))}
+      </div>
+      <div class="composer-box">
+        <button class="icon-btn" aria-label={t('Attach a file')} onClick={() => file.current?.click()}>
+          <Paperclip />
+        </button>
+        <input
+          ref={file}
+          type="file"
+          multiple
+          hidden
+          accept="image/*,application/pdf,audio/*,.mid,.midi,.musicxml,.mxl,.xml,.txt,.doc,.docx"
+          onChange={(e) => {
+            files((e.currentTarget as HTMLInputElement).files);
+            (e.currentTarget as HTMLInputElement).value = '';
+          }}
+        />
+        <textarea
+          ref={ta}
+          rows={1}
+          value={text}
+          placeholder={t('Message')}
+          aria-label={t('Message')}
+          enterkeyhint="send"
+          onInput={(e) => {
+            draft.value = (e.currentTarget as HTMLTextAreaElement).value;
+            autosize();
+            session.typing();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+              e.preventDefault();
+              send();
+            }
+          }}
+          onPaste={(e) => {
+            const fl = e.clipboardData?.files;
+            if (fl && fl.length) {
+              e.preventDefault();
+              files(fl);
+            }
+          }}
+        />
+        <button
+          class="icon-btn emoji-toggle"
+          aria-label={t('Emoji')}
+          aria-expanded={emoji}
+          onClick={() => setEmoji(!emoji)}
+        >
+          <Smile />
+        </button>
+        <button class="send-btn" aria-label={t('Send')} disabled={!text.trim()} onClick={send} data-testid="chat-send">
+          <SendHorizontal />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function ChatPanel() {
+  const chat = session.chat;
+  const people = session.peers.value.filter((p) => !p.info.of).length + 1;
+  const [drag, setDrag] = useState(false);
+  const stick = useRef(true);
+
+  // the chat is on screen exactly while this is
+  useEffect(() => {
+    chat.visible = true;
+    chat.markRead();
+    return () => {
+      chat.visible = false;
+    };
+  }, []);
+
+  const toLast = () => {
+    stick.current = true;
+  };
   const files = (fl: FileList | null | undefined) => {
     if (!fl) return;
     for (const f of Array.from(fl)) session.sendFile(f);
-    stick.current = true;
+    toLast();
   };
-
-  const typingNames = typing.filter((x) => x.until > Date.now()).map((x) => x.name);
-  const people = peers.length + 1;
 
   return (
     <aside
@@ -217,139 +376,9 @@ export function ChatPanel() {
       }}
     >
       <SideHead extra={<span class="chip">{tn(people, '{n} person', '{n} people')}</span>} />
-      <div
-        class="chat-list"
-        ref={list}
-        onScroll={(e) => {
-          const el = e.currentTarget as HTMLDivElement;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
-        }}
-        role="log"
-        aria-live="polite"
-      >
-        {messages.length === 0 && (
-          <div class="chat-empty">
-            <Lock />
-            <span>{t('Messages and files go straight to the others and disappear when the lesson ends.')}</span>
-            <span style="font-size:12.5px">{t('Drop sheet music (PDF, images, MusicXML) here to share it.')}</span>
-          </div>
-        )}
-        {messages.map((m, i) => {
-          if (m.kind === 'system') {
-            return (
-              <div class="msg-sys" key={m.id}>
-                {m.text}
-              </div>
-            );
-          }
-          const prev = messages[i - 1];
-          const first = !prev || prev.from !== m.from || prev.kind === 'system' || m.ts - prev.ts > 5 * 60_000;
-          const big = m.kind === 'text' && emojiOnly(m.text ?? '');
-          return (
-            <div
-              class={`msg ${m.mine ? 'mine' : ''} ${first ? 'first' : ''}`}
-              key={m.id}
-              data-role={m.mine ? 'self' : (m.role ?? undefined)}
-            >
-              {first && (
-                <div class="who">
-                  {m.mine ? t('You') : m.name}
-                  {!m.mine && m.role && <span style="color:var(--faint);font-weight:500">{roleLabel(m.role)}</span>}
-                  <time>{clock(m.ts)}</time>
-                </div>
-              )}
-              {m.kind === 'file' ? (
-                <FileBubble m={m} />
-              ) : (
-                <div class={`bubble ${big ? 'emoji' : ''}`}>
-                  <Linkified text={m.text ?? ''} />
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <div class="typing" aria-live="polite">
-        {typingNames.length > 0 && (
-          <>
-            <span class="dots">
-              <i />
-              <i />
-              <i />
-            </span>
-            {tn(typingNames.length, '{names} is typing', '{names} are typing', { names: typingNames.join(', ') })}
-          </>
-        )}
-      </div>
-      <div class="composer">
-        {emoji && <EmojiPicker onPick={(e) => insert(e)} onClose={() => setEmoji(false)} />}
-        <div class="react-row" role="group" aria-label={t('React')}>
-          {REACTIONS.map((e) => (
-            <button type="button" aria-label={t('React {emoji}', { emoji: e })} onClick={() => session.react(e)}>
-              {e}
-            </button>
-          ))}
-        </div>
-        <div class="composer-box">
-          <button class="icon-btn" aria-label={t('Attach a file')} onClick={() => file.current?.click()}>
-            <Paperclip />
-          </button>
-          <input
-            ref={file}
-            type="file"
-            multiple
-            hidden
-            accept="image/*,application/pdf,audio/*,.mid,.midi,.musicxml,.mxl,.xml,.txt,.doc,.docx"
-            onChange={(e) => {
-              files((e.currentTarget as HTMLInputElement).files);
-              (e.currentTarget as HTMLInputElement).value = '';
-            }}
-          />
-          <textarea
-            ref={ta}
-            rows={1}
-            value={text}
-            placeholder={t('Message')}
-            aria-label={t('Message')}
-            enterkeyhint="send"
-            onInput={(e) => {
-              setText((e.currentTarget as HTMLTextAreaElement).value);
-              autosize();
-              session.typing();
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-                e.preventDefault();
-                send();
-              }
-            }}
-            onPaste={(e) => {
-              const fl = e.clipboardData?.files;
-              if (fl && fl.length) {
-                e.preventDefault();
-                files(fl);
-              }
-            }}
-          />
-          <button
-            class="icon-btn emoji-toggle"
-            aria-label={t('Emoji')}
-            aria-expanded={emoji}
-            onClick={() => setEmoji(!emoji)}
-          >
-            <Smile />
-          </button>
-          <button
-            class="send-btn"
-            aria-label={t('Send')}
-            disabled={!text.trim()}
-            onClick={send}
-            data-testid="chat-send"
-          >
-            <SendHorizontal />
-          </button>
-        </div>
-      </div>
+      <Messages stick={stick} />
+      <Typing />
+      <Composer files={files} onSend={toLast} />
       {drag && <div class="drop-hint">{t('Drop to share with everyone')}</div>}
     </aside>
   );
