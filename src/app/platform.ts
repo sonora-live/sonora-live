@@ -70,6 +70,17 @@ export function isStandalone(): boolean {
   );
 }
 
+/**
+ * Swiping back to a lesson left by a link or the back button: some browsers (Safari on a phone) bring the page back
+ * as it was, only without its connections, which said goodbye when it went away. It looks like the lesson, with
+ * nobody in it: loaded again, it rejoins by itself.
+ */
+export function rejoinWhenRestored(inLesson: () => boolean): void {
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted && inLesson()) location.reload();
+  });
+}
+
 export const PERFECT_BT_MIDI = 'https://github.com/mayerwin/Perfect-Bluetooth-MIDI-For-Windows';
 export const WEB_MIDI_BROWSER_IOS = 'https://apps.apple.com/app/id953846217';
 export const BLUEFY_IOS = 'https://apps.apple.com/app/id1492822055';

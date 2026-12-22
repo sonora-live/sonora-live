@@ -4,6 +4,7 @@ import '@fontsource/instrument-serif/400-italic.css';
 import './ui/styles.css';
 import { render } from 'preact';
 import { session } from './app/session.ts';
+import { rejoinWhenRestored } from './app/platform.ts';
 import { setupPwa } from './app/pwa.ts';
 import { watchForUpdates } from './app/update.ts';
 import { App } from './ui/App.tsx';
@@ -19,6 +20,7 @@ if (new URLSearchParams(location.search).has('lab')) {
   // a page served from a cache right after a release reloads before anything else (never while a recording is saved)
   watchForUpdates(() => (session.recorder.state.value === 'idle' ? session.phase.value : 'saving'));
   session.boot();
+  rejoinWhenRestored(() => session.phase.value === 'room');
   // the first paint in the right language (its dictionary is a small file of its own)
   void langReady.then(() => {
     render(<App />, document.getElementById('app')!);

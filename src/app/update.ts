@@ -19,7 +19,7 @@ const IDLE_MS = 20_000;
 
 let ready = false;
 /** loads the waiting build (and remembers it was tried) */
-let installer: () => Promise<void> = installUpdate;
+let installer: () => Promise<unknown> = installUpdate;
 let checking = false;
 let lastTouch = 0;
 
@@ -39,8 +39,12 @@ async function onlineBuild(): Promise<string | null> {
   }
 }
 
-/** Load the newest build now: refresh the service worker and the page's HTTP cache entry first, then reload. */
-export async function installUpdate(): Promise<void> {
+/**
+ * Load the newest build now: refresh the service worker and the page's HTTP cache entry first, then reload.
+ * `mayReload` is asked at that moment: the refresh takes a second or two, time enough to enter a lesson. False: the
+ * page stays, and the newest build waits.
+ */
+export async function installUpdate(mayReload: () => boolean = () => true): Promise<boolean> {
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
     await reg?.update();
@@ -52,7 +56,9 @@ export async function installUpdate(): Promise<void> {
   } catch {
     // offline: the reload will tell
   }
+  if (!mayReload()) return false;
   location.reload();
+  return true;
 }
 
 async function check(startup: boolean, inLesson: () => boolean): Promise<void> {
@@ -79,15 +85,16 @@ async function check(startup: boolean, inLesson: () => boolean): Promise<void> {
   } catch {
     return;
   }
-  const attempt = () => {
+  const attempt = async () => {
     try {
       sessionStorage.setItem(TRIED_KEY, JSON.stringify({ build: online, at: Date.now() }));
     } catch {
-      return Promise.resolve();
+      return true;
     }
-    return installUpdate();
+    return installUpdate(() => !inLesson());
   };
-  if (startup && !inLesson()) return attempt();
+  if (startup && !inLesson() && (await attempt())) return;
+  // in a lesson (or entered while the new build was being fetched): it waits for the lobby
   ready = true;
   installer = attempt;
   tryInstall(inLesson);
