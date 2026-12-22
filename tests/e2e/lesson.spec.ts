@@ -715,11 +715,19 @@ test('both sides opening a connection at the same moment still carry picture and
   await enter(b);
   await connected(a, 1);
   await connected(b, 1);
-  type P = { sonora: { parts: { people: Map<string, unknown>; replace(p: unknown, reconnect: boolean): void } } };
+  type Parts = {
+    people: Map<string, { info: unknown }>;
+    drop(p: unknown): void;
+    open(info: unknown, initiator: boolean): unknown;
+  };
+  type P = { sonora: { parts: Parts } };
   // each side replaces its connection with a new one of its own, at once: two offers cross
   const collide = () => {
     const parts = (window as unknown as P).sonora.parts;
-    for (const p of parts.people.values()) parts.replace(p, true);
+    for (const p of parts.people.values()) {
+      parts.drop(p);
+      void parts.open(p.info, true);
+    }
   };
   await Promise.all([a.evaluate(collide), b.evaluate(collide)]);
   await connected(a, 1);
