@@ -82,6 +82,9 @@ const KNOWS_NOW = 10 ** 0.4;
  * ends too early, and all is as without one) */
 const CHANGED_SOON = 10 ** 0.75;
 const CHANGED = 10 ** 0.48;
+/** or three times in a row, over 1.5 s, the filter in use finds nothing of its echo and the free one takes out this much
+ * (2.5 dB): the echo has moved */
+const MOVED = 10 ** 0.25;
 /** or the filter in use has found nothing of its echo over 3 s, for this many parts in a row, and the free one has not
  * found it either (8 s in all; it never was longer than 5.5 while the echo was there): the hold ends, whoever plays */
 const GONE = 20;
@@ -152,6 +155,8 @@ class Listener {
   private heldParts = 0;
   /** parts in a row in which the filter in use found nothing of its echo */
   private gone = 0;
+  /** and in which the free one found some */
+  private moved = 0;
   /** (sums of the part under way) */
   private both = 0;
   private echo = 0;
@@ -209,7 +214,7 @@ class Listener {
   /** Another way: all is to be learned again. */
   forget(): void {
     this.state = 'new';
-    this.parts = this.heldParts = this.gone = 0;
+    this.parts = this.heldParts = this.gone = this.moved = 0;
     this.back.fill(Infinity);
   }
 
@@ -264,8 +269,9 @@ class Listener {
     const both = this.heldBoth.sum(4, 1);
     const louder = both / (this.heldEcho.sum(4, 1) + 1);
     if (louder > 1.5 && both * louder > 0.4 * this.heldMic.sum(4, 1)) return true;
+    this.moved = this.misses(6) && this.takesHeld(6) > MOVED ? this.moved + 1 : 0;
     this.gone = this.misses(PARTS) ? this.gone + 1 : 0;
-    return this.gone >= GONE;
+    return this.moved >= 3 || this.gone >= GONE;
   }
 
   /**
