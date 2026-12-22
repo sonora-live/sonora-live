@@ -283,7 +283,7 @@ few times a minute, who is in the room).
 
 No server says who is in. The member who has been in the room the longest answers newcomers (welcome, or "full": the newcomer
 keeps knocking and everyone inside sees it; "Let in" keeps the place for that person). Whoever opened the room is its
-host, also after a reload or a dropout, and is never shut out of it. Someone alone in a room says so every few seconds, so two people who
+host, also after a reload or a dropout (their place is kept for five minutes). Someone alone in a room says so every few seconds, so two people who
 opened the same empty room at the same moment always merge. A tab keeps its identity across reloads, so a reload
 rejoins even a full room. In rooms of three or more, members share who they are connected to and repair a missing
 connection by themselves; a room that an outage cut in two halves becomes one again.

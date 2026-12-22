@@ -137,6 +137,22 @@ describe('a room for two', () => {
 });
 
 describe('at the door', () => {
+  it('whoever gives up takes their card away, and nobody else gets in through it', async () => {
+    const app = new App();
+    const [ana] = await pair(app);
+    const cleo = await comes(app, 'Cleo', ana.code);
+    const knocks = () => ana.session.knocks.peek().length;
+    await app.until(() => knocks() === 1, 20_000);
+    cleo.do((s) => s.leave());
+    await pass(1000);
+    expect(knocks()).toBe(0);
+    // (and is there again at once when they come back)
+    cleo.comeBack();
+    await app.until(() => knocks() === 1, 5000);
+    await cleo.reload();
+    await app.until(() => knocks() === 1, 5000);
+  });
+
   const knocks = (v: Visitor) => v.session.knocks.peek();
   const named = (v: Visitor, name: string) => knocks(v).find((k) => k.name === name)!;
 
@@ -272,6 +288,92 @@ describe('the host', () => {
         for (const v of [ana, ben]) expect(rules(v).host, at).toBe(host);
         App.over();
       }
+  });
+
+  // (the teacher has one link for all lessons, the student was there first and is the host)
+  const standing = async (app: App) => {
+    const tea = await app.open('Teacher');
+    tea.do((s) => (s.fresh.value = false));
+    const anna = await app.enter('Anna', tea.code);
+    await pass(20_000);
+    void tea.do((s) => s.enter());
+    await app.until(() => app.whole());
+    expect(anna.session.isHost.peek()).toBe(true);
+    await pass(60_000);
+    return { tea, anna };
+  };
+
+  it('of the lesson before does not walk into the next one: they pressed Leave, or shut the laptop', async () => {
+    for (const how of ['Leave', 'laptop']) {
+      const app = new App();
+      const { tea, anna } = await standing(app);
+      if (how === 'Leave') anna.do((s) => s.leave());
+      else {
+        anna.hide();
+        anna.page.sleep();
+      }
+      await pass(120_000);
+      const bob = await app.enter('Bob', tea.code);
+      await app.until(() => tea.sees('Bob') && bob.sees('Teacher'), 30_000);
+      await pass(how === 'Leave' ? 30_000 : 240_000);
+      if (how === 'Leave') anna.comeBack();
+      else {
+        anna.page.wake();
+        anna.back();
+        // (nobody notices)
+        for (let s = 0; s < 45; s++) {
+          await pass(1000);
+          expect(bob.sees('Teacher') && tea.sees('Bob'), app.describe()).toBe(true);
+        }
+      }
+      await pass(30_000);
+      expect(inside(bob) && inside(tea) && oneRoom([tea, bob, anna]), `${how}\n${app.describe()}`).toBe(true);
+      expect(inside(anna), how).toBe(false);
+      expect(tea.session.knocks.peek().map((k) => k.name)).toEqual(['Anna']);
+      App.over();
+    }
+  });
+
+  it('who left, and waits at the door of the full room, comes in when it is opened, and it stays open', async () => {
+    const app = new App();
+    const [ana, ben] = await pair(app);
+    ana.do((s) => s.setPolicy({ locked: true, limit: 2, controls: true }));
+    await pass(1000);
+    ana.do((s) => s.leave());
+    await pass(3000);
+    const cleo = await app.enter('Cleo', ana.code);
+    await app.until(() => ben.sees('Cleo'));
+    ana.comeBack();
+    const dan = await comes(app, 'Dan', ana.code);
+    await app.until(() => cleo.session.knocks.peek().length === 2, 20_000);
+    ben.do((s) => s.setPolicy({ locked: false, limit: 12 }));
+    await app.until(() => app.whole(), 20_000);
+    await pass(10_000);
+    for (const v of [ana, ben, cleo, dan])
+      expect(v.session.policy.peek(), app.describe()).toMatchObject({ locked: false, host: ana.session.selfId });
+  });
+
+  it('of yesterday’s lesson, whose laptop slept since, is a guest in today’s', async () => {
+    const app = new App();
+    const { tea, anna } = await standing(app);
+    anna.hide();
+    anna.page.sleep();
+    await pass(120_000);
+    tea.do((s) => s.leave());
+    await pass(16 * 3600_000);
+    tea.comeBack();
+    await pass(20_000);
+    const bob = await app.enter('Bob', tea.code);
+    await app.until(() => tea.sees('Bob') && bob.sees('Teacher'), 30_000);
+    tea.do((s) => s.setPolicy({ locked: true, limit: 4, controls: true }));
+    await pass(10_000);
+    const now = rules(tea);
+    expect(now).toEqual({ host: tea.session.selfId, controls: true, limit: 4 });
+    anna.page.wake();
+    anna.back();
+    await app.until(() => app.whole(), 60_000);
+    await pass(10_000);
+    for (const v of [tea, bob, anna]) expect(rules(v), app.describe()).toEqual(now);
   });
 
   it('what they set while the student was out of reach holds when the student is back', async () => {

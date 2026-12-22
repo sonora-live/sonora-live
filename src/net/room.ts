@@ -83,7 +83,8 @@ export interface RoomHooks {
   /** connections being set up (no beacons while busy) */
   busy(): boolean;
   policy(): Policy;
-  /** this browser is the host of the lesson that goes on in this room, opened then (undefined: it is not) */
+  /** this browser is the host of the lesson that goes on in this room, opened then, and was in it until a moment ago
+   * (undefined: it is not, or left) */
   hosting(): number | undefined;
   /** admitted: adopt the policy and connect to these members (all but `self`); those in `unsure` may not be there
    * any more, or not yet: nothing is shown of them until they connect */
@@ -268,7 +269,8 @@ export class Room {
       if (!this.hooks.busy()) this.hello();
     } else if (++this.beacons % HERE_EVERY === 0 && this.isLeader) {
       const members = this.hooks.members().filter((m) => m.id === this.self.id || this.hooks.reaches(m.id));
-      this.post({ t: 'here', members, policy: this.hooks.policy() });
+      // (out of touch with all of them: it is we who are gone, and will ask)
+      if (members.length > 1) this.post({ t: 'here', members, policy: this.hooks.policy() });
     }
   }
 
@@ -464,6 +466,7 @@ export class Room {
         break;
       case 'bye':
         this.pending.delete(from);
+        this.lastKnock.delete(from);
         this.hooks.onBye(from);
         break;
     }
@@ -490,9 +493,10 @@ export class Room {
     const reloaded = this.reloaded(info);
     const policy = this.hooks.policy();
     const ownerHere = !!info.of && members.some((x) => x.id === info.of);
-    // the host is never shut out of their own lesson: someone at the door may have taken their place while they were
-    // out of touch, or someone who found nobody here may have become the host
-    const hosts = info.id === policy.host || (typeof m.opened === 'number' && m.opened < (policy.opened ?? Infinity));
+    // the host who dropped out is not shut out of their own lesson: someone at the door may have taken their place
+    // meanwhile, or someone who found nobody here may have become the host. (Only while their page says that it is still
+    // in that lesson: whoever pressed Leave is a guest like any other, in the teacher's next lesson for one)
+    const hosts = typeof m.opened === 'number' && (info.id === policy.host || m.opened < (policy.opened ?? Infinity));
     // (someone who was let in, left on the way and comes again has no right to a place that was given to another)
     const full = policy.locked && !isMember && !ownerHere && !hosts && this.taken(info.id) >= policy.limit;
     // a member that reloaded is not the leader any more (its old connection may still look alive here)
@@ -554,6 +558,8 @@ export class Room {
       this.hooks.onOthers(theirs);
       return;
     }
+    // (one person is no half of a room: back from a shut laptop, they do not know yet that the others gave up on them)
+    if (theirs.filter((m) => !m.of).length < 2) return;
     const hosted = has(ours, rules.host);
     if (hosted !== has(theirs, rules.host) ? hosted : earlier(leaderOf(ours)!, leaderOf(theirs)!)) return;
     for (const m of ours) this.leftBehind.add(m.id);

@@ -13,7 +13,7 @@
 //   [header 1tHHHHHH] then messages, each preceded by a timestamp byte [1tLLLLLLL]; running status allowed;
 //   SysEx F0 ... [ts] F7 may span packets. Timestamps (13 bits, ms) are ignored here: we play on arrival.
 
-import { signal } from '@preact/signals';
+import { batch, signal } from '@preact/signals';
 
 export const BLE_MIDI_SERVICE = '03b80e5a-ede8-4b33-a751-6ce34ec4c700';
 export const BLE_MIDI_CHARACTERISTIC = '7772e5db-3868-4112-a1a9-f2669d106bf3';
@@ -253,15 +253,14 @@ export class BleMidiDevice {
       ch.removeEventListener('characteristicvaluechanged', this.onValue);
       throw new Error('closed while connecting');
     }
-    this.link.value = { at: 'ready', ch };
-    // back after a drop: releases sent meanwhile were lost, so nothing may stay held
-    if (link.at === 'lost') {
-      for (let c = 0; c < 16; c++) {
-        this.send([0xb0 | c, 64, 0]);
-        this.send([0xb0 | c, 123, 0]);
-      }
-      this.onStatus(true);
-    }
+    // back after a drop: releases sent meanwhile were lost, so nothing may stay held. (One step for whoever watches the
+    // link: the hub sends the pedal that is held right now as soon as it is ready, which must come after this)
+    batch(() => {
+      this.link.value = { at: 'ready', ch };
+      if (link.at !== 'lost') return;
+      for (let c = 0; c < 16; c++) for (const cc of [64, 66, 67, 123]) this.send([0xb0 | c, cc, 0]);
+    });
+    if (link.at === 'lost') this.onStatus(true);
   }
 
   /** Send messages; those queued while a write is in flight go together in the next packet. */

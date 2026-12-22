@@ -233,6 +233,29 @@ describe('a Bluetooth instrument', () => {
     expect(told).toEqual(['FP-30X disconnected', 'FP-30X connected']);
   });
 
+  it('dropped and back while the teacher holds the pedal: it is down on it, and one lifted meanwhile is up', async () => {
+    const { hub, d, teacher } = lesson();
+    for (const setting of ['auto', 'instrument'] as const) {
+      hub.playOn.value = setting;
+      chosen = bluetoothPiano();
+      await d.connectBluetooth();
+      for (const pedal of [64, 66]) teacher.push([0xb0, pedal, 127]);
+      await vi.advanceTimersByTimeAsync(300);
+      const pedals = () => [...chosen.notes.pedals].slice(0, 2);
+      expect(pedals()).toEqual([127, 127]);
+      chosen.drop();
+      teacher.push([0xb0, 66, 0]);
+      await vi.advanceTimersByTimeAsync(500);
+      chosen.near = true;
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(d.connected.value).toBe(true);
+      expect(pedals(), setting).toEqual([127, 0]);
+      for (const pedal of [64, 66]) teacher.push([0xb0, pedal, 0]);
+      d.select(null);
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+  });
+
   it('dropped, then picked again by hand: at once, not at the next try', async () => {
     const { d } = lesson();
     await d.connectBluetooth();

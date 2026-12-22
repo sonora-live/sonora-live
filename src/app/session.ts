@@ -62,6 +62,11 @@ const LESSON_KEY = 'sonora.lesson';
 const LAST_KEY = 'sonora.last';
 /** back in the same lesson within this time: muted again if it was */
 const SAME_LESSON_MS = 3 * 3600_000;
+/** back within this time: still the same lesson, with its rules as they were */
+const LESSON_KEPT_MS = 20 * 60_000;
+/** the host's place is kept this long when they drop out (a router that starts anew takes minutes). Not longer: many
+ * leave by shutting the laptop, and would walk into the teacher's next lesson when they open it again */
+const HOST_KEPT_MS = 5 * 60_000;
 
 export const roleLabel = (r: Role): string => (r === 'observer' ? t('Observer') : t('Musician'));
 
@@ -269,12 +274,15 @@ export class Session {
     };
   });
 
-  /** this side's instrument reaches someone over MIDI: the microphone only needs to carry speech */
+  /** this side's instrument reaches someone over MIDI: the microphone only needs to carry speech. (A phone lent as a
+   * camera listens to nothing, whatever a page of last week says) */
   readonly midiCarriesInstrument = computed(
     () =>
       this.midi.devices.connected.value &&
       this.midi.sending.value &&
-      this.peers.value.some((p) => (p.link === 'connected' || p.link === 'reconnecting') && p.remote?.midi.receiving),
+      this.peers.value.some(
+        (p) => (p.link === 'connected' || p.link === 'reconnecting') && p.remote?.midi.receiving && !p.info.of,
+      ),
   );
   readonly soundMode = computed<SoundMode>(() => {
     const s = settings.value.sound;
@@ -315,6 +323,9 @@ export class Session {
   /** everyone else in the lesson: one state machine each, with their connection (src/app/participants.ts) */
   private parts: Participants<PeerLink>;
   private since = Date.now();
+  /** when we last heard from someone in the lesson (they say something every half minute): how long we have been out of
+   * it. Not a state: it is looked at when we come back */
+  private inTouch = 0;
   private wakeLock: { release(): Promise<void> } | null = null;
   private reactionId = 1;
   /** files to and from the others (src/app/files.ts) */
@@ -383,11 +394,12 @@ export class Session {
       reaches: (id) => this.parts.state(id) === 'connected',
       busy: () => this.parts.busy(),
       policy: () => this.policy.peek(),
-      hosting: () => (this.isHost.peek() ? this.policy.peek().opened : undefined),
+      hosting: () => (this.isHost.peek() && this.away() < HOST_KEPT_MS ? this.policy.peek().opened : undefined),
       onWelcome: (members, policy, unsure) => this.onWelcome(members, policy, unsure),
       onDeny: (reason, policy) => {
         log('denied', reason, policy);
-        this.policy.value = policy;
+        // (the rules of those inside, to be shown: at the door nobody has a say, whoever opened the room once)
+        this.policy.value = { ...policy, opened: undefined };
       },
       onAdmitted: (info, again) => {
         log('admitted', info.name, again ? '(again)' : '');
@@ -399,7 +411,11 @@ export class Session {
       onOthers: (members) => this.parts.roster(members, 0),
       onGiveWay: () => this.parts.clear(),
       onSignal: (from, data) => void this.parts.signal(from, data as SignalData),
-      onBye: (from) => this.parts.bye(from),
+      onBye: (from) => {
+        // (at the door, and gave up: letting them in now would keep a place open for whoever comes next)
+        this.endKnock(from);
+        this.parts.bye(from);
+      },
     });
     this.midi.broadcast = (p) => {
       for (const l of this.parts.links()) l.sendMidi(p);
@@ -559,16 +575,18 @@ export class Session {
 
   /** That lesson, with the room's rules as they were: whoever comes back to an empty room keeps them (its limit, and
    * who its host is: someone reloading while the host is out of touch would be the host otherwise). */
-  private lessonBefore(): { policy: Policy | null; began: number } | null {
+  private lessonBefore(): { policy: Policy | null; began: number; inTouch: number } | null {
     try {
       const v = JSON.parse(sessionStorage.getItem(LESSON_KEY) ?? 'null') as {
         code?: string;
         at?: number;
         policy?: unknown;
         began?: unknown;
+        inTouch?: unknown;
       } | null;
-      if (!v || v.code !== this.code.peek() || Date.now() - (v.at ?? 0) >= 20 * 60_000) return null;
-      return { policy: validPolicy(v.policy), began: Math.min(Number(v.began) || 0, Date.now()) };
+      if (!v || v.code !== this.code.peek() || Date.now() - (v.at ?? 0) >= LESSON_KEPT_MS) return null;
+      const past = (x: unknown) => Math.min(Number(x) || 0, Date.now());
+      return { policy: validPolicy(v.policy), began: past(v.began), inTouch: past(v.inTouch) };
     } catch {
       return null;
     }
@@ -612,6 +630,7 @@ export class Session {
         at: Date.now(),
         policy: this.policy.peek(),
         began: this.began.peek(),
+        inTouch: this.inTouch,
       };
       if (on) sessionStorage.setItem(LESSON_KEY, JSON.stringify(lesson));
       else sessionStorage.removeItem(LESSON_KEY);
@@ -630,6 +649,7 @@ export class Session {
     const over = () => this.visit !== visit;
     const before = this.lessonBefore();
     this.began.value = before?.began ?? 0;
+    this.inTouch = before?.inTouch ?? 0;
     this.markInLesson(true);
     unlockChimes();
     resumeMeters();
@@ -647,7 +667,7 @@ export class Session {
     this.at.value = 'room';
     // the built-in piano, ready before anyone plays (after the call has had a few seconds to connect)
     setTimeout(() => {
-      if (!over()) this.midi.piano.preload();
+      if (!over() && !this.camOf.peek()) this.midi.piano.preload();
     }, 3000);
     void this.lockScreen();
     await this.relayReady(12_000);
@@ -744,6 +764,22 @@ export class Session {
     if (this.phase.peek() === 'room') this.room.leave(true);
   }
 
+  /** How long we have been out of touch with everyone in the lesson. */
+  private away(): number {
+    return Date.now() - this.inTouch;
+  }
+
+  /**
+   * In touch with someone in the lesson. After a long absence (a page that slept since yesterday) the lesson we knew is
+   * over, and the one that goes on here is another: whoever hosted ours has opened nothing before today's host.
+   */
+  private heard(): void {
+    const { opened } = this.policy.peek();
+    if (opened && this.away() >= LESSON_KEPT_MS)
+      this.policy.value = { ...this.policy.peek(), opened: this.isHost.peek() ? Date.now() : undefined };
+    this.inTouch = Date.now();
+  }
+
   /** Who is in the room as far as this browser knows: itself and the peers that introduced themselves. */
   private memberList(): MemberInfo[] {
     return [{ ...this.self.peek(), since: this.since }, ...this.parts.members()];
@@ -757,6 +793,7 @@ export class Session {
     );
     // the room's rules, not our own defaults. But whoever knows this lesson (back after a dropout or a reload) may know
     // better: what they changed while alone, or that they are its host, when someone found the room empty meanwhile
+    this.heard();
     const mine = this.policy.peek();
     const isHost = mine.host === this.selfId;
     if (!mine.opened || (!isHost && mine.host !== policy.host)) this.policy.value = policy;
@@ -782,6 +819,8 @@ export class Session {
   private ignored = new Map<string, number>();
 
   private onKnock(info: MemberInfo): void {
+    // (nobody opens the door from a phone lent as a camera)
+    if (this.camOf.peek()) return;
     // while the host holds the shared controls, the door is theirs
     if (!this.mayControl(this.selfId) || (this.ignored.get(info.id) ?? 0) > Date.now()) return;
     const known = this.knocks.peek().some((k) => k.id === info.id);
@@ -938,9 +977,13 @@ export class Session {
   private onConnected(link: PeerLink): void {
     // (told to this one alone: the next broadcast must not be taken for a repetition)
     this.stateSent = '';
+    if (!this.parts.knownInfo(link.id)?.of) this.heard();
     // (a phone lent as a camera opens no lesson)
     const rules = this.policy.peek();
-    if (this.isHost.peek() && !rules.opened && !this.camOf.peek()) this.policy.value = { ...rules, opened: this.since };
+    if (this.isHost.peek() && !rules.opened && !this.camOf.peek()) {
+      this.policy.value = { ...rules, opened: this.since };
+      this.markInLesson(true);
+    }
     link.sendControl(this.stateMessage());
     link.sendControl({ t: 'policy', policy: this.policy.peek() });
     // (in parts: a message larger than the browsers' limit would close the channel)
@@ -965,6 +1008,8 @@ export class Session {
       this.chat.system(owner ? t('{name} added a camera', { name: owner }) : t('Your phone is connected as a camera'));
       return;
     }
+    // (a phone lent as a camera films: no bell beside the instrument, and nothing that makes it shake)
+    if (this.camOf.peek()) return;
     const name = peer.info.name;
     const role = roleLabel(peer.info.role);
     trackEvent('peer_joined', { role: peer.info.role });
@@ -979,7 +1024,7 @@ export class Session {
 
   /** Someone left (or their connection was lost for good), a moment ago and not back since. */
   private announceLeave(info: MemberInfo, how: Departure): void {
-    if (this.phase.peek() !== 'room' || info.of) return;
+    if (this.phase.peek() !== 'room' || info.of || this.camOf.peek()) return;
     const name = info.name;
     const bye = how === 'left';
     if (settings.peek().joinSound) chime('leave');
@@ -1409,7 +1454,8 @@ export class Session {
     this.disposers.push(
       effect(() => {
         const m = midi.value;
-        this.midi.playOn.value = m.playOn;
+        // (a phone lent as a camera plays nothing: it lies beside the instrument)
+        this.midi.playOn.value = this.camOf.value ? 'off' : m.playOn;
         this.midi.setOutChannel(m.outChannel);
         this.midi.piano.setVolume(m.pianoVolume);
         this.midi.piano.setReverb(m.reverb);
@@ -1480,6 +1526,7 @@ export class Session {
 
   private onControl(link: PeerLink, msg: Record<string, unknown>): void {
     const id = link.id;
+    if (!this.parts.knownInfo(id)?.of) this.heard();
     // a phone used as a camera plays nothing and shows nothing: the music tools are not for it
     if (this.camOf.peek() && TOOL_MESSAGES.has(String(msg.t))) return;
     switch (msg.t) {
@@ -1779,6 +1826,7 @@ export class Session {
   }
 
   private onIncomingChat(m: ChatMessage): void {
+    if (this.camOf.peek()) return;
     if (!this.chat.visible || document.hidden) {
       if (settings.peek().joinSound) chime('message');
       bumpTitle();
