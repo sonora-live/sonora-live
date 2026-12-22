@@ -23,11 +23,22 @@ const openChat = async (p: Page) => {
   if (!(await chat(p).isVisible())) await p.getByTestId('btn-chat').click();
   await expect(chat(p)).toBeVisible();
 };
+/** choose a file (made in the page: a large one through the test's own channel keeps the machine busy for a minute) */
 const attach = async (p: Page, name: string, bytes: number) => {
   await openChat(p);
   await chat(p)
     .locator('input[type=file]')
-    .setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.alloc(bytes, 7) });
+    .evaluate(
+      (el: HTMLInputElement, [name, bytes]) => {
+        const files = new DataTransfer();
+        files.items.add(
+          new File([new Uint8Array(bytes as number).fill(7)], name as string, { type: 'application/pdf' }),
+        );
+        el.files = files.files;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      },
+      [name, bytes],
+    );
 };
 
 test('leaving while still entering really leaves, at any moment; entering again works', async ({ browser }) => {
