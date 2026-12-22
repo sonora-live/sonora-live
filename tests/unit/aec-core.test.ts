@@ -3,8 +3,11 @@
 // when it starts, and sources that reach the microphone by different ways cancelled each by its own.
 
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { EchoStage, FRAME } from '../../src/media/aec-core.ts';
+
+// minutes of sound go through the canceller: seconds of work, more on a busy machine
+vi.setConfig({ testTimeout: 30_000 });
 
 const SR = 48_000;
 const wasm = new WebAssembly.Module(readFileSync(new URL('../../src/media/aec.wasm', import.meta.url)));

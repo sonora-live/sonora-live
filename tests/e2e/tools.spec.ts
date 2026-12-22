@@ -115,8 +115,12 @@ test('whoever reloads finds the track, the score and the ink again, also the one
   await expect
     .poll(() => tools(b), { timeout: 30_000 })
     .toMatchObject({ track: true, sounding: true, score: true, page: 1, ink: [1] });
-  const [pa, pb] = await Promise.all([tools(a), tools(b)]);
-  expect(Math.abs(pa.position - pb.position)).toBeLessThan(0.6);
+  // (looked at more than once: on a busy test machine the browser's sound clock itself stands still for moments)
+  const apart = async () => {
+    const [pa, pb] = await Promise.all([tools(a), tools(b)]);
+    return Math.abs(pa.position - pb.position);
+  };
+  await expect.poll(apart, { timeout: 15_000 }).toBeLessThan(0.5);
 
   // she reloads, who had the files: they come back from him, and nothing stopped on his side
   await a.reload();

@@ -65,18 +65,12 @@ export function RecChip() {
 }
 
 /** The menu under Record: its choices, then Start (or Stop). */
-export function RecordMenu({ right }: { right?: boolean } = {}) {
+export function RecordMenu() {
   const st = rec.state.value;
   const s = settings.value.record;
   const err = rec.error.value;
   return (
-    <div
-      class="menu rec-menu"
-      style={right ? 'left:auto;right:-60px;transform:none' : undefined}
-      role="dialog"
-      aria-label={t('Record the lesson')}
-      data-testid="rec-menu"
-    >
+    <div class="menu rec-menu" role="dialog" aria-label={t('Record the lesson')} data-testid="rec-menu">
       <div class="rec-menu-head">
         <b>{t('Record the lesson')}</b>
         <small>
