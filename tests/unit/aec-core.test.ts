@@ -29,10 +29,35 @@ function notes(seconds: number, gain: number, base = 130): Float32Array {
   return x;
 }
 
-const echoOf = (x: Float32Array, ms: number, gain: number) => {
-  const d = Math.round((ms / 1000) * SR);
+/** A drum kit in time: a kick, a hat, a snare, a hat. `human`: how unevenly it is played (0: a machine). */
+function drums(seconds: number, bpm: number, human: number): Float32Array {
+  const x = new Float32Array(seconds * SR).map((_, i) => 0.01 * Math.sin((2 * Math.PI * 110 * i) / SR));
+  for (let k = 0, t = 0.2; t < seconds - 0.3; k++, t += 30 / bpm) {
+    const at = Math.round((t + human * 0.01 * rnd()) * SR);
+    const v = 1 + human * rnd();
+    for (let i = 0; i < 0.15 * SR && at + i < x.length; i++) {
+      const noise = rnd();
+      if (k % 2) x[at + i] += v * 0.12 * noise * Math.exp(-i / 900);
+      else if (k % 4)
+        x[at + i] +=
+          v * 0.35 * (noise * Math.exp(-i / 2500) + 0.5 * Math.sin((2 * Math.PI * 190 * i) / SR) * Math.exp(-i / 2000));
+      else {
+        const hz = 50 + 80 * Math.exp(-i / 900);
+        x[at + i] +=
+          v * 0.5 * (Math.sin((2 * Math.PI * hz * i) / SR) * Math.exp(-i / 3500) + noise * 0.2 * Math.exp(-i / 200));
+      }
+    }
+  }
+  return x;
+}
+
+/** What the microphone hears of `x`, `ms` later (or by a way that changes during the lesson). */
+const echoOf = (x: Float32Array, ms: number | ((t: number) => number), gain: number) => {
   const y = new Float32Array(x.length);
-  for (let i = d + 300; i < x.length; i++) y[i] = gain * x[i - d] + 0.3 * gain * x[i - d - 300];
+  for (let i = 0; i < x.length; i++) {
+    const at = i - Math.round(((typeof ms === 'number' ? ms : ms(i / SR)) / 1000) * SR);
+    y[i] = (at >= 0 ? gain * x[at] : 0) + (at >= 300 ? 0.3 * gain * x[at - 300] : 0);
+  }
   return y;
 };
 const sum = (...xs: Float32Array[]) => xs[0].map((_, i) => xs.reduce((a, x) => a + x[i], 0));
@@ -122,5 +147,61 @@ describe('one canceller per source of echo', () => {
       proto.look = look;
     }
     expect(most).toBe(1);
+  });
+});
+
+describe('finding how late the echo comes', () => {
+  /** the echo of `far` alone, in a quiet room: how much of it is taken out over the last seconds (dB), and the delays
+   * the canceller has used */
+  function cancel(far: Float32Array, ms: number | ((t: number) => number), last = 5) {
+    const mic = echoOf(far, ms, 0.4).map((v) => v + 0.0003 * rnd());
+    const s = new EchoStage(wasm, SR, TAIL);
+    const out = Float32Array.from(mic);
+    const delays = [s.delayMs];
+    for (let at = 0; at + FRAME <= mic.length; at += FRAME) {
+      s.process([out.subarray(at, at + FRAME)], far.subarray(at, at + FRAME));
+      if (s.delayMs !== delays.at(-1)) delays.push(s.delayMs);
+    }
+    const end = mic.length / SR;
+    return { removed: db(power(mic, end - last, end) / power(out, end - last, end)), delays };
+  }
+
+  it('a drum beat does not fool it: one beat later sounds the same, and is not the echo', () => {
+    // (these beats, at these distances, had it go 300 to 500 ms too far within seconds, and take nothing out after)
+    for (const [bpm, ms, human] of [
+      [120, 60, 0],
+      [120, 100, 0],
+      [132, 100, 0.3],
+      [110, 60, 0.3],
+    ])
+      expect(cancel(drums(14, bpm, human), ms).removed, `${bpm} bpm, ${ms} ms`).toBeGreaterThan(12);
+  });
+
+  it('drums far from the microphone (a wireless speaker): found all the same', () => {
+    expect(cancel(drums(18, 100, 0.3), 300).removed).toBeGreaterThan(12);
+  });
+
+  it('a pause between two phrases does not make it lose its place', () => {
+    const phrases = notes(26, 0.3).map((v, i) => ((i / SR) % 3 < 2 ? v : 0));
+    for (const ms of [150, 330]) expect(cancel(phrases, ms, 8).removed, `${ms} ms`).toBeGreaterThan(10);
+  });
+
+  it('when the echo starts coming sooner (another output), it is found again', () => {
+    // (what is played would reach the canceller after its echo: nothing can be taken out)
+    const { removed, delays } = cancel(drums(30, 90, 0.3), (t) => (t < 10 ? 270 : 170));
+    expect(delays.length).toBeGreaterThan(2);
+    expect(removed).toBeGreaterThan(12);
+  });
+
+  it('while the echo is taken out, nothing is changed: each change would let it be heard for seconds', () => {
+    expect(cancel(drums(16, 90, 0.3), 100).delays).toEqual([0]);
+    expect(cancel(notes(16, 0.3), 100).delays).toEqual([0]);
+  });
+
+  it('at a low sample rate (a Bluetooth headset in a call), the longest delay still has room', () => {
+    const s = new EchoStage(wasm, 16_000, 4800);
+    const ring = (s as unknown as { ring: Float32Array }).ring;
+    // (a delay longer than what is kept would read what has not been played yet, and punch holes in the microphone)
+    expect(ring.length).toBeGreaterThan((240 - 8) * FRAME);
   });
 });

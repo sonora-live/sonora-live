@@ -323,12 +323,12 @@ class AudioEngine {
     try {
       return new AudioWorkletNode(ctx, 'sonora-aec', {
         ...opts,
-        processorOptions: { module: this.module, tail: TAIL_S, sources },
+        processorOptions: { module: this.module, tail: TAIL_S, sources, channels },
       });
     } catch {
       return new AudioWorkletNode(ctx, 'sonora-aec', {
         ...opts,
-        processorOptions: { bytes: this.wasm!.slice(0), tail: TAIL_S, sources },
+        processorOptions: { bytes: this.wasm!.slice(0), tail: TAIL_S, sources, channels },
       });
     }
   }

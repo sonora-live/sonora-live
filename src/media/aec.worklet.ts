@@ -37,13 +37,14 @@ class AecProcessor extends AudioWorkletProcessor {
       tail?: number;
       search?: boolean;
       sources?: number;
+      channels?: number;
     };
     try {
       // compiled on the main thread when handed over (compiling here would stall the audio thread)
       const mod = o.module instanceof WebAssembly.Module ? o.module : new WebAssembly.Module(o.bytes!);
       const tail = Math.round((o.tail ?? 0.3) * sampleRate);
       for (let i = 0; i < (o.sources ?? 1); i++)
-        this.stages.push(new EchoStage(mod, sampleRate, tail, o.search !== false));
+        this.stages.push(new EchoStage(mod, sampleRate, tail, o.search !== false, o.channels));
     } catch (e) {
       this.fail(e);
     }
