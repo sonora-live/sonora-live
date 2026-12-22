@@ -36,9 +36,12 @@ export function SeekBar(props: {
       disabled={props.disabled}
       aria-label={props.label}
       onInput={(e) => set(Number((e.currentTarget as HTMLInputElement).value))}
-      onChange={letGo}
+      onChange={(e) => {
+        wanted.current = Number((e.currentTarget as HTMLInputElement).value);
+        letGo();
+      }}
       // (a browser gives no change when the slider is let go where it was taken; it then follows again)
-      onPointerUp={() => setTimeout(letGo, 0)}
+      onPointerUp={() => setTimeout(letGo, 250)}
       onBlur={letGo}
       data-testid={props.testid}
     />

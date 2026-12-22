@@ -8,6 +8,8 @@
 //   being made (its lock is held, by this tab or another) ──► saved (`done`: given to the browser as a file)
 //        └── the tab closed, a crash, the disk full: interrupted, until the person saves or deletes it ──┘
 
+import { lazy } from './lazy.ts';
+
 export interface RecMeta {
   id: string;
   /** when it started (ms since 1970) */
@@ -58,18 +60,10 @@ interface Backend {
 const pad = (n: number) => String(n).padStart(6, '0');
 
 class OpfsBackend implements Backend {
-  private opened: Promise<FileSystemDirectoryHandle> | null = null;
-
-  private root(): Promise<FileSystemDirectoryHandle> {
-    this.opened ??= navigator.storage
-      .getDirectory()
-      .then((d) => d.getDirectoryHandle('recordings', { create: true }))
-      .catch((e) => {
-        this.opened = null;
-        throw e;
-      });
-    return this.opened;
-  }
+  private root = lazy(async () => {
+    const d = await navigator.storage.getDirectory();
+    return d.getDirectoryHandle('recordings', { create: true });
+  });
   private async dir(id: string, create = true): Promise<FileSystemDirectoryHandle> {
     return (await this.root()).getDirectoryHandle(id, { create });
   }
@@ -123,23 +117,18 @@ class OpfsBackend implements Backend {
 
 /** IndexedDB: one store of pieces (keyed id/n), one of descriptions. */
 class IdbBackend implements Backend {
-  private opened: Promise<IDBDatabase> | null = null;
-
-  private db(): Promise<IDBDatabase> {
-    this.opened ??= new Promise<IDBDatabase>((resolve, reject) => {
-      const r = indexedDB.open('sonora-recordings', 1);
-      r.onupgradeneeded = () => {
-        r.result.createObjectStore('parts');
-        r.result.createObjectStore('meta', { keyPath: 'id' });
-      };
-      r.onsuccess = () => resolve(r.result);
-      r.onerror = () => reject(r.error);
-    }).catch((e) => {
-      this.opened = null;
-      throw e;
-    });
-    return this.opened;
-  }
+  private db = lazy(
+    () =>
+      new Promise<IDBDatabase>((resolve, reject) => {
+        const r = indexedDB.open('sonora-recordings', 1);
+        r.onupgradeneeded = () => {
+          r.result.createObjectStore('parts');
+          r.result.createObjectStore('meta', { keyPath: 'id' });
+        };
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+      }),
+  );
   private async tx<T>(store: string, mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
     const db = await this.db();
     return new Promise((resolve, reject) => {

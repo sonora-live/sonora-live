@@ -4,9 +4,43 @@
 
 import { drawStroke, drawText, type Ink, type Stroke, type TextNote } from './ink-core.ts';
 import { isPdf } from './pdf.ts';
+import { MAX_PIXELS } from './canvas-size.ts';
 
 /** how many pixels a layer of ink gets per point of the page (sharp when printed) */
 const INK_SCALE = 3;
+
+/** The most a picture w × h can be enlarged, up to `want`, and still be a canvas the browser makes. */
+const fitting = (w: number, h: number, want: number) => Math.min(want, Math.sqrt(MAX_PIXELS / (w * h)));
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The part of a page that is shown: its crop box, inside its paper. */
+export function shown(crop: Box, media: Box): Box {
+  const x = Math.max(crop.x, media.x);
+  const y = Math.max(crop.y, media.y);
+  const width = Math.min(crop.x + crop.width, media.x + media.width) - x;
+  const height = Math.min(crop.y + crop.height, media.y + media.height) - y;
+  return width > 0 && height > 0 ? { x, y, width, height } : media;
+}
+
+/**
+ * Where a picture of a page as it is seen goes on that page. A page may be shown turned (a scan made sideways, turned
+ * upright afterwards) and cropped, while what is drawn on it is placed on the paper as it was: the picture's lower
+ * left corner, its size, and how far it is turned around that corner (degrees, counterclockwise).
+ */
+export function onPaper(box: Box, turned: number): Box & { degrees: number } {
+  const degrees = (((Math.round(turned / 90) % 4) + 4) % 4) * 90;
+  const { x, y, width: w, height: h } = box;
+  if (degrees === 90) return { x: x + w, y, width: h, height: w, degrees };
+  if (degrees === 180) return { x: x + w, y: y + h, width: w, height: h, degrees };
+  if (degrees === 270) return { x, y: y + h, width: h, height: w, degrees };
+  return { x, y, width: w, height: h, degrees };
+}
 
 export async function exportAnnotated(blob: Blob, name: string, ink: Ink[]): Promise<Blob> {
   const lib = await import('pdf-lib');
@@ -16,7 +50,9 @@ export async function exportAnnotated(blob: Blob, name: string, ink: Ink[]): Pro
   } else {
     doc = await lib.PDFDocument.create();
     const bmp = await createImageBitmap(blob);
-    const png = await toPng(bmp.width, bmp.height, (g) => g.drawImage(bmp, 0, 0));
+    const s = fitting(bmp.width, bmp.height, 1);
+    const [bw, bh] = [Math.round(bmp.width * s), Math.round(bmp.height * s)];
+    const png = await toPng(bw, bh, (g) => g.drawImage(bmp, 0, 0, bw, bh));
     const img = await doc.embedPng(png);
     // an A4-wide page (595 pt), as tall as the picture asks
     const w = 595;
@@ -29,9 +65,11 @@ export async function exportAnnotated(blob: Blob, name: string, ink: Ink[]): Pro
     const mine = ink.filter((k) => k.page === i);
     if (!mine.length) continue;
     const page = pages[i];
-    const { width, height } = page.getSize();
-    const pw = Math.round(width * INK_SCALE);
-    const ph = Math.round(height * INK_SCALE);
+    const { degrees, ...at } = onPaper(shown(page.getCropBox(), page.getMediaBox()), page.getRotation().angle);
+    const place = { ...at, rotate: lib.degrees(degrees) };
+    const scale = fitting(at.width, at.height, INK_SCALE);
+    const pw = Math.round(at.width * scale);
+    const ph = Math.round(at.height * scale);
     const markers = mine.filter((k): k is Stroke => k.kind !== 'text' && (k as Stroke).tool === 'marker');
     const pens = mine.filter((k) => k.kind === 'text' || (k as Stroke).tool !== 'marker');
     if (markers.length) {
@@ -40,10 +78,7 @@ export async function exportAnnotated(blob: Blob, name: string, ink: Ink[]): Pro
         for (const s of markers) drawStroke(g, { ...s, tool: 'pen' }, pw, ph);
       });
       page.drawImage(await doc.embedPng(png), {
-        x: 0,
-        y: 0,
-        width,
-        height,
+        ...place,
         opacity: 0.32,
         blendMode: lib.BlendMode.Multiply,
       });
@@ -55,7 +90,7 @@ export async function exportAnnotated(blob: Blob, name: string, ink: Ink[]): Pro
           else drawStroke(g, k as Stroke, pw, ph);
         }
       });
-      page.drawImage(await doc.embedPng(png), { x: 0, y: 0, width, height });
+      page.drawImage(await doc.embedPng(png), place);
     }
   }
   const bytes = await doc.save();

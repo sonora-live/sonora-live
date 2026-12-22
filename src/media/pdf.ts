@@ -1,29 +1,25 @@
 // A score's pages: a PDF (drawn by pdf.js, loaded the first time one is opened: it is large) or a picture (a
 // photo of a page, a scan). Each page is drawn at the size it is shown, sharp on high-density screens.
 
+import { pixelRatio } from './canvas-size.ts';
+import { lazy } from './lazy.ts';
+
 export interface ScoreDoc {
   pages: number;
-  /** a page's height over its width */
+  /** a page's height over its width (until it is measured, the first page's: nearly always the same) */
   aspect(page: number): number;
-  /** draw page `page` (0-based) `width` CSS pixels wide into `canvas` */
-  render(page: number, canvas: HTMLCanvasElement, width: number): Promise<void>;
+  /** measure a page: aspect() is exact afterwards */
+  measure(page: number): Promise<void>;
+  /** draw page `page` (0-based) `width` CSS pixels wide into `canvas` (false: something else was drawn there since) */
+  render(page: number, canvas: HTMLCanvasElement, width: number): Promise<boolean>;
   close(): void;
 }
 
-type PdfJs = typeof import('pdfjs-dist');
-let pdfjs: Promise<PdfJs> | null = null;
-
-function loadPdfJs(): Promise<PdfJs> {
-  if (!pdfjs) {
-    pdfjs = Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')]).then(
-      ([lib, worker]) => {
-        lib.GlobalWorkerOptions.workerSrc = (worker as { default: string }).default;
-        return lib;
-      },
-    );
-  }
-  return pdfjs;
-}
+const loadPdfJs = lazy(async () => {
+  const [lib, worker] = await Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')]);
+  lib.GlobalWorkerOptions.workerSrc = (worker as { default: string }).default;
+  return lib;
+});
 
 export const isPdf = (mime: string, name: string) => mime === 'application/pdf' || /\.pdf$/i.test(name);
 export const isImage = (mime: string, name: string) =>
@@ -38,39 +34,71 @@ async function openPdf(blob: Blob): Promise<ScoreDoc> {
   const lib = await loadPdfJs();
   const loading = lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) });
   const doc = await loading.promise;
-  const aspects: number[] = [];
-  for (let i = 1; i <= doc.numPages; i++) {
-    const p = await doc.getPage(i);
+  return pdfDoc(doc, () => void loading.destroy());
+}
+
+/** What each canvas is to show: the latest that was asked. */
+const asked = new WeakMap<HTMLCanvasElement, { cancel(): void }>();
+
+/** A page is asked for in this canvas: whatever is still being drawn for it is superseded, however late it is. */
+function claim(canvas: HTMLCanvasElement) {
+  asked.get(canvas)?.cancel();
+  const mine = { cancel: () => {} };
+  asked.set(canvas, mine);
+  return { mine, current: () => asked.get(canvas) === mine };
+}
+
+/** What this needs of pdf.js. */
+export interface PdfPages {
+  numPages: number;
+  getPage(n: number): Promise<{
+    getViewport(o: { scale: number }): { width: number; height: number };
+    render(o: { canvas: HTMLCanvasElement; viewport: never }): { promise: Promise<unknown>; cancel(): void };
+  }>;
+}
+
+export async function pdfDoc(doc: PdfPages, close: () => void): Promise<ScoreDoc> {
+  const aspects = new Map<number, number>();
+  const page = async (i: number) => {
+    const p = await doc.getPage(i + 1);
     const v = p.getViewport({ scale: 1 });
-    aspects.push(v.height / v.width);
-  }
-  const tasks = new WeakMap<HTMLCanvasElement, { cancel(): void }>();
+    aspects.set(i, v.height / v.width);
+    return p;
+  };
+  // the first page only: measuring all those of a large book before showing one takes seconds
+  await page(0);
+  const aspect = (i: number) => aspects.get(i) ?? aspects.get(0)!;
   return {
     pages: doc.numPages,
-    aspect: (page) => aspects[page] ?? 1.414,
-    async render(page, canvas, width) {
-      const p = await doc.getPage(page + 1);
-      const base = p.getViewport({ scale: 1 });
-      const dpr = Math.min(3, window.devicePixelRatio || 1);
-      const vp = p.getViewport({ scale: (width * dpr) / base.width });
-      // a page being drawn into the same canvas is superseded
-      tasks.get(canvas)?.cancel();
+    aspect,
+    async measure(i) {
+      await page(i);
+    },
+    async render(i, canvas, width) {
+      const { mine, current } = claim(canvas);
+      const p = await page(i);
+      if (!current()) return false;
+      const { width: w, height: h } = p.getViewport({ scale: 1 });
+      const vp = p.getViewport({ scale: (width * pixelRatio(width, (width * h) / w)) / w });
       // drawn off screen, then swapped in: no blank flash while turning pages
       const off = document.createElement('canvas');
       off.width = Math.round(vp.width);
       off.height = Math.round(vp.height);
-      const task = p.render({ canvas: off, viewport: vp });
-      tasks.set(canvas, task);
+      const task = p.render({ canvas: off, viewport: vp as never });
+      mine.cancel = () => task.cancel();
       try {
         await task.promise;
-      } catch {
-        return; // cancelled
+      } catch (e) {
+        if (!current()) return false;
+        throw e;
       }
+      if (!current()) return false;
       canvas.width = off.width;
       canvas.height = off.height;
       canvas.getContext('2d')!.drawImage(off, 0, 0);
+      return true;
     },
-    close: () => void loading.destroy(),
+    close,
   };
 }
 
@@ -79,13 +107,17 @@ async function openImage(blob: Blob): Promise<ScoreDoc> {
   return {
     pages: 1,
     aspect: () => bmp.height / bmp.width,
+    measure: async () => {},
     async render(_page, canvas, width) {
-      const dpr = Math.min(3, window.devicePixelRatio || 1);
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round((width * dpr * bmp.height) / bmp.width);
+      claim(canvas);
+      const height = (width * bmp.height) / bmp.width;
+      const r = pixelRatio(width, height);
+      canvas.width = Math.round(width * r);
+      canvas.height = Math.round(height * r);
       const g = canvas.getContext('2d')!;
       g.imageSmoothingQuality = 'high';
       g.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+      return true;
     },
     close: () => bmp.close(),
   };

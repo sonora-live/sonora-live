@@ -859,6 +859,27 @@ describe('the score', () => {
     t.score.add(s);
   });
 
+  it('a stroke given up while it was drawn goes from the others’ screens too', async () => {
+    const { t, s } = await opened();
+    const k = stroke('k', 'teacher');
+    t.score.drawing(k);
+    await wait(100);
+    expect(s.score.live.value).toHaveLength(1);
+    t.score.drop(k);
+    await wait(100);
+    expect(s.score.live.value).toEqual([]);
+    expect([...t.score.ink.value, ...s.score.ink.value]).toEqual([]);
+  });
+
+  it('nothing is written on a score that was just closed', async () => {
+    const { t, s } = await opened();
+    s.score.close();
+    await wait(100);
+    t.score.add(stroke('k', 'teacher'));
+    expect(t.score.ink.value).toEqual([]);
+    expect(t.score.canUndo.value).toBe(false);
+  });
+
   it('closing a score everyone wrote on can be undone, and brings everyone’s ink back', async () => {
     const { t, s } = await opened();
     t.score.setPage(3);

@@ -3,7 +3,7 @@
 // tip). Zoom and scrolling are one's own; the page is shared.
 
 import { computed, effect, signal } from '@preact/signals';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   ChevronLeft,
   ChevronRight,
@@ -24,19 +24,10 @@ import {
 } from 'lucide-preact';
 import { session } from '../app/session.ts';
 import { t } from '../app/i18n.ts';
-import {
-  drawStroke,
-  drawText,
-  INK_COLORS,
-  MARKER_WIDTH,
-  PEN_WIDTH,
-  simplify,
-  quantize,
-  touches,
-  type InkTool,
-  type Stroke,
-  type TextNote,
-} from '../media/ink-core.ts';
+import { log } from '../app/log.ts';
+import { drawStroke, drawText, INK_COLORS, type InkTool, type Stroke, type TextNote } from '../media/ink-core.ts';
+import { InkGesture } from '../media/ink-gesture.ts';
+import { pixelRatio } from '../media/canvas-size.ts';
 import { newId } from '../app/chat.ts';
 import { HeldNote } from './Host.tsx';
 import { Recent } from './Library.tsx';
@@ -52,7 +43,7 @@ const zoom = signal(1);
 /** hidden here by hand (until another score is opened) */
 export const scoreHidden = signal(false);
 
-export const scoreShown = computed(() => !!score.shared.value?.id && !scoreHidden.value);
+export const scoreShown = computed(() => !!score.shared.value.id && !scoreHidden.value);
 
 function myColor(): string {
   if (color.value) return color.value;
@@ -108,22 +99,36 @@ export function ScorePicker() {
   );
 }
 
-/** the page and its ink as drawn now, for the recording */
-let frame: { page: HTMLCanvasElement; ink: HTMLCanvasElement } | null = null;
-let comp: HTMLCanvasElement | null = null;
+/** what the page is made of on the screen, back to front (the page, the finished ink, the strokes being drawn), and how
+ * often any of it was drawn again */
+interface Shown {
+  layers: HTMLCanvasElement[];
+  drawn: number;
+}
+let shown: Shown | null = null;
+let flat: { canvas: HTMLCanvasElement; of: Shown; drawn: number } | null = null;
+/** more than a recording shows of it */
+const FLAT_PIXELS = 3e6;
 
-/** One picture of the page with its ink (the recording draws it as the large view). */
+const drawnAgain = () => {
+  if (shown) shown.drawn++;
+};
+
+/** One picture of the page with its ink (the recording draws it as the large view, many times a second: it is put
+ * together again only when something on it changed). */
 export function scoreFrame(): HTMLCanvasElement | null {
-  if (!frame || !frame.page.width) return null;
-  comp ??= document.createElement('canvas');
-  if (comp.width !== frame.page.width || comp.height !== frame.page.height) {
-    comp.width = frame.page.width;
-    comp.height = frame.page.height;
-  }
-  const g = comp.getContext('2d')!;
-  g.drawImage(frame.page, 0, 0);
-  g.drawImage(frame.ink, 0, 0, comp.width, comp.height);
-  return comp;
+  const [page] = shown?.layers ?? [];
+  if (!shown || !page.width) return null;
+  if (flat?.of === shown && flat.drawn === shown.drawn) return flat.canvas;
+  const canvas = flat?.canvas ?? document.createElement('canvas');
+  flat = { canvas, of: shown, drawn: shown.drawn };
+  const k = Math.min(1, Math.sqrt(FLAT_PIXELS / (page.width * page.height)));
+  canvas.width = Math.round(page.width * k);
+  canvas.height = Math.round(page.height * k);
+  const g = canvas.getContext('2d')!;
+  g.imageSmoothingQuality = 'high';
+  for (const c of shown.layers) if (c.width && c.height) g.drawImage(c, 0, 0, canvas.width, canvas.height);
+  return canvas;
 }
 
 session.recorder.extraPicture = scoreFrame;
@@ -131,28 +136,68 @@ session.recorder.extraPicture = scoreFrame;
 // a new score shows again, here too
 let lastScore: string | null = null;
 effect(() => {
-  const id = score.shared.value?.id ?? null;
+  const id = score.shared.value.id;
   if (id && id !== lastScore) scoreHidden.value = false;
   lastScore = id;
 });
 
+/** the page shown, of the score that is open */
+function pageShown(): number {
+  return Math.min(score.shared.value.page, Math.max(0, (score.doc.value?.pages ?? 0) - 1));
+}
+
+/** A canvas ready to draw on: w × h on the screen, and empty. */
+function blank(c: HTMLCanvasElement, w: number, h: number) {
+  const ratio = pixelRatio(w, h);
+  const pw = Math.round(w * ratio);
+  const ph = Math.round(h * ratio);
+  if (c.width !== pw || c.height !== ph) {
+    c.width = pw;
+    c.height = ph;
+  }
+  const g = c.getContext('2d')!;
+  g.clearRect(0, 0, pw, ph);
+  return { g, pw, ph, ratio };
+}
+
+const NONE = new Set<string>();
+
 export function ScoreView() {
-  const s = score.shared.value!;
+  const s = score.shared.value;
   const doc = score.doc.value;
   const failed = score.failed.value;
   const incoming = score.incoming.value;
   const can = score.canControl && !session.controlsHeld.value;
   const pages = doc?.pages ?? 0;
-  const page = Math.min(s.page, Math.max(0, pages - 1));
+  const page = pageShown();
   const wrap = useRef<HTMLDivElement>(null);
   const pageCanvas = useRef<HTMLCanvasElement>(null);
   const inkCanvas = useRef<HTMLCanvasElement>(null);
+  const liveCanvas = useRef<HTMLCanvasElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
-  const [typing, setTyping] = useState<{ x: number; y: number } | null>(null);
+  const [, setMeasured] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const drawing = useRef<Stroke | null>(null);
-  const erased = useRef<Set<string>>(new Set());
-  const typingDone = useRef<{ x: number; y: number } | null>(null);
+  const paint = useRef({ ink: () => {}, stroke: () => {} });
+  const hand = useMemo(
+    () =>
+      new InkGesture({
+        selfId: () => session.selfId,
+        color: myColor,
+        newId,
+        ink: () => score.ink.peek(),
+        add: (k) => {
+          score.add(k);
+          // (at once: the stroke under the pen is taken away now)
+          paint.current.ink();
+        },
+        erase: (ids) => score.erase(ids),
+        drawing: (k) => score.drawing(k),
+        drop: (k) => score.drop(k),
+        paint: (what) => paint.current[what](),
+      }),
+    [],
+  );
+  const doing = hand.now.value;
 
   // the space the page has
   useLayoutEffect(() => {
@@ -169,145 +214,116 @@ export function ScoreView() {
   const width = Math.round(fitW * zoom.value);
   const height = Math.round(width * aspect);
 
+  // a page of another shape than the first one is shown as it is once it is measured; the next one is made ready
   useEffect(() => {
-    if (!doc || !pageCanvas.current || width < 50) return;
-    void doc.render(page, pageCanvas.current, width);
+    if (!doc) return;
+    let on = true;
+    void doc
+      .measure(page)
+      .then(() => {
+        if (on && doc.aspect(page) !== aspect) setMeasured((n) => n + 1);
+        if (on && page + 1 < doc.pages) return doc.measure(page + 1);
+      })
+      .catch(() => {});
+    return () => {
+      on = false;
+    };
+  }, [doc, page]);
+
+  useEffect(() => {
+    const c = pageCanvas.current;
+    if (!doc || !c) return;
+    let on = true;
+    doc.render(page, c, width).then(drawnAgain, (e) => {
+      log('score: page could not be drawn', page + 1, e);
+      // not the page before under this one's number
+      if (on) c.width = c.height = 0;
+    });
+    return () => {
+      on = false;
+    };
   }, [doc, page, width]);
 
-  // the ink, drawn again on every change
+  // two layers of ink: the finished one, drawn again when it changes; and above it what is being drawn now, by anyone,
+  // many times a second (on a score full of ink, drawing all of it for each move made the pen lag)
   const ink = score.ink.value;
   const live = score.live.value;
-  const paint = () => {
-    const c = inkCanvas.current;
-    if (!c) return;
-    const dpr = Math.min(3, window.devicePixelRatio || 1);
-    const pw = Math.round(width * dpr);
-    const ph = Math.round(height * dpr);
-    if (c.width !== pw || c.height !== ph) {
-      c.width = pw;
-      c.height = ph;
-    }
-    const g = c.getContext('2d')!;
-    g.clearRect(0, 0, pw, ph);
-    for (const k of score.ink.peek()) {
-      if (k.page !== page || erased.current.has(k.id)) continue;
-      if (k.kind === 'text') drawText(g, k as TextNote, pw, ph);
-      else drawStroke(g, k as Stroke, pw, ph);
-    }
-    for (const s of score.live.peek()) {
-      if (s.page !== page) continue;
-      drawStroke(g, s, pw, ph);
-      penLabel(g, s, pw, ph, dpr);
-    }
-    if (drawing.current) drawStroke(g, drawing.current, pw, ph);
+  paint.current = {
+    ink: () => {
+      if (!inkCanvas.current) return;
+      const { g, pw, ph } = blank(inkCanvas.current, width, height);
+      const now = hand.now.peek();
+      const taken = now.at === 'erasing' ? now.taken : NONE;
+      for (const k of score.ink.peek()) {
+        if (k.page !== page || taken.has(k.id)) continue;
+        if (k.kind === 'text') drawText(g, k as TextNote, pw, ph);
+        else drawStroke(g, k as Stroke, pw, ph);
+      }
+      drawnAgain();
+    },
+    stroke: () => {
+      if (!liveCanvas.current) return;
+      const { g, pw, ph, ratio } = blank(liveCanvas.current, width, height);
+      for (const k of score.live.peek()) {
+        if (k.page !== page) continue;
+        drawStroke(g, k, pw, ph);
+        penLabel(g, k, pw, ph, ratio);
+      }
+      const now = hand.now.peek();
+      if (now.at === 'drawing' && now.stroke.page === page) drawStroke(g, now.stroke, pw, ph);
+      drawnAgain();
+    },
   };
-  useEffect(paint, [ink, live, page, width, height]);
+  useEffect(() => paint.current.ink(), [ink, page, width, height]);
+  useEffect(() => paint.current.stroke(), [live, page, width, height]);
 
   useEffect(() => {
-    if (pageCanvas.current && inkCanvas.current) frame = { page: pageCanvas.current, ink: inkCanvas.current };
+    if (pageCanvas.current && inkCanvas.current && liveCanvas.current)
+      shown = { layers: [pageCanvas.current, inkCanvas.current, liveCanvas.current], drawn: 0 };
     return () => {
-      frame = null;
+      shown = null;
     };
   }, []);
 
-  const at = (e: PointerEvent) => {
-    const r = inkCanvas.current!.getBoundingClientRect();
-    return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+  // ------------------------------------------------------------------------------------------- the hand on the page
+
+  /** as it is at this moment (another one may be on its way to the screen) */
+  const sheet = () => {
+    const page = score.doc.peek() ? pageShown() : 0;
+    return { score: score.shared.peek().id, page, aspect: score.doc.peek()?.aspect(page) ?? aspect };
+  };
+  // the page is turned, or the score replaced, under the hand; or it is hidden here
+  useEffect(() => hand.look(sheet()), [s.id, page]);
+  useEffect(
+    () => () => {
+      hand.look(sheet());
+      hand.finish();
+    },
+    [],
+  );
+
+  const points = (events: PointerEvent[]) => {
+    const r = liveCanvas.current!.getBoundingClientRect();
+    return events.map((e) => ({ x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }));
   };
 
   const down = (e: PointerEvent) => {
     const tl = tool.value;
     if (tl === 'view' || e.button > 0) return;
     e.preventDefault();
-    const p = at(e);
-    if (tl === 'text') {
-      setTyping(p);
-      return;
-    }
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    if (tl === 'eraser') {
-      erased.current = new Set();
-      eraseAt(p);
-      return;
-    }
-    drawing.current = {
-      id: newId(),
-      by: session.selfId,
-      page,
-      tool: tl,
-      color: myColor(),
-      width: tl === 'marker' ? MARKER_WIDTH : PEN_WIDTH,
-      pts: [p.x, p.y],
-    };
-    paint();
+    const [at] = points([e]);
+    const began = hand.down({ pointer: e.pointerId, pen: e.pointerType === 'pen', tool: tl, sheet: sheet(), at });
+    if (began && tl !== 'text') (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
 
   const move = (e: PointerEvent) => {
-    const tl = tool.value;
-    if (tl === 'eraser' && e.buttons) return eraseAt(at(e));
-    const d = drawing.current;
-    if (!d) return;
+    if (hand.now.peek().at === 'idle') return;
     // every point the pen passed (a fast stroke stays smooth)
-    const events = e.getCoalescedEvents?.() ?? [e];
-    for (const ev of events.length ? events : [e]) {
-      const p = at(ev);
-      d.pts.push(p.x, p.y);
-    }
-    paint();
-    score.drawing({ ...d, pts: quantize(simplify(d.pts, 0.0004)) });
+    const passed = e.getCoalescedEvents?.() ?? [];
+    hand.move(e.pointerId, points(passed.length ? passed : [e]), sheet());
   };
 
-  const up = () => {
-    if (tool.value === 'eraser') {
-      if (erased.current.size) score.erase([...erased.current]);
-      erased.current = new Set();
-      return;
-    }
-    const d = drawing.current;
-    drawing.current = null;
-    if (!d) return;
-    score.add({ ...d, pts: quantize(simplify(d.pts)) });
-  };
-
-  const eraseAt = (p: { x: number; y: number }) => {
-    let hit = false;
-    for (const k of score.ink.peek()) {
-      if (k.page !== page || k.kind === 'text' || erased.current.has(k.id)) continue;
-      if (touches(k as Stroke, p.x, p.y, 0.012, aspect)) {
-        erased.current.add(k.id);
-        hit = true;
-      }
-    }
-    // text: erased when the eraser is on its first letters
-    for (const k of score.ink.peek()) {
-      if (k.page !== page || k.kind !== 'text' || erased.current.has(k.id)) continue;
-      const n = k as TextNote;
-      if (p.x >= n.x - 0.01 && p.x <= n.x + 0.012 * n.text.length + 0.01 && p.y >= n.y - 0.01 && p.y <= n.y + 0.035) {
-        erased.current.add(k.id);
-        hit = true;
-      }
-    }
-    if (hit) paint();
-  };
-
-  const commitText = (text: string) => {
-    // Enter commits, and the box closing then blurs it: only once
-    if (!typing || typingDone.current === typing) return;
-    typingDone.current = typing;
-    if (text.trim()) {
-      score.add({
-        kind: 'text',
-        id: newId(),
-        by: session.selfId,
-        page,
-        x: typing.x,
-        y: typing.y,
-        text: text.trim().slice(0, 500),
-        color: myColor(),
-      });
-    }
-    setTyping(null);
-  };
+  const up = (e: PointerEvent) => hand.up(e.pointerId, sheet());
 
   const go = (d: number) => score.setPage(page + d);
 
@@ -468,12 +484,20 @@ export function ScoreView() {
               : incoming
                 ? t('Receiving {name}… {pct}%', { name: incoming.name, pct: Math.round(incoming.progress * 100) })
                 : t('Opening {name}…', { name: s.name })}
+            {failed && (
+              <p>
+                <button class="btn btn-sm" onClick={() => score.retry()} data-testid="score-retry">
+                  {t('Try again')}
+                </button>
+              </p>
+            )}
           </div>
         )}
         <div class="score-page-box" style={doc ? `width:${width}px;height:${height}px` : 'display:none'}>
           <canvas ref={pageCanvas} class="score-canvas" style={`width:${width}px;height:${height}px`} />
+          <canvas ref={inkCanvas} class="score-canvas" style={`width:${width}px;height:${height}px`} />
           <canvas
-            ref={inkCanvas}
+            ref={liveCanvas}
             class="score-ink"
             style={`width:${width}px;height:${height}px`}
             onPointerDown={down}
@@ -482,21 +506,23 @@ export function ScoreView() {
             onPointerCancel={up}
             data-testid="score-ink"
           />
-          {typing && (
+          {doing.at === 'typing' && (
             <textarea
+              key={doing.note.id}
               class="score-text"
-              style={`left:${typing.x * width}px;top:${typing.y * height}px;color:${myColor()}`}
+              style={`left:${doing.note.x * width}px;top:${doing.note.y * height}px;color:${doing.note.color}`}
               placeholder={t('Type, then Enter')}
               ref={(el) => {
                 if (el) setTimeout(() => el.focus(), 0);
               }}
+              onInput={(e) => hand.type((e.currentTarget as HTMLTextAreaElement).value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
+                if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
                   e.preventDefault();
-                  commitText((e.currentTarget as HTMLTextAreaElement).value);
-                } else if (e.key === 'Escape') setTyping(null);
+                  hand.finish(doing.note.id);
+                } else if (e.key === 'Escape') hand.giveUp();
               }}
-              onBlur={(e) => commitText((e.currentTarget as HTMLTextAreaElement).value)}
+              onBlur={() => hand.finish(doing.note.id)}
               data-testid="score-text"
             />
           )}

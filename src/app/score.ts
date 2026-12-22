@@ -36,8 +36,8 @@ const LIVE_EVERY_MS = 50;
 /** and no more than this many characters a ms: it is sent whole each time, and a long one would take the connection
  * from the sound (about 200 kbit/s to each person) */
 const LIVE_PER_MS = 25;
-/** a message holds at most this much ink, or this many ids (a browser refuses one over 256 KB) */
-const SLICE_CHARS = 48 * 1024;
+/** a message holds at most this much ink, or this many ids (a browser may close the channel over a larger one) */
+const SLICE_CHARS = 40 * 1024;
 const SLICE_IDS = 2000;
 /** ink that came before the word about its score: this many messages are kept for it */
 const MAX_AHEAD = 400;
@@ -252,9 +252,16 @@ export class Score {
     for (const list of inSlices(this.ink.peek(), SLICE_CHARS)) this.tellInk({ op: 'all', list, gone: [] }, to);
   }
 
+  /** A stroke begun here is not kept: the others, who may have seen it grow, take it away. */
+  drop(s: Stroke): void {
+    this.endLive();
+    if (this.shared.peek().id) this.tellInk({ op: 'del', ids: [s.id] });
+  }
+
   /** A stroke or a text finished here. */
   add(k: Ink): void {
     this.endLive();
+    if (!this.shared.peek().id) return;
     this.put([k]);
     this.tellInk({ op: 'add', ink: k });
     this.push({ add: k });

@@ -7,6 +7,7 @@
 // output timestamp says when that is heard (performance.now() of the moment), which is the clock the lesson's
 // timeline is on (src/media/backing-core.ts).
 
+import { lazy } from './lazy.ts';
 import { wrap, type Loop } from './backing-core.ts';
 import { ctxTimeAt, perfTimeOf } from './clock.ts';
 
@@ -39,18 +40,7 @@ interface Segment {
 type MakeNode = (ctx: BaseAudioContext, o?: AudioWorkletNodeOptions) => Promise<StretchNode>;
 
 /** the library, loaded the first time a track plays (it is mostly its WebAssembly) */
-let lib: Promise<MakeNode> | null = null;
-function load(): Promise<MakeNode> {
-  lib ??= import('signalsmith-stretch').then(
-    (m) => m.default as never,
-    (e) => {
-      // the network was away for a moment: the next track tries again
-      lib = null;
-      throw e;
-    },
-  );
-  return lib;
-}
+const load = lazy(async () => (await import('signalsmith-stretch')).default as unknown as MakeNode);
 
 /** The node of a track that is over, for the next one: the library never ends a node, so one per track would pile up
  * (each keeps its WebAssembly, and Firefox keeps running them all). */
