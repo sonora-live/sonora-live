@@ -27,17 +27,25 @@ effect(() => {
 
 type YT = { Player: new (el: HTMLElement, o: Record<string, unknown>) => YtPlayer };
 
+/** What YouTube's error number means (developers.google.com/youtube/iframe_api_reference#onError). */
+function whyNot(code: number): string {
+  if (code === 101 || code === 150)
+    return t('Its owner lets this video be played on YouTube only. Another one of the piece may work.');
+  if (code === 100) return t('This video is no longer on YouTube, or it is private.');
+  return t('This video cannot be played here.');
+}
+
 export function YouTubeView({ small = false }: { small?: boolean }) {
   const id = videoId.value;
   const host = useRef<HTMLDivElement>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   useEffect(() => {
     if (!id || !host.current) return;
     let player: YtPlayer | null = null;
     let alive = true;
     const el = document.createElement('div');
     host.current.replaceChildren(el);
-    setFailed(false);
+    setFailed(null);
     loadYouTube().then(
       (yt) => {
         if (!alive) return;
@@ -48,11 +56,12 @@ export function YouTubeView({ small = false }: { small?: boolean }) {
           playerVars: { controls: 0, disablekb: 1, modestbranding: 1, rel: 0, playsinline: 1, iv_load_policy: 3 },
           events: {
             onReady: () => alive && video.attach(player),
-            onError: () => setFailed(true),
+            onStateChange: () => alive && video.stateChanged(),
+            onError: (e: { data: number }) => alive && setFailed(whyNot(e.data)),
           },
         });
       },
-      () => alive && setFailed(true),
+      () => alive && setFailed(t('YouTube could not be reached from here.')),
     );
     return () => {
       alive = false;
@@ -67,7 +76,11 @@ export function YouTubeView({ small = false }: { small?: boolean }) {
   return (
     <section class={`yt ${small ? 'small' : ''}`} data-testid="youtube" aria-label={t('YouTube video')}>
       <div class="yt-frame" ref={host} />
-      {failed && <p class="yt-fail">{t('YouTube could not be reached from here.')}</p>}
+      {failed && (
+        <p class="yt-fail" role="alert">
+          {failed}
+        </p>
+      )}
     </section>
   );
 }

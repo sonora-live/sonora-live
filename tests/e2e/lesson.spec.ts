@@ -1272,6 +1272,11 @@ test('recording the lesson: everyone is told, the video and each voice are saved
   await student.waitForTimeout(4000);
   await student.reload();
   await expect(student.getByTestId('rec-recover')).toBeVisible({ timeout: 20_000 });
+  // closed by a tap in its corner: it is offered again another time, not thrown away
+  await student.getByTestId('rec-recover-later').click();
+  await expect(student.getByTestId('rec-recover')).toHaveCount(0);
+  await student.reload();
+  await expect(student.getByTestId('rec-recover')).toBeVisible({ timeout: 20_000 });
   const saved = student.waitForEvent('download');
   await student.getByTestId('rec-recover-save').click();
   const d = await saved;

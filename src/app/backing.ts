@@ -117,7 +117,11 @@ export class BackingTrack {
   private loads = 0;
   private readonly later = new SoundDelay();
 
-  constructor(private host: BackingHost) {
+  /** `tempo`: the metronome everyone sees, for the count-in */
+  constructor(
+    private host: BackingHost,
+    private tempo: () => { bpm: number; beats: number } = () => settings.peek().metronome,
+  ) {
     this.state = new SharedState<Transport>(host, {
       name: 'bt',
       nothing: noTrack,
@@ -196,8 +200,10 @@ export class BackingTrack {
     // from the start again once at the end
     const from = dur > 0 && s.pos >= dur - 0.05 ? (s.loop?.a ?? 0) : s.pos;
     // a count-in: one bar at the metronome's tempo, then the track
-    const m = settings.peek().metronome;
-    const countIn = m.countIn ? { beats: Math.max(1, Math.min(12, m.beats)), bpm: clampBpm(m.bpm) } : null;
+    const { beats, bpm } = this.tempo();
+    const countIn = settings.peek().metronome.countIn
+      ? { beats: Math.max(1, Math.min(12, beats)), bpm: clampBpm(bpm) }
+      : null;
     const bar = countIn ? (countIn.beats * 60000) / countIn.bpm : 0;
     // whoever presses Play is about to sing or play along: the others hear the track in time with them (the
     // selector stays to change it by hand)

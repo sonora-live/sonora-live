@@ -758,7 +758,6 @@ export const ES: Record<string, string> = {
   '{when}, {length}: everything up to the last second was kept.':
     '{when}, {length}: se ha guardado todo hasta el último segundo.',
   'Save it': 'Guardarla',
-  Discard: 'Descartar',
   Recording: 'Grabación',
   'Kept on this device for two weeks, in case a file needs saving again:':
     'Se conservan en este dispositivo durante dos semanas, por si hay que volver a guardar un archivo:',
@@ -970,4 +969,16 @@ export const ES: Record<string, string> = {
     'La prueba no ha podido saberlo. Elige tú: auriculares o altavoces.',
   'No sound can be played for the check right now. Try again in a moment.':
     'Ahora mismo no se puede reproducir sonido para la prueba. Inténtalo de nuevo en un momento.',
+  'Save the score': 'Guardar la partitura',
+  'With what was written on it, which is gone once everyone has left.':
+    'Con lo que se escribió en ella, que se pierde cuando todos se han ido.',
+  'Its owner lets this video be played on YouTube only. Another one of the piece may work.':
+    'Su propietario solo permite ver este vídeo en YouTube. Quizá funcione otro de la misma pieza.',
+  'This video is no longer on YouTube, or it is private.': 'Este vídeo ya no está en YouTube, o es privado.',
+  'This video cannot be played here.': 'Este vídeo no se puede reproducir aquí.',
+  'The YouTube video is not in the recording, neither its picture nor its sound: browsers keep it apart.':
+    'El vídeo de YouTube no queda en la grabación, ni la imagen ni el sonido: los navegadores lo mantienen aparte.',
+  'Not now': 'Ahora no',
+  'Not now: Settings, Room keeps it for you': 'Ahora no: sigue en Ajustes, Sala',
+  'Delete it for good': 'Borrar para siempre',
 };

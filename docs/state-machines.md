@@ -54,12 +54,13 @@ top. Nothing below knows what is above it: it calls the hooks it was given.
 
 ## Shared tools
 
-| State                                         | Values                                                | Who changes it, and what to know                                                                              |
-| --------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| [`FileState`](../src/app/shared-file.ts)      | `none` `wanted` `arriving` `opening` `ready` `failed` | `SharedFile`, for the track's audio and the score's PDF. The shared state says which file; this gets it here. |
-| [`GestureState`](../src/media/ink-gesture.ts) | `idle` `drawing` `erasing` `typing`                   | `InkGesture`: what the hand on the score is doing. It belongs to the sheet where it began.                    |
-| [`RecorderPhase`](../src/app/recorder.ts)     | `idle` `starting` `recording` `saving`                | `Recorder`. What one recording is made of is a `Take`; whatever fails in `saving`, it ends in `idle`.         |
-| [`ChatFileState`](../src/app/chat.ts)         | `waiting` `moving` `done` `failed`                    | `Chat.updateFile()`, from what `files.ts` reports.                                                            |
+| State                                         | Values                                                | Who changes it, and what to know                                                                                                                        |
+| --------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`FileState`](../src/app/shared-file.ts)      | `none` `wanted` `arriving` `opening` `ready` `failed` | `SharedFile`, for the track's audio and the score's PDF. The shared state says which file; this gets it here.                                           |
+| [`GestureState`](../src/media/ink-gesture.ts) | `idle` `drawing` `erasing` `typing`                   | `InkGesture`: what the hand on the score is doing. It belongs to the sheet where it began.                                                              |
+| [`RecorderPhase`](../src/app/recorder.ts)     | `idle` `starting` `recording` `saving`                | `Recorder`. What one recording is made of is a `Take`; whatever fails in `saving`, it ends in `idle`.                                                   |
+| [`PlayerState`](../src/app/youtube.ts)        | `there` `loading` `early` `moved`                     | `SharedVideo.keepUp()`: how this side's YouTube player gets to where everyone is. It is left alone while it loads: each seek begins again from nothing. |
+| [`ChatFileState`](../src/app/chat.ts)         | `waiting` `moving` `done` `failed`                    | `Chat.updateFile()`, from what `files.ts` reports.                                                                                                      |
 
 The transport itself (track, metronome, video, page of the score) is one small value that everybody has a copy of, the
 newest version winning: [`SharedState`](../src/app/shared-state.ts). It never is "loading" or "asked for".

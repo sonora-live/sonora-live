@@ -775,7 +775,6 @@ export const FR: Record<string, string> = spaced({
   '{when}, {length}: everything up to the last second was kept.':
     '{when}, {length} : tout a été gardé jusqu’à la dernière seconde.',
   'Save it': 'Le sauvegarder',
-  Discard: 'Supprimer',
   Recording: 'Enregistrement',
   'Kept on this device for two weeks, in case a file needs saving again:':
     'Gardés sur cet appareil pendant deux semaines, au cas où un fichier serait à sauvegarder de nouveau :',
@@ -988,4 +987,16 @@ export const FR: Record<string, string> = spaced({
     'Le test n’a pas pu trancher. Choisissez vous-même : casque ou haut-parleurs.',
   'No sound can be played for the check right now. Try again in a moment.':
     'Aucun son ne peut être joué pour le test en ce moment. Réessayez dans un instant.',
+  'Save the score': 'Sauvegarder la partition',
+  'With what was written on it, which is gone once everyone has left.':
+    'Avec ce qui y a été écrit, qui disparaît quand tout le monde est parti.',
+  'Its owner lets this video be played on YouTube only. Another one of the piece may work.':
+    'Son propriétaire n’autorise la lecture de cette vidéo que sur YouTube. Une autre vidéo du morceau fonctionnera peut-être.',
+  'This video is no longer on YouTube, or it is private.': 'Cette vidéo n’est plus sur YouTube, ou elle est privée.',
+  'This video cannot be played here.': 'Cette vidéo ne peut pas être lue ici.',
+  'The YouTube video is not in the recording, neither its picture nor its sound: browsers keep it apart.':
+    'La vidéo YouTube n’est pas dans l’enregistrement, ni l’image ni le son : les navigateurs la tiennent à part.',
+  'Not now': 'Pas maintenant',
+  'Not now: Settings, Room keeps it for you': 'Pas maintenant : il reste dans Réglages, Salle',
+  'Delete it for good': 'Supprimer pour de bon',
 });

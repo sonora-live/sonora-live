@@ -15,7 +15,7 @@ export function App() {
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
       if (
-        (session.phase.peek() === 'room' && session.peers.peek().length > 0) ||
+        (session.phase.peek() === 'room' && (session.peers.peek().length > 0 || session.score.unsaved.peek())) ||
         session.recorder.state.peek() !== 'idle'
       ) {
         e.preventDefault();

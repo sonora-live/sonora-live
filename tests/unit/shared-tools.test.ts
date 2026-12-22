@@ -6,7 +6,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
-  g.document ??= { title: '', hidden: false, addEventListener() {}, documentElement: {} };
+  const link = () => ({ click() {}, remove() {} });
+  g.document ??= {
+    title: '',
+    hidden: false,
+    addEventListener() {},
+    documentElement: {},
+    createElement: link,
+    body: { appendChild() {} },
+  };
   return {
     ctxState: 'running',
     voices: [] as { log: { kind: string; at: number }[]; waiting: number }[],
@@ -17,6 +25,8 @@ const h = vi.hoisted(() => {
     lengths: new Map<string, number>(),
     /** how soon the track can be heard here, ms (headphones without a wire: later) */
     soon: 150,
+    /** the annotated score can be saved */
+    saves: false,
   };
 });
 
@@ -103,6 +113,7 @@ vi.mock('../../src/media/pdf.ts', () => ({
 vi.mock('../../src/media/pdf-export.ts', () => ({
   annotatedName: (n: string) => n,
   exportAnnotated: async () => {
+    if (h.saves) return new Blob(['%PDF']);
     throw new Error('no memory for the page');
   },
 }));
@@ -216,7 +227,7 @@ class Lesson {
       role,
       of,
       chat,
-      backing: new BackingTrack({ ...host, sendFile: sendFile('backing') }),
+      backing: new BackingTrack({ ...host, sendFile: sendFile('backing') }, () => me.metronome.shared.peek()),
       score: new Score({ ...host, sendFile: sendFile('score') }),
       video: new SharedVideo(host),
       metronome: new Metronome(host),
@@ -309,6 +320,7 @@ beforeEach(() => {
   h.unreadable.clear();
   h.lengths.clear();
   h.soon = 150;
+  h.saves = false;
   settings.value = { ...settings.value, nudge: {} };
   metronome({ countIn: false, bpm: 100, beats: 4 });
   w = new Lesson();
@@ -666,6 +678,20 @@ describe('in time', () => {
     expect(t.backing.shared.value.anchor - performance.now()).toBeGreaterThan(450);
   });
 
+  it('the count-in is in the tempo and the beats of the metronome everyone sees, whoever set them', async () => {
+    metronome({ countIn: true, bpm: 100, beats: 4 });
+    const t = w.join('teacher');
+    const s = w.join('student');
+    t.metronome.setBpm(72);
+    t.metronome.setBeats(3);
+    // (each page has its own settings; here they are one: as the student's were)
+    metronome({ countIn: true, bpm: 100, beats: 4 });
+    void s.backing.load(track());
+    await wait(500);
+    s.backing.play();
+    expect(s.backing.shared.value.countIn).toEqual({ bpm: 72, beats: 3 });
+  });
+
   it('Pause during the count-in stops its clicks', async () => {
     metronome({ countIn: true, bpm: 60, beats: 4 });
     const t = w.join('teacher');
@@ -839,7 +865,184 @@ describe('the video', () => {
   });
 });
 
+describe('the video, as YouTube’s player really is: it takes seconds to load', () => {
+  /** Measured on the real one: what it has not loaded takes `far` ms, a seek within what it has 300 ms; sent somewhere
+   * while it loads, it begins again from nothing. */
+  const attach = (v: Person['video'], far: number) => {
+    let state = -1;
+    let pos = 0;
+    let since = 0;
+    let rate = 1;
+    let plays = false;
+    let has = [0, 0];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const heard: [number, number][] = [];
+    const p = {
+      far,
+      seeks: 0,
+      heard,
+      at: () => (state === 1 ? pos + ((performance.now() - since) / 1000) * rate : pos),
+      plays: () => state === 1,
+      /** its connection fails for a moment */
+      stall: (ms: number) => load(ms),
+    };
+    const become = (s: number) => {
+      const at = p.at();
+      if (state === 1) heard.push([pos, at]);
+      pos = at;
+      since = performance.now();
+      state = s;
+      setTimeout(() => v.stateChanged());
+    };
+    const load = (ms?: number) => {
+      clearTimeout(timer);
+      const here = p.at();
+      const near = here >= has[0] && here + 0.5 < has[1];
+      become(3);
+      if (!near) has = [here, here];
+      timer = setTimeout(
+        () => {
+          has = [has[0], Math.max(has[1], here + 30)];
+          become(plays ? 1 : 2);
+        },
+        ms ?? (near ? 300 : p.far),
+      );
+    };
+    v.attach({
+      playVideo() {
+        plays = true;
+        if (state !== 1 && state !== 3) load();
+      },
+      pauseVideo() {
+        plays = false;
+        if (state === 1) become(2);
+      },
+      seekTo(s: number) {
+        p.seeks++;
+        if (state === 1) become(2);
+        plays ||= state < 0;
+        pos = s;
+        load();
+      },
+      getCurrentTime: p.at,
+      getDuration: () => 600,
+      getVideoLoadedFraction: () => has[1] / 600,
+      getPlayerState: () => state,
+      setPlaybackRate(r: number) {
+        pos = p.at();
+        since = performance.now();
+        rate = r;
+      },
+      mute() {},
+      unMute() {},
+      setVolume() {},
+      destroy() {},
+    });
+    return p;
+  };
+  /** the teacher shares a video; both players are ready, on connections as fast as this (ms to load) */
+  const watching = async (teacher: number, student: number) => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    t.video.open('dQw4w9WgXcQ');
+    await wait(100);
+    return { t, s, tp: attach(t.video, teacher), sp: attach(s.video, student) };
+  };
+  type Player = ReturnType<typeof attach>;
+  /** the student’s is where the teacher’s is, as the student hears the teacher */
+  const together = (s: Person, tp: Player, sp: Player) => {
+    expect([tp.plays(), sp.plays()]).toEqual([true, true]);
+    expect(Math.abs(tp.at() - s.video.delay.value / 1000 - sp.at())).toBeLessThan(0.31);
+  };
+
+  for (const [name, teacher, student] of [
+    ['on fast connections', 500, 700],
+    ['the student’s slow', 500, 4000],
+    ['the teacher’s slow', 6000, 500],
+    ['both slow', 8000, 5000],
+  ] as const) {
+    it(`it starts, and goes on after a seek: ${name}`, async () => {
+      const { t, s, tp, sp } = await watching(teacher, student);
+      t.video.play();
+      await wait(20_000);
+      together(s, tp, sp);
+      // whoever pressed Play hears it from its first note, without a gap
+      expect([tp.seeks, tp.heard]).toEqual([0, []]);
+      const seeks = sp.seeks;
+      expect(seeks).toBeLessThan(4);
+      // the student does not hear what the teacher has yet to see
+      if (student < teacher) expect(sp.heard[0][1]).toBeLessThan(0.3);
+      t.video.seek(300);
+      await wait(20_000);
+      together(s, tp, sp);
+      expect(tp.seeks).toBe(1);
+      expect(sp.seeks - seeks).toBeLessThan(5);
+      expect(tp.heard.at(-1)![1]).toBeLessThan(30);
+      s.video.pause();
+      await wait(1000);
+      expect([tp.plays(), sp.plays()]).toEqual([false, false]);
+      s.video.play();
+      await wait(10_000);
+      expect([tp.plays(), sp.plays()]).toEqual([true, true]);
+      expect(Math.abs(sp.at() - t.video.delay.value / 1000 - tp.at())).toBeLessThan(0.31);
+    });
+  }
+
+  it('the teacher’s stands still for a moment: the student’s waits for it, and is not sent back', async () => {
+    const { t, s, tp, sp } = await watching(500, 500);
+    t.video.play();
+    await wait(10_000);
+    const seeks = sp.seeks;
+    tp.stall(3000);
+    await wait(8000);
+    together(s, tp, sp);
+    expect(sp.seeks - seeks).toBeLessThan(2);
+    expect(tp.seeks).toBe(0);
+  });
+
+  it('the teacher’s never loads (YouTube is blocked there): the student’s plays all the same', async () => {
+    const { t, sp } = await watching(1e9, 500);
+    t.video.play();
+    await wait(15_000);
+    expect(sp.plays()).toBe(false);
+    await wait(15_000);
+    expect(sp.plays()).toBe(true);
+    const at = sp.at();
+    await wait(30_000);
+    expect(sp.at() - at).toBeGreaterThan(25);
+  });
+
+  it('whoever comes later is brought to where everyone is', async () => {
+    const { t, tp } = await watching(500, 500);
+    t.video.play();
+    await wait(60_000);
+    const o = w.join('other');
+    await wait(100);
+    const op = attach(o.video, 3000);
+    await wait(15_000);
+    together(o, tp, op);
+    expect(tp.seeks).toBe(0);
+  });
+});
+
 describe('the score', () => {
+  it('writing on it that is saved nowhere is known, so that leaving asks first', async () => {
+    const { t, s } = await opened();
+    expect(t.score.unsaved.value).toBe(false);
+    s.score.add(stroke('k1', 'student'));
+    await wait(100);
+    // it is gone with the last person who has it, whoever wrote it
+    expect([t.score.unsaved.value, s.score.unsaved.value]).toEqual([true, true]);
+    await t.score.save();
+    // (it could not be saved: the page has not the memory)
+    expect(t.score.unsaved.value).toBe(true);
+    h.saves = true;
+    await t.score.save();
+    expect([t.score.unsaved.value, s.score.unsaved.value]).toEqual([false, true]);
+    t.score.add(stroke('k2', 'teacher'));
+    expect(t.score.unsaved.value).toBe(true);
+  });
+
   const opened = async () => {
     const t = w.join('teacher');
     const s = w.join('student');

@@ -174,7 +174,7 @@ export class Session {
     mayControl: (id) => this.mayControl(id),
   };
   /** the backing track everyone plays in time (src/app/backing.ts) */
-  readonly backing = new BackingTrack(this.toolHost);
+  readonly backing = new BackingTrack(this.toolHost, () => this.metronome.shared.peek());
   /** the shared metronome (src/app/metronome.ts) */
   readonly metronome = new Metronome(this.toolHost);
   /** the shared score with everyone's ink (src/app/score.ts) */

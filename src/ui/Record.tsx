@@ -2,8 +2,8 @@
 // records (nobody is recorded without seeing it), a banner offering back a recording a closed tab interrupted,
 // and the recordings kept on this device in Settings.
 
-import { computed } from '@preact/signals';
-import { Circle, Download, Square, Trash2, TriangleAlert } from 'lucide-preact';
+import { computed, signal } from '@preact/signals';
+import { Circle, Download, Square, Trash2, TriangleAlert, X } from 'lucide-preact';
 import { session } from '../app/session.ts';
 import { settings, update } from '../app/settings.ts';
 import { fileName } from '../app/recorder.ts';
@@ -101,6 +101,14 @@ export function RecordMenu() {
             checked={s.voices}
             onChange={(v) => update({ record: { ...s, voices: v } })}
           />
+          {session.video.shared.value.id && (
+            <p class="rec-err" data-testid="rec-no-video">
+              <TriangleAlert size={14} />{' '}
+              {t(
+                'The YouTube video is not in the recording, neither its picture nor its sound: browsers keep it apart.',
+              )}
+            </p>
+          )}
           {err && (
             <p class="rec-err">
               <TriangleAlert size={14} /> {err}
@@ -141,10 +149,13 @@ export function RecordMenu() {
   );
 }
 
+/** put off in this visit: the settings have it still */
+const later = signal(false);
+
 /** A recording a closed tab (or a crash) interrupted: offered back, once, wherever the person lands. */
 export function RecoverBanner() {
   const list = rec.kept.value.filter((k) => !k.saved);
-  if (!list.length || rec.state.value !== 'idle') return null;
+  if (!list.length || later.value || rec.state.value !== 'idle') return null;
   const k = list[0];
   return (
     <div class="banner" data-testid="rec-recover">
@@ -161,8 +172,15 @@ export function RecoverBanner() {
       <button class="btn btn-sm btn-primary" onClick={() => void rec.save(k)} data-testid="rec-recover-save">
         <Download /> {t('Save it')}
       </button>
-      <button class="icon-btn" aria-label={t('Discard')} title={t('Discard')} onClick={() => void rec.remove(k)}>
-        <Trash2 />
+      {/* (nothing is thrown away here: this is where a message is closed) */}
+      <button
+        class="icon-btn"
+        aria-label={t('Not now')}
+        title={t('Not now: Settings, Room keeps it for you')}
+        onClick={() => (later.value = true)}
+        data-testid="rec-recover-later"
+      >
+        <X />
       </button>
     </div>
   );
@@ -174,6 +192,9 @@ const Size = (props: { name: string; size: string }) => (
     <small>{props.size}</small>
   </span>
 );
+
+/** the only copy of a recording is about to be deleted: once more, to be sure */
+const sure = signal<string | null>(null);
 
 /** Settings → Room: the recording's choices and the recordings kept on this device. */
 export function RecordingsSection() {
@@ -226,14 +247,25 @@ export function RecordingsSection() {
                 >
                   <Download />
                 </button>
-                <button
-                  class="icon-btn"
-                  title={t('Delete')}
-                  aria-label={t('Delete')}
-                  onClick={() => void rec.remove(k)}
-                >
-                  <Trash2 />
-                </button>
+                {sure.value === k.id ? (
+                  <button
+                    class="btn btn-sm btn-danger"
+                    onClick={() => void rec.remove(k)}
+                    data-testid="rec-delete-sure"
+                  >
+                    {t('Delete it for good')}
+                  </button>
+                ) : (
+                  <button
+                    class="icon-btn"
+                    title={t('Delete')}
+                    aria-label={t('Delete')}
+                    onClick={() => (k.saved ? void rec.remove(k) : (sure.value = k.id))}
+                    data-testid="rec-delete"
+                  >
+                    <Trash2 />
+                  </button>
+                )}
               </li>
             ))}
           </ul>

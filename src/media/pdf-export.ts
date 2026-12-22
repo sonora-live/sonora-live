@@ -55,8 +55,15 @@ export async function exportAnnotated(blob: Blob, name: string, ink: Ink[]): Pro
     const bmp = await createImageBitmap(blob);
     const s = fitting(bmp.width, bmp.height, 1);
     const [bw, bh] = [Math.round(bmp.width * s), Math.round(bmp.height * s)];
-    const png = await toPng(bw, bh, (g) => g.drawImage(bmp, 0, 0, bw, bh));
-    const img = await doc.embedPng(png);
+    // (as a JPEG: a photo as a PNG is ten times the size, and packing it stops the page for seconds)
+    const canvas = document.createElement('canvas');
+    canvas.width = bw;
+    canvas.height = bh;
+    const g = canvas.getContext('2d')!;
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, bw, bh);
+    g.drawImage(bmp, 0, 0, bw, bh);
+    const img = await doc.embedJpg(await bytesOf(canvas, 'image/jpeg', 0.92));
     // an A4-wide page, as tall as the picture asks
     const h = (A4 * bmp.height) / bmp.width;
     doc.addPage([A4, h]).drawImage(img, { x: 0, y: 0, width: A4, height: h });

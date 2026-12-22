@@ -3,6 +3,7 @@ import { PeerSoundSheet } from './PeerSoundSheet.tsx';
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import {
   AudioWaveform,
+  Download,
   Check,
   DoorOpen,
   Ellipsis,
@@ -104,16 +105,13 @@ export function Room() {
       <TopBar />
       <main class={`stage ${withScore ? 'with-score' : ''}`}>
         <Banners />
-        {withScore &&
-          (scoreShown.value ? (
-            <div class="stage-main">
-              <ScoreView />
-              {/* a video too: small, in the score's corner */}
-              {videoShown.value && <YouTubeView small />}
-            </div>
-          ) : (
-            <YouTubeView />
-          ))}
+        {withScore && (
+          <div class="stage-main">
+            {scoreShown.value && <ScoreView />}
+            {/* beside a score: small, in its corner (the same player: a new one would begin again) */}
+            {videoShown.value && <YouTubeView key="video" small={scoreShown.value} />}
+          </div>
+        )}
         {denied ? (
           <Knocking />
         ) : rp === 'joining' ? (
@@ -410,6 +408,9 @@ function listeningNote(): string {
         name: label,
       });
 }
+
+/** leaving is one tap more: with others here, or with writing on the score that would be gone */
+const asksToLeave = computed(() => session.peers.value.length > 0 || session.score.unsaved.value);
 
 function ControlBar() {
   const media = session.media;
@@ -718,8 +719,8 @@ function ControlBar() {
         <div style="position:relative">
           <button
             class="ctl leave"
-            onClick={() => (session.peers.peek().length ? toggleMenu('leave') : session.leave())}
-            aria-haspopup={session.peers.value.length ? 'menu' : undefined}
+            onClick={() => (asksToLeave.peek() ? toggleMenu('leave') : session.leave())}
+            aria-haspopup={asksToLeave.value ? 'menu' : undefined}
             aria-expanded={open === 'leave'}
             data-testid="btn-leave"
           >
@@ -728,6 +729,15 @@ function ControlBar() {
           </button>
           {open === 'leave' && (
             <div class="menu at-end" role="menu" style="min-width:220px">
+              {session.score.unsaved.value && (
+                <button class="menu-item" onClick={() => void session.score.save()} data-testid="leave-save-score">
+                  <Download />
+                  <span>
+                    <b>{t('Save the score')}</b>
+                    <small>{t('With what was written on it, which is gone once everyone has left.')}</small>
+                  </span>
+                </button>
+              )}
               <button class="menu-item" onClick={() => session.leave()} data-testid="confirm-leave">
                 <LogOut color="var(--red)" />
                 <span>

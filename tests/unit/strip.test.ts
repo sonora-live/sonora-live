@@ -22,6 +22,33 @@ beforeAll(
   }),
 );
 
+describe('a tool opened by hand', () => {
+  it(
+    'stays when the metronome is stopped (to set another tempo), or the track taken away',
+    inPage(async () => {
+      const { metroOpen, trackOpen } = await import('../../src/ui/state.ts');
+      const { shared } = session.metronome;
+      const run = (running: boolean) => (shared.value = { ...shared.value, running });
+      run(false);
+      metroOpen.value = true;
+      run(true);
+      run(false);
+      expect(strip.shown.value.metronome).toBe(true);
+      const track = session.backing.shared;
+      trackOpen.value = true;
+      track.value = { ...track.value, id: 'etude' };
+      track.value = { ...track.value, id: null };
+      expect(strip.shown.value.track).toBe(true);
+      strip.closeMusic();
+      // started by someone else, it goes with them
+      run(true);
+      expect(strip.shown.value.metronome).toBe(true);
+      run(false);
+      expect(strip.shown.value.metronome).toBe(false);
+    }),
+  );
+});
+
 describe('the strip, once closed', () => {
   const metronome = (running: boolean) => {
     const { shared } = session.metronome;

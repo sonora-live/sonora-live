@@ -4,7 +4,7 @@
 // small messages, while it is being drawn too (the others see the pen move). Deleted ink is remembered by id so that
 // someone reconnecting with an older copy cannot bring it back.
 
-import { signal } from '@preact/signals';
+import { computed, signal } from '@preact/signals';
 import { inSlices, quantize, simplify, validInk, type Ink, type Stroke } from '../media/ink-core.ts';
 import { isImage, isPdf, openScore, type ScoreDoc } from '../media/pdf.ts';
 import { annotatedName, exportAnnotated } from '../media/pdf-export.ts';
@@ -59,6 +59,9 @@ export class Score {
   readonly ink = signal<Ink[]>([]);
   /** strokes others are drawing right now */
   readonly live = signal<Stroke[]>([]);
+  /** there is ink that was not saved on this device: with the last person here it would be gone */
+  readonly unsaved = computed(() => this.ink.value.length > 0 && this.ink.value !== this.saved.value);
+  private readonly saved = signal<Ink[]>([]);
   readonly incoming;
   readonly canUndo = signal(false);
   readonly canRedo = signal(false);
@@ -195,8 +198,9 @@ export class Score {
     const f = this.file.peek();
     if (!f) return;
     let blob: Blob;
+    const ink = this.ink.peek();
     try {
-      blob = await exportAnnotated(f.blob, f.name, this.ink.peek());
+      blob = await exportAnnotated(f.blob, f.name, ink);
     } catch (e) {
       log('score could not be saved', e);
       toast({
@@ -213,6 +217,7 @@ export class Score {
     document.body.appendChild(a);
     a.click();
     a.remove();
+    this.saved.value = ink;
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 

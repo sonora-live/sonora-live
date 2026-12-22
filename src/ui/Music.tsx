@@ -82,17 +82,18 @@ export function closeMusic(): void {
   tunerOpen.value = false;
 }
 
-// A new track or video, or the metronome starting or stopping: they show by themselves again, also while the strip is
-// closed (what someone else starts must not play here with nothing to stop it, or to turn it down)
+// A new track or video, or the metronome starting: hidden by hand before, they show by themselves again, also while the
+// strip is closed (what someone else starts must not play here with nothing to stop it, or to turn it down). What was
+// opened by hand stays: a metronome is stopped to set another tempo.
 const shared = computed(() => `${session.backing.shared.value.id}|${session.video.shared.value.id}`);
 const ticking = computed(() => session.metronome.shared.value.running);
 effect(() => {
   void shared.value;
-  trackOpen.value = null;
+  if (trackOpen.peek() === false) trackOpen.value = null;
 });
 effect(() => {
   void ticking.value;
-  metroOpen.value = null;
+  if (metroOpen.peek() === false) metroOpen.value = null;
 });
 
 /** Show the piano keys, or not: now, and by themselves when someone plays. */

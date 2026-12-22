@@ -90,3 +90,22 @@ test('the internet is gone when a scan is opened: the page says so, and is there
   await expect(p.getByText('This page could not be shown.')).toHaveCount(0);
   await everyPageHasNotes(p);
 });
+
+test('alone at the end, with writing on the score: leaving asks first, and offers to save it', async ({ browser }) => {
+  const p = await alone(browser);
+  await open(p);
+  await p.getByTestId('ink-pen').click();
+  const box = (await p.getByTestId('score-ink').boundingBox())!;
+  await p.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.5);
+  await p.mouse.down();
+  for (let i = 1; i <= 8; i++) await p.mouse.move(box.x + box.width * (0.2 + 0.03 * i), box.y + box.height * 0.5);
+  await p.mouse.up();
+  await p.getByTestId('btn-leave').click();
+  await expect(p.getByTestId('room')).toBeVisible();
+  const download = p.waitForEvent('download');
+  await p.getByTestId('leave-save-score').click();
+  expect((await download).suggestedFilename()).toBe('Scan (annotated).pdf');
+  await expect(p.getByTestId('leave-save-score')).toHaveCount(0);
+  await p.getByTestId('confirm-leave').click();
+  await expect(p.getByText('You left the lesson')).toBeVisible();
+});

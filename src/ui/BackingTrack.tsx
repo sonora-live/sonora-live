@@ -242,8 +242,8 @@ export function BackingPlayer() {
               title={t(
                 'Before the track starts: one bar of clicks at the metronome’s tempo ({beats} beats at {bpm} BPM)',
                 {
-                  beats: settings.value.metronome.beats,
-                  bpm: settings.value.metronome.bpm,
+                  beats: session.metronome.shared.value.beats,
+                  bpm: session.metronome.shared.value.bpm,
                 },
               )}
             >

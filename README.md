@@ -116,7 +116,9 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
   to another device.
 - **YouTube together**: paste a link in the Track panel and everyone watches it in time, on the same shared timeline
   as a backing track: Play, seeking and speed are shared, and each side plays it as late as the sound of whoever
-  pressed Play reaches it (measured: within 5 ms of that delay).
+  pressed Play reaches it. YouTube's player takes seconds to load, more on a slow connection: the others wait while
+  it loads for whoever pressed Play, so nobody misses the beginning, and stay within a third of a second (YouTube's
+  player is no more exact). A recording cannot contain it: browsers keep YouTube's picture and sound apart.
 - **Clip warning**: with automatic gain off, the meter tells you when a forte passage overloads your microphone.
 - **It comes back by itself**: a phone call that takes the sound, headphones unplugged, a microphone another app
   held: the others are heard again, and your microphone opens again, without a reload. When it cannot, the room says
@@ -167,7 +169,8 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
 - **A shared score**: open a PDF or a photo of the page and everyone sees it large, on the same page, and writes on it
   (a pen, a highlighter, text) in their own colour, seen while it is drawn, with the writer's name at the pen's tip.
   Undo (also for closing a score with writing on it), an eraser, your own zoom, and a PDF saved with everyone's
-  annotations (pdf.js and pdf-lib, loaded only then).
+  annotations (pdf.js and pdf-lib, loaded only then). Scans show in every format scanners use (CCITT, JBIG2,
+  JPEG 2000), and whoever leaves last is asked to save what was written.
 - **Record the lesson** on your own device: everyone's picture laid out as on screen (a shared screen or the score
   large) with everyone's sound, written a second at a time into the browser's storage, so a closed tab or a crash
   loses at most a second and the next visit offers the recording back. MP4 (H.264 and Opus) where the browser offers

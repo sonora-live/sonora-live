@@ -3777,8 +3777,7 @@ emoji-picker {
     aspect-ratio: auto;
   }
 
-  .stage.with-score > .stage-main,
-  .stage.with-score > .yt {
+  .stage.with-score > .stage-main {
     grid-row: 2;
   }
 

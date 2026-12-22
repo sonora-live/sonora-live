@@ -129,10 +129,10 @@ export class SharedState<T extends object> {
   }
 
   /** The one the others are in time with: where it is, to everyone, every few seconds (clocks drift, and the first
-   * guess of the network's delay may be off). */
-  report(where: Record<string, unknown>): void {
+   * guess of the network's delay may be off); `now`: at once. */
+  report(where: Record<string, unknown>, now = false): void {
     const t = performance.now();
-    if (t - this.reportedAt < REPORT_MS) return;
+    if (!now && t - this.reportedAt < REPORT_MS) return;
     this.reportedAt = t;
     this.host.send({ t: `${this.kind.name}-at`, ver: this.now.peek().ver, ...where });
   }
