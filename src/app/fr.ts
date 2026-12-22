@@ -929,6 +929,8 @@ export const FR: Record<string, string> = spaced({
   'Show all {n}': 'Afficher les {n}',
   'Studio sound: nothing processed, the lowest delay. Wired is best: Bluetooth adds some.':
     'Son studio : rien n’est traité, le délai le plus court. Filaire de préférence : le Bluetooth en ajoute.',
+  'Your background is not blurred any more': 'Votre arrière-plan n’est plus flouté',
+  'This device could not keep up, and the lesson comes first.': 'Cet appareil ne suivait pas, et le cours passe avant.',
   'Turned off: this device could not keep up, and the lesson comes first.':
     'Désactivé : cet appareil ne suivait pas, et le cours passe avant.',
   'This browser plays the lesson on your computer’s sound output, all of it on the same one: to use an audio interface or other headphones, choose it in your system’s sound settings (on a Mac: System Settings → Sound → Output). Chrome and Edge can choose it here.':

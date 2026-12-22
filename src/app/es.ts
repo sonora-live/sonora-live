@@ -910,6 +910,9 @@ export const ES: Record<string, string> = {
   'Show all {n}': 'Mostrar los {n}',
   'Studio sound: nothing processed, the lowest delay. Wired is best: Bluetooth adds some.':
     'Sonido de estudio: nada procesado, el menor retraso. Mejor con cable: el Bluetooth añade algo.',
+  'Your background is not blurred any more': 'Tu fondo ya no se ve desenfocado',
+  'This device could not keep up, and the lesson comes first.':
+    'Este dispositivo no daba abasto, y la clase va primero.',
   'Turned off: this device could not keep up, and the lesson comes first.':
     'Desactivado: este dispositivo no daba abasto, y la clase va primero.',
   'This browser plays the lesson on your computer’s sound output, all of it on the same one: to use an audio interface or other headphones, choose it in your system’s sound settings (on a Mac: System Settings → Sound → Output). Chrome and Edge can choose it here.':

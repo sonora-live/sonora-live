@@ -1361,10 +1361,17 @@ export class Session {
         this.media.setBlur(blur.value && !this.camOf.peek());
       }),
     );
-    // turned off by itself (the device could not keep up): the setting says so too, and it is not tried again
+    // turned off by itself (the device could not keep up): the setting says so too, and it is not tried again. Said
+    // aloud: the others see the room now
     this.disposers.push(
       effect(() => {
-        if (this.media.blur.value === 'slow' && settings.peek().blur) update({ blur: false });
+        if (this.media.blur.value !== 'slow' || !settings.peek().blur) return;
+        update({ blur: false });
+        toast({
+          kind: 'warn',
+          title: t('Your background is not blurred any more'),
+          body: t('This device could not keep up, and the lesson comes first.'),
+        });
       }),
     );
     // what the others play sounds as they chose it (a grand, an electric piano, an organ, strings)

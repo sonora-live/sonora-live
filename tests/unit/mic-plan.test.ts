@@ -27,7 +27,7 @@ function* all(): Generator<{ f: MicFacts; given: boolean }> {
     for (const speakers of [true, false])
       for (const canceller of ['auto', 'browser', 'music'] as Canceller[])
         for (const phone of [true, false])
-          for (const engine of ['idle', 'running', 'stopped', 'unable'] as EngineState[])
+          for (const engine of ['idle', 'loading', 'running', 'stopped', 'unable'] as EngineState[])
             for (const level of [true, false])
               for (const playsHere of [true, false])
                 for (const given of [true, false])
@@ -52,7 +52,7 @@ describe('how the microphone is opened', () => {
   });
 
   it('until the audio engine runs, and when it stopped or cannot run: the browser’s stands in', () => {
-    for (const engine of ['idle', 'stopped', 'unable'] as const)
+    for (const engine of ['idle', 'loading', 'stopped', 'unable'] as const)
       expect(capturePlan(f({ phone: true, engine }))).toEqual({ mode: 'pure', echo: true });
   });
 

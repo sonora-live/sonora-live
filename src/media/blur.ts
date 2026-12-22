@@ -71,6 +71,9 @@ export async function setSystemBlur(track: MediaStreamTrack, on: boolean): Promi
   }
 }
 
+/** no frame for this long: not a slow device, but one that slept (a laptop closed for a moment) */
+const SLEPT_MS = 10_000;
+
 /** A camera with its background blurred: `track` is what to send. */
 export class Blurred {
   readonly track: MediaStreamTrack;
@@ -86,6 +89,11 @@ export class Blurred {
   /** the background, small (blurred there) */
   private small = document.createElement('canvas');
   private stopTicker: (() => void) | null = null;
+  /** the last time nothing ran here for so long that the computer must have slept */
+  private sleptAt = -Infinity;
+  /** counts how often the page was left and come back to: a phone stops a page that nobody looks at */
+  private looks = 0;
+  private readonly onLook = () => void this.looks++;
   private stopped = false;
   /** the frame the model sees: its own size (256×144), not the camera's (16 to 36 times fewer pixels to upload) */
   private modelIn = document.createElement('canvas');
@@ -126,6 +134,7 @@ export class Blurred {
     const fps = Math.min(30, source.getSettings().frameRate ?? 30);
     // a worker's timer: the picture keeps going while the tab is in the background
     b.stopTicker = workerTicker(Math.round(1000 / fps), () => b.tick());
+    document.addEventListener('visibilitychange', b.onLook);
     return b;
   }
 
@@ -139,14 +148,15 @@ export class Blurred {
     // the page itself stalling (frames due every 33 ms arriving half a second late, again and again): whatever
     // the cause, a blurred background is not worth a frozen lesson
     const t = performance.now();
-    if (this.lastTick && t - this.lastTick > 400) {
+    const gap = this.lastTick ? t - this.lastTick : 0;
+    if (gap > 400 && !this.slept(gap, t)) {
       this.stalls = [...this.stalls.filter((x) => t - x < 10_000), t];
       // three short stalls in ten seconds, or a single long one (a mask that holds the page for seconds: a slow
       // graphics path, where the next mask would only come a minute later)
-      const long = t - this.lastTick > 2000;
-      if ((this.stalls.length >= 3 || long) && t - this.started > 4000) this.onTooSlow?.();
+      if ((this.stalls.length >= 3 || gap > 2000) && t - this.started > 4000) this.onTooSlow?.();
     }
-    this.lastTick = t;
+    // (a page in the background may be stopped until it is looked at again: that gap is none of ours)
+    this.lastTick = document.hidden ? 0 : t;
     if (this.video.readyState < 2) return;
     const vw = this.video.videoWidth;
     const vh = this.video.videoHeight;
@@ -161,8 +171,17 @@ export class Blurred {
     if (!this.busy && this.seg && now >= this.nextSeg) void this.segment(now);
   }
 
+  /** Nothing ran for `gap` ms: did the computer sleep, rather than work? Not if it happens again within a minute. */
+  private slept(gap: number, now: number): boolean {
+    if (gap < SLEPT_MS) return false;
+    const again = now - this.sleptAt < 60_000;
+    this.sleptAt = now;
+    return !again;
+  }
+
   private async segment(started: number): Promise<void> {
     this.busy = true;
+    const { looks } = this;
     try {
       const iw = 256;
       const ih = Math.round((iw * this.canvas.height) / this.canvas.width) || 144;
@@ -176,12 +195,18 @@ export class Blurred {
       // a frame lost: the next one comes
     } finally {
       this.busy = false;
-      const took = performance.now() - started;
+      const now = performance.now();
+      const took = now - started;
+      // the page was left, or the computer slept, in the middle of it: that says nothing of the device
+      const away =
+        looks !== this.looks || (took > SLEPT_MS && (now - this.lastTick > SLEPT_MS || this.sleptAt > started));
       // a slow device: the mask renewed less often (its work never more than about a sixth of the time)
-      this.nextSeg = started + Math.max(1000 / 15, took * 6);
+      this.nextSeg = started + Math.max(1000 / 15, away ? took : took * 6);
       // the first mask includes the model's warm-up; after it, a device that needs a quarter second or more per
       // mask is too slow: the lesson must not suffer for a blurred background
-      if (this.segs++ > 0) {
+      if (away) {
+        this.segs++;
+      } else if (this.segs++ > 0) {
         this.segMs = this.segMs ? this.segMs * 0.7 + took * 0.3 : took;
         // slow on average, or one mask that held the page for a second: either is a frozen lesson
         if (((this.segs > 6 && this.segMs > 250) || took > 1000) && !this.stopped) this.onTooSlow?.();
@@ -242,6 +267,7 @@ export class Blurred {
   stop(): void {
     this.stopped = true;
     this.stopTicker?.();
+    document.removeEventListener('visibilitychange', this.onLook);
     void this.seg?.close().catch(() => {});
     this.seg = null;
     this.track.stop();

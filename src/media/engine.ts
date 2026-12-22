@@ -25,10 +25,14 @@
 //
 // The engine's state (`state`), one at a time:
 //
-//   idle ──a tap──► running ◄──────────► stopped (interrupted for 2 s: a call, another app took the sound)
-//     └──────────────┴───────────────────┴──► unable (no AudioWorklet or WebAssembly, or a processor failed: for good;
-//                    ▲                          │      or they could not be downloaded)
-//                    └──downloaded after all────┘
+//   idle ──a tap──► loading ──downloaded──► running ◄───► stopped (interrupted for 2 s: a call, another app took the
+//     │                │                       │   ▲            │     sound)
+//     └────────────────┴───────────────────────┴───┼────────────┴──► unable (no AudioWorklet or WebAssembly, or a
+//                                                  │                   │     processor failed: for good; or they could
+//                                                  └─downloaded after all    not be downloaded)
+//
+// `loading` lasts for as long as nothing needs the processors: they are downloaded when something does. (A context that
+// starts with them already there is `running` at once, one that stops while they are on their way is `stopped`.)
 //
 // A processor that fails leaves silence where its sound was. Whatever went through it goes around it from then on: the
 // microphone is sent as the browser gives it, the voices play from their elements. It is not tried again: it would
@@ -192,17 +196,18 @@ class AudioEngine {
     if (c && c.state !== 'running' && c.state !== 'closed') void c.resume().catch(() => {});
   }
 
-  /** The context started or stopped: `running` at once, `state` once it is more than a short interruption. */
+  /** The context started or stopped: `running` at once, `state` once it is more than a short interruption (and
+   * "running" only with what it processes with: a microphone opened for the engine sooner would be silent until then). */
   private follow(running: boolean): void {
     this.running.value = running;
     if (this.stopTimer) clearTimeout(this.stopTimer);
     this.stopTimer = null;
     if (this.state.peek() === 'unable') return;
-    if (running) this.state.value = 'running';
-    else if (this.state.peek() === 'running')
+    if (running) this.state.value = this.loaded.peek() ? 'running' : 'loading';
+    else if (this.state.peek() === 'running' || this.state.peek() === 'loading')
       this.stopTimer = setTimeout(() => {
         this.stopTimer = null;
-        if (this.state.peek() === 'running') this.state.value = 'stopped';
+        if (this.state.peek() !== 'unable') this.state.value = 'stopped';
       }, STOPPED_MS);
   }
 
@@ -258,6 +263,7 @@ class AudioEngine {
           this.module = new WebAssembly.Module(bytes);
           this.wasm = bytes;
           this.loaded.value = true;
+          if (this.state.peek() === 'loading') this.state.value = 'running';
           return true;
         } catch (e) {
           this.cannot(e);
@@ -275,10 +281,10 @@ class AudioEngine {
 
   /**
    * The track to send for microphone `track`, processed as `want` says (src/media/mic-plan.ts). The microphone
-   * itself when nothing is wanted, or while the engine cannot run it (no tap so far, interrupted: call again when
-   * `state` says so).
+   * itself when nothing is wanted, or while the engine cannot run it (no tap so far, interrupted, still downloading:
+   * call again when `state` says so). Nothing here is waited for: what is sent meanwhile would be silence.
    */
-  async process(track: MediaStreamTrack, want: MicChain): Promise<MediaStreamTrack> {
+  process(track: MediaStreamTrack, want: MicChain): MediaStreamTrack {
     if (!want.voices && !want.own && !want.level) {
       this.dropChain();
       return track;
@@ -295,12 +301,11 @@ class AudioEngine {
         console.warn('[sonora] frame path unavailable', e);
       }
     }
-    if (!(await this.load()) || !this.ctx || !this.out || !this.voices) {
+    if (!this.loaded.peek() || !this.ctx || !this.out || !this.voices) {
+      void this.load();
       this.dropChain();
       return track;
     }
-    // released while the worklets loaded
-    if (track.readyState !== 'live') return track;
     const ctx = this.ctx;
     if (ctx.state !== 'running') {
       // asked for, not waited for: before a tap it may not come for minutes. What is in place is kept through a

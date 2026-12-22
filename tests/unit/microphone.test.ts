@@ -1,7 +1,7 @@
 // The microphone in the whole session (src/media/local.ts): lost and found again, chosen while another app has it,
 // silenced by the system, listened to by the tuner, given to the sound check. What a musician would notice of it.
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../../src/app/settings.ts';
 import { App, type Visitor } from './support/app.ts';
 import { audioGlobals, FakeContext } from './support/audio.ts';
@@ -32,6 +32,15 @@ async function alone(settings: Partial<Settings> = {}, browser: Partial<Visitor[
   );
   await pass(3000);
   return { app, ana, media: ana.session.media, tab: ana.tab };
+}
+
+/** (the canceller is compiled in real time, whatever the test's clock says) */
+async function until(done: () => boolean): Promise<void> {
+  for (let i = 0; i < 100 && !done(); i++) {
+    await new Promise((r) => setImmediate(r));
+    await pass(50);
+  }
+  expect(done()).toBe(true);
 }
 
 /** what the browser does to the microphone in use */
@@ -139,6 +148,20 @@ describe('a microphone that was lost', () => {
     expect(asked).toBe(2);
   });
 
+  it('a headset comes or goes, and the devices change several times: still tried again by itself', async () => {
+    const { ana, media, tab } = await alone();
+    const [track] = tab.open;
+    tab.mics[0] = { ...LAPTOP, busy: true };
+    ana.page.run(() => track.end());
+    await pass(300);
+    tab.devices(ana.page, () => {});
+    await pass(300);
+    tab.mics[0] = LAPTOP;
+    await pass(2000);
+    expect(names(ana)).toEqual(['Laptop']);
+    expect(media.audioProblem.peek()).toBeNull();
+  });
+
   it('left in the moment before it is tried again: nothing opens', async () => {
     const { ana, tab } = await alone();
     const [track] = tab.open;
@@ -149,6 +172,66 @@ describe('a microphone that was lost', () => {
     ana.do((s) => s.leave());
     await pass(5000);
     expect(tab.using).toEqual([]);
+  });
+});
+
+describe('the app’s own echo cancelling on a phone', () => {
+  /** entering, with the canceller still on its way: what is sent, looked at every 100 ms */
+  async function slowly(seconds: number, browser: Partial<Visitor['tab']> = {}) {
+    const app = new App();
+    audioGlobals();
+    let arrive = (): void => {};
+    const wait = new Promise<void>((r) => (arrive = r));
+    const real = fetch;
+    vi.stubGlobal('fetch', async (u: string) => (await wait, real(u)));
+    const ana = await app.enter(
+      'Ana',
+      '',
+      { calibration: KNOWN },
+      { ...PHONE, AudioContext: FakeContext, mics: [LAPTOP], ...browser },
+    );
+    const { media } = ana.session;
+    let silent = 0;
+    for (let i = 0; i < seconds * 10; i++) {
+      await pass(100);
+      if (media.sentAudio.peek()?.readyState !== 'live') silent++;
+    }
+    return { ana, media, silent, arrive };
+  }
+
+  it('is still being downloaded: the others hear the piano all the same, without an echo', async () => {
+    const { ana, media, silent, arrive } = await slowly(60);
+    expect(silent).toBeLessThan(3); // (the moment the microphone needs to open)
+    expect(cancelled(ana)).toEqual([true]);
+    arrive();
+    await until(() => cancelled(ana)[0] === false);
+    expect(media.sentAudio.peek()).toMatchObject({ readyState: 'live', label: 'processed' });
+  });
+
+  it('another app is looked at for a minute: the others go on hearing the piano', async () => {
+    const { ana, media, tab } = await alone({}, { ...PHONE });
+    expect(cancelled(ana)).toEqual([false]);
+    // (a phone gives no microphone to a page in the background: it answers once the page is looked at)
+    const devices = ana.page.run(() => navigator.mediaDevices);
+    const real = devices.getUserMedia;
+    let back = (): void => {};
+    const looked = new Promise<void>((r) => (back = r));
+    devices.getUserMedia = async (c) => (await looked, real(c));
+    ana.hide();
+    FakeContext.starts = 'never';
+    FakeContext.engine.change('interrupted');
+    await pass(60_000);
+    expect(tab.open).toHaveLength(1);
+    expect(media.sentAudio.peek()?.readyState).toBe('live');
+    // back, and the sound is still not given back: now the browser’s echo cancelling stands in
+    back();
+    ana.back();
+    await pass(1000);
+    expect(cancelled(ana)).toEqual([true]);
+    expect(media.sentAudio.peek()?.readyState).toBe('live');
+    FakeContext.engine.change('running');
+    await pass(1000);
+    expect(cancelled(ana)).toEqual([false]);
   });
 });
 

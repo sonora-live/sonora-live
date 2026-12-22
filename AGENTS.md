@@ -48,7 +48,8 @@ E2E_FIREFOX=1 npm run e2e -- --project firefox # after `npx playwright install f
    128 samples has 2.7 ms, on a phone too.
 4. **After every `await`, look whether it still matters.** People leave, unplug and press twice. Whatever was opened for
    a lesson that is over is closed again. The patterns in use: a token compared after the wait (`visit` in
-   `session.ts`), a counter (`era` in `local.ts`), a queue where only the latest runs (`emitAudio`).
+   `session.ts`), a counter (`era`, `videoGen` in `local.ts`). Best is no wait at all:
+   what is sent goes out as it is now, and again when what it waits for has come (`emitAudio`).
 5. **One state, one signal.** A thing that has states has one value that says which (a tagged union), changed in one
    place, and everything else about it is derived (`computed`). No second boolean that must be kept in step.
    They are all listed in [docs/state-machines.md](docs/state-machines.md): read it before changing one, and update it.

@@ -21,7 +21,7 @@ import { computed, effect, signal } from '@preact/signals';
 import { PictureWatch } from './picture.ts';
 import { engine } from './engine.ts';
 import { audioConstraints, videoConstraints, type SoundMode, type VideoQuality } from './constraints.ts';
-import { capturePlan, chainPlan, musicSafe, type Canceller, type Capture, type MicFacts } from './mic-plan.ts';
+import { appCancels, capturePlan, chainPlan, type Canceller, type Capture, type MicFacts } from './mic-plan.ts';
 import { browser, isMobile } from '../app/platform.ts';
 import type { Slot } from '../net/peer.ts';
 
@@ -219,8 +219,8 @@ export class LocalMedia {
   /** who listens to the microphone beside the lesson (the tuner), and the copy each has now */
   private readonly listeners = new Map<(track: MediaStreamTrack | null) => void, MediaStreamTrack | null>();
   private busy = Promise.resolve();
-  private emitting = 0;
-  private emitQueue: Promise<void> = Promise.resolve();
+  /** the microphone is tried again by itself when this is over */
+  private againTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     this.watchPermissions();
@@ -333,12 +333,18 @@ export class LocalMedia {
       const now = this.mic.peek();
       // (also when it was lost while this waited its turn: asking again at once gets the same answer)
       if (era !== this.era || idle(now)) return null;
-      const asked = capturePlan(this.allFacts());
+      const facts = this.allFacts();
+      // (the browser's echo cancelling stands in until it is here)
+      if (facts.engine === 'loading' && appCancels(facts)) void engine.load();
+      const asked = capturePlan(facts);
       const cur = now.is === 'open' ? now.mic : null;
-      const other = !!cur && (cur.asked.mode !== asked.mode || cur.asked.echo !== asked.echo);
       const dead = !cur || cur.track.readyState !== 'live';
+      // (while another app is in front, phones and Safari would make the new request wait until the person is back:
+      // the others go on hearing the one there is, watchDevices sees to it then)
+      const later = !dead && !reopen && document.hidden && ONE_CAPTURE;
+      const other = !!cur && !later && (cur.asked.mode !== asked.mode || cur.asked.echo !== asked.echo);
       if (!reopen && !dead && !other && cur.id === this.micId) {
-        void this.emitAudio();
+        this.emitAudio();
         return null;
       }
       // Other processing: close the microphone first. While it is open, a browser may hand the new request the
@@ -405,16 +411,19 @@ export class LocalMedia {
     const old = this.micNow.peek();
     if (typeof m === 'string') {
       if (old) this.close(old);
-      const again = (m === 'busy' || m === 'other') && !this.lastTry && !flapped;
-      const lost: MicState = { is: 'lost', why: m, again };
-      this.mic.value = lost;
+      // (a headset that comes or goes changes the devices several times: what is tried at each of them does not use up
+      // the try that is still to come)
+      const again = (m === 'busy' || m === 'other') && (!this.lastTry || !!this.againTimer) && !flapped;
+      this.mic.value = { is: 'lost', why: m, again };
       this.echo.value = false;
-      void this.emitAudio();
-      if (!again) return;
+      this.emitAudio();
+      if (!again || this.againTimer) return;
       this.lastTry = true;
-      setTimeout(() => {
+      this.againTimer = setTimeout(() => {
+        this.againTimer = null;
+        const now = this.mic.peek();
         // (in the background it would be refused; back on the page, it is tried anyway: watchDevices)
-        if (this.mic.peek() === lost && !document.hidden) void this.settle(true);
+        if (now.is === 'lost' && now.again && !document.hidden) void this.settle(true);
       }, AGAIN_MS);
       return;
     }
@@ -434,7 +443,7 @@ export class LocalMedia {
     this.mic.value = { is: 'open', mic: m, silent: false };
     this.lookSilent();
     this.handOut();
-    void this.emitAudio();
+    this.emitAudio();
     if (old && old !== m) old.track.stop();
     // what decides may have changed while it opened (the engine started, headphones were plugged in)
     void this.settle();
@@ -539,29 +548,17 @@ export class LocalMedia {
     return this.change({ playsHere: on });
   }
 
-  /**
-   * Hand the peers the microphone as it should be sent. One change at a time, and only the latest pending one: two
-   * running together would both rebuild the engine's chain, and an older one still waiting for the worklets could
-   * finish last and put its stale chain back.
-   */
-  private emitAudio(): Promise<void> {
-    const n = ++this.emitting;
-    this.emitQueue = this.emitQueue.then(() => (n === this.emitting ? this.doEmit() : undefined));
-    return this.emitQueue;
-  }
-
-  private async doEmit(): Promise<void> {
+  /** Hand the peers the microphone as it should be sent now: at once, whatever is still being loaded for it. */
+  private emitAudio(): void {
     const m = this.micNow.peek();
     let out = m?.track ?? null;
     if (m) {
       const want = chainPlan({ ...this.allFacts(), mode: m.asked.mode }, m.echo);
       try {
-        out = await engine.process(m.track, want);
+        out = engine.process(m.track, want);
       } catch (e) {
         console.warn('[sonora] microphone processing failed', e);
       }
-      // another microphone meanwhile: its own turn comes next
-      if (this.audio.peek() !== m.track) return;
       this.echo.value = m.echo || (want.voices && out !== m.track && engine.cancelling);
     }
     const before = this.sentAudio.peek();
@@ -576,7 +573,7 @@ export class LocalMedia {
     const f = this.allFacts();
     const want = m && chainPlan(f, m.echo);
     // (on a phone, the browser's echo cancelling stands in until this tap: src/media/mic-plan.ts)
-    const waits = !!m && f.mode === 'pure' && f.speakers && musicSafe(f.canceller, f.phone);
+    const waits = !!m && appCancels(f);
     if (engine.ctx || waits || (want && (want.voices || want.own || want.level))) engine.ensure();
   }
 
@@ -660,6 +657,8 @@ export class LocalMedia {
       if (document.hidden) return;
       this.retryLost('mic', ['none', 'busy', 'other']);
       this.retryLost('cam', ['none', 'busy', 'other']);
+      // (what was put off while it was hidden)
+      void this.settle();
     };
     document.addEventListener('visibilitychange', again);
     navigator.mediaDevices?.addEventListener?.('devicechange', () => {

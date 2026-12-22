@@ -4,9 +4,10 @@
 //
 // Who cancels the speakers' echo, in pure sound on speakers:
 //
-//                      the audio engine runs      it does not (no tap yet, interrupted)   it cannot (old browser)
-//   music-safe         the app (capture untouched)   the browser, until it runs             the browser
-//   the browser's      the browser                   the browser                            the browser
+//                      the audio engine runs         it does not (no tap yet, still          it cannot (old
+//                                                    downloading, interrupted)               browser)
+//   music-safe         the app (capture untouched)   the browser, until it runs              the browser
+//   the browser's      the browser                   the browser                             the browser
 //
 // Headphones: nobody (nothing to cancel). Voice only: the browser, always (made for speech). And whenever the
 // browser was asked and did not give it (a microphone or a platform that cannot): the app, if it can. On speakers,
@@ -20,8 +21,9 @@ import type { SoundMode } from './constraints.ts';
 /** the setting: which echo canceller in pure sound */
 export type Canceller = 'auto' | 'browser' | 'music';
 
-/** the audio engine (src/media/engine.ts): not started, running, stopped for a while, or not possible here */
-export type EngineState = 'idle' | 'running' | 'stopped' | 'unable';
+/** the audio engine (src/media/engine.ts): not started; started, but what it processes with is not here (it is
+ * downloaded when it is wanted); running; stopped for a while; or not possible here */
+export type EngineState = 'idle' | 'loading' | 'running' | 'stopped' | 'unable';
 
 export interface MicFacts {
   mode: SoundMode;
@@ -56,9 +58,12 @@ export interface MicChain {
 /** Is the music-safe canceller the one chosen (by hand, or by default on this kind of device)? */
 export const musicSafe = (c: Canceller, phone: boolean): boolean => c === 'music' || (c === 'auto' && phone);
 
+/** Is the app to cancel the echo, once the engine can? */
+export const appCancels = (f: MicFacts): boolean => f.mode === 'pure' && f.speakers && musicSafe(f.canceller, f.phone);
+
 export function capturePlan(f: MicFacts): Capture {
   if (f.mode === 'voice') return { mode: 'voice', echo: true };
-  return { mode: 'pure', echo: f.speakers && !(musicSafe(f.canceller, f.phone) && f.engine === 'running') };
+  return { mode: 'pure', echo: f.speakers && !(appCancels(f) && f.engine === 'running') };
 }
 
 /** `given`: the browser cancels echo in the microphone as opened. */
