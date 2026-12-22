@@ -32,6 +32,10 @@ with the source and fails when they differ.
 | [`CameraPhase`](../src/app/session.ts)           | `opening` `joined` `stopped` `taken` `failed`                    | `enterAsCamera()`, `leaveCamera()`: a phone used as someone's camera.                                                                                                                                          |
 | [`UpdateState`](../src/app/update.ts)            | `current` `asking` `waiting` `installing`                        | `look()`, `install()`: a new release never reloads a page that is in a lesson.                                                                                                                                 |
 
+The room's rules (its limit, its host, who holds the shared controls) are no machine but a value that everybody has a copy
+of, like the shared tools below. Copies meet again after any absence, and [`agree()`](../src/net/policy.ts) says which
+holds, the same on both sides: ask it, wherever two of them meet.
+
 How they lean on each other, from the bottom up: brokers carry the room's messages; the room says who is there; each
 person in it gets a participant; a participant has at most one link; the session puts devices, tools and the screen on
 top. Nothing below knows what is above it: it calls the hooks it was given.

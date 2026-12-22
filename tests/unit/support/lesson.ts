@@ -16,7 +16,8 @@
 import { Participants, type PeerView, type RemoteState } from '../../../src/app/participants.ts';
 import { PeerLink, type SignalData } from '../../../src/net/peer.ts';
 import { MqttRelay } from '../../../src/net/relay.ts';
-import { newerPolicy, Room, validInfo, validPolicy, type MemberInfo, type Policy } from '../../../src/net/room.ts';
+import { newerPolicy, validPolicy, type Policy } from '../../../src/net/policy.ts';
+import { Room, validInfo, type MemberInfo } from '../../../src/net/room.ts';
 import { DEFAULT_TUNING } from '../../../src/net/sdp.ts';
 import { Page, pass } from './pages.ts';
 import { World, type Someone } from './world.ts';
@@ -94,6 +95,7 @@ export class Person implements Someone {
       reaches: (id) => this.parts.state(id) === 'connected',
       busy: () => this.parts.busy(),
       policy: () => this.policy,
+      hosting: () => undefined,
       onWelcome: (members, policy, unsure) => {
         this.policy = policy;
         for (const m of members) this.parts.remember(m);

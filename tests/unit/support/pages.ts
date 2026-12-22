@@ -61,6 +61,9 @@ export class Page {
   }
 }
 
+/** The page whose code is running, if any. */
+export const pageHere = (): Page | undefined => current.getStore();
+
 /** The page whose code is running. */
 export function thisPage(): Page {
   const p = current.getStore();

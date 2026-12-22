@@ -136,7 +136,189 @@ describe('a room for two', () => {
   });
 });
 
+describe('at the door', () => {
+  const knocks = (v: Visitor) => v.session.knocks.peek();
+  const named = (v: Visitor, name: string) => knocks(v).find((k) => k.name === name)!;
+
+  it('“Let in” lets in the one it was said of, not whoever knocks next', async () => {
+    for (let i = 0; i < 20; i++) {
+      const app = new App(i + 1);
+      const [ana, ben] = await pair(app);
+      const cleo = await comes(app, 'Cleo', ana.code);
+      await pass(i * 130);
+      const dan = await comes(app, 'Dan', ana.code);
+      await app.until(() => knocks(ana).length === 2, 20_000);
+      // (said by either of them: Ana answers newcomers, Ben does not)
+      const who = i % 2 ? ben : ana;
+      await app.until(() => knocks(who).length === 2, 20_000);
+      who.do((s) => s.dismissKnock(named(who, 'Dan')));
+      await pass(1000 + i * 110);
+      who.do((s) => s.letIn(named(who, 'Cleo')));
+      await pass(6000);
+      expect([cleo, dan].map(inside), app.describe()).toEqual([true, false]);
+      App.over();
+    }
+  });
+
+  it('two let in one right after the other both come in', async () => {
+    for (const gap of [300, 500, 1000, 2000, 3000]) {
+      const app = new App();
+      const [ana] = await pair(app);
+      await comes(app, 'Cleo', ana.code);
+      await comes(app, 'Dan', ana.code);
+      await app.until(() => knocks(ana).length === 2, 20_000);
+      for (const k of [...knocks(ana)]) {
+        ana.do((s) => s.letIn(k));
+        await pass(gap);
+      }
+      await app.until(() => app.whole(), 8000);
+      expect(ana.session.policy.peek().limit).toBe(4);
+      App.over();
+    }
+  });
+
+  it('someone let in who has gone keeps nobody else out for long', async () => {
+    const app = new App();
+    const [ana] = await pair(app);
+    const cleo = await comes(app, 'Cleo', ana.code);
+    await app.until(() => knocks(ana).length === 1, 20_000);
+    cleo.close(true);
+    app.people.delete('Cleo');
+    ana.do((s) => s.letIn(named(ana, 'Cleo')));
+    const dan = await comes(app, 'Dan', ana.code);
+    await app.until(() => inside(dan) && app.whole(), 30_000);
+  });
+
+  it('of one half of a room, after two halves met: let in one after the other, they come in at once', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana', '', { roomLimit: 4 });
+    const cleo = await app.enter('Cleo', ana.code, { roomLimit: 4 });
+    await pass(1000);
+    const dan = await app.enter('Dan', ana.code, { roomLimit: 4 });
+    const ben = await app.enter('Ben', ana.code, { roomLimit: 4 });
+    await app.until(() => app.whole());
+    await ana.reload();
+    await pass(5000);
+    for (const v of [ana, ben, cleo, dan]) {
+      v.page.lan = v === ana || v === ben ? 'one' : 'two';
+      v.page.online = false;
+    }
+    await pass(60_000);
+    ana.do((s) => s.setPolicy({ locked: true, limit: 2 }));
+    for (const v of [ana, ben, cleo, dan]) {
+      v.page.online = true;
+      v.tell('window', 'online');
+      if (v === ben) await pass(3000);
+    }
+    await app.until(() => knocks(ana).length === 2, 60_000);
+    ana.do((s) => s.letIn(named(ana, 'Cleo')));
+    await pass(6000);
+    ana.do((s) => s.letIn(named(ana, 'Dan')));
+    // (Cleo has been here longest, and answers now: Dan took her for one of those left behind)
+    await app.until(() => app.whole(), 5000);
+  });
+});
+
 describe('the host', () => {
+  const rules = (v: Visitor) => {
+    const { host, controls, limit } = v.session.policy.peek();
+    return { host, controls, limit };
+  };
+
+  it('stays the host when they reload, or their browser crashed, after the student came in anew without them', async () => {
+    for (const crash of [false, true])
+      for (const controls of [true, false]) {
+        const app = new App();
+        const [ana, ben] = await pair(app);
+        const host = ana.session.selfId;
+        ana.do((s) => s.setPolicy({ locked: true, limit: 3, controls }));
+        await pass(3000);
+        ana.page.online = false;
+        await pass(6000);
+        ben.do((s) => s.leave());
+        await pass(1000);
+        ben.comeBack();
+        await pass(12_000);
+        await ana.reload(crash);
+        await pass(30_000);
+        expect(app.whole(), app.describe()).toBe(true);
+        for (const v of [ana, ben]) expect(rules(v), app.describe()).toEqual({ host, controls, limit: 3 });
+        App.over();
+      }
+  });
+
+  it('is never shut out of their own lesson by someone who took their place while they were out of touch', async () => {
+    for (const leaves of [false, true])
+      for (const away of [20_000, 50_000, 70_000]) {
+        const app = new App();
+        const [ana, ben] = await pair(app);
+        const host = ana.session.selfId;
+        // (the next student is early, and waits at the door)
+        const cleo = await comes(app, 'Cleo', ana.code);
+        await pass(5000);
+        ana.page.online = false;
+        if (leaves) {
+          await pass(8000);
+          ben.do((s) => s.leave());
+          await pass(1500);
+          ben.comeBack();
+        }
+        await pass(away - (leaves ? 9500 : 0));
+        ana.page.online = true;
+        ana.tell('window', 'online');
+        await pass(30_000);
+        const at = `he left: ${leaves}, she was away for ${away} ms\n${app.describe()}`;
+        expect(inside(ana) && inside(ben) && oneRoom([ana, ben, cleo]), at).toBe(true);
+        for (const v of [ana, ben]) expect(rules(v).host, at).toBe(host);
+        App.over();
+      }
+  });
+
+  it('what they set while the student was out of reach holds when the student is back', async () => {
+    for (const crash of [false, true])
+      for (const away of [20_000, 40_000, 70_000]) {
+        const app = new App();
+        const [ana, ben] = await pair(app);
+        await pass(3000);
+        ben.page.online = false;
+        await pass(5000);
+        await ana.reload(crash);
+        await pass(8000);
+        ana.do((s) => s.setPolicy({ locked: true, limit: 4, controls: true }));
+        await pass(away - 13_000);
+        ben.page.online = true;
+        ben.tell('window', 'online');
+        await pass(40_000);
+        expect(app.whole(), app.describe()).toBe(true);
+        for (const v of [ana, ben])
+          expect(rules(v), app.describe()).toEqual({ host: ana.session.selfId, controls: true, limit: 4 });
+        App.over();
+      }
+  });
+
+  it('who took the controls while someone was out of reach is not said to have given them back', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana', '', { roomLimit: 4 });
+    const cleo = await app.enter('Cleo', ana.code);
+    const ben = await app.enter('Ben', ana.code);
+    await app.until(() => app.whole());
+    // Ben and Cleo are in one house, whose way out is gone for him
+    ben.page.lan = cleo.page.lan = 'home';
+    await pass(4000);
+    ben.page.online = false;
+    await pass(14_000);
+    ana.do((s) => s.setPolicy({ locked: true, limit: 4, controls: true }));
+    await pass(12_000);
+    const seen: boolean[] = [];
+    ben.session.policy.subscribe((p) => void seen.push(p.controls));
+    ben.page.online = true;
+    ben.tell('window', 'online');
+    await pass(20_000);
+    expect(app.whole(), app.describe()).toBe(true);
+    expect(seen.at(-1)).toBe(true);
+    expect(seen.lastIndexOf(false), 'free again, after they were taken').toBeLessThanOrEqual(seen.indexOf(true));
+  });
+
   it('stays the host when the student leaves and comes back while their internet is gone', async () => {
     for (const held of [true, false])
       for (let i = 0; i < 24; i++) {
@@ -289,6 +471,10 @@ describe('anything, in any order, with someone at the door', () => {
           },
         ],
         ['lets in', (v) => v.do((s) => s.knocks.peek().length && s.letIn(pick(s.knocks.peek())))],
+        [
+          'takes the controls, or gives them back',
+          (v) => inside(v) && v.do((s) => s.setPolicy({ ...s.policy.peek(), controls: !s.policy.peek().controls })),
+        ],
         ['makes it a room for two', limit(2)],
         ['makes it a room for three', limit(3)],
       ];

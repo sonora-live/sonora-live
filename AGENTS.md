@@ -27,14 +27,14 @@ E2E_FIREFOX=1 npm run e2e -- --project firefox # after `npx playwright install f
 
 ## Where things are
 
-| Path                      | What it is                                                                                                | Depends on       |
-| ------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------- |
-| `src/net`                 | Finding each other (MQTT brokers, rooms), the WebRTC link to one person (`peer.ts`), Opus and SDP         | nothing above it |
-| `src/media`               | Microphone, camera, audio engine, echo cancelling, level, score and recording storage                     | browser APIs     |
-| `src/midi`                | The wire format, instruments (USB, Bluetooth), who plays what where (`hub.ts`), the built-in piano        | browser APIs     |
-| `src/app`                 | The lesson: `session.ts` wires everything; one file per shared tool; settings, chat, files, languages     | the three above  |
-| `src/ui`                  | Preact components; they read signals and call the session, and decide nothing                             | `src/app`        |
-| `tests/unit`, `tests/e2e` | Vitest, Playwright (`people.ts`: someone in a lesson; `sim.ts`: over a simulated network; `fake-midi.ts`) |                  |
+| Path                      | What it is                                                                                                        | Depends on       |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `src/net`                 | Finding each other (MQTT brokers, rooms and their rules), the WebRTC link to one person (`peer.ts`), Opus and SDP | nothing above it |
+| `src/media`               | Microphone, camera, audio engine, echo cancelling, level, score and recording storage                             | browser APIs     |
+| `src/midi`                | The wire format, instruments (USB, Bluetooth), who plays what where (`hub.ts`), the built-in piano                | browser APIs     |
+| `src/app`                 | The lesson: `session.ts` wires everything; one file per shared tool; settings, chat, files, languages             | the three above  |
+| `src/ui`                  | Preact components; they read signals and call the session, and decide nothing                                     | `src/app`        |
+| `tests/unit`, `tests/e2e` | Vitest, Playwright (`people.ts`: someone in a lesson; `sim.ts`: over a simulated network; `fake-midi.ts`)         |                  |
 
 `*-core.ts` files are the pure part of a feature (no browser API): the logic and its tests live there.
 

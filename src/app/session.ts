@@ -15,17 +15,15 @@ import { iceServers } from '../net/ice.ts';
 import { PeerLink, type SignalData, type Slot } from '../net/peer.ts';
 import { createRelay, type Relay } from '../net/relay.ts';
 import {
-  newerPolicy,
   newPeerId,
   Room,
   validInfo,
-  validPolicy,
   type DenyReason,
   type MemberInfo,
-  type Policy,
   type Role,
   type RoomPhase,
 } from '../net/room.ts';
+import { agree, validPolicy, type Policy } from '../net/policy.ts';
 import { DEFAULT_TUNING } from '../net/sdp.ts';
 import { Chat, MAX_FILE_BYTES, newId, type ChatMessage } from './chat.ts';
 import { BackingTrack, MAX_TRACK_BYTES, type BackingHost, type TrackMeta } from './backing.ts';
@@ -100,6 +98,7 @@ function initialPolicy(selfId: string): Policy {
     by: selfId,
     host: selfId,
     controls: s.holdControls,
+    held: 0,
   };
 }
 
@@ -224,6 +223,10 @@ export class Session {
     return s.at === 'knocking' ? s.reason : null;
   });
   readonly policy = signal<Policy>(initialPolicy(this.selfId));
+  /** when the lesson began here: the first moment someone else was connected (0: not yet). For the timer: a reload
+   * in the middle of a lesson finds it again. */
+  private readonly began = signal(0);
+  readonly startedAt: ReadonlySignal<number> = this.began;
   readonly peers = signal<PeerView[]>([]);
   readonly knocks = signal<MemberInfo[]>([]);
   readonly reactions = signal<Reaction[]>([]);
@@ -380,6 +383,7 @@ export class Session {
       reaches: (id) => this.parts.state(id) === 'connected',
       busy: () => this.parts.busy(),
       policy: () => this.policy.peek(),
+      hosting: () => (this.isHost.peek() ? this.policy.peek().opened : undefined),
       onWelcome: (members, policy, unsure) => this.onWelcome(members, policy, unsure),
       onDeny: (reason, policy) => {
         log('denied', reason, policy);
@@ -431,6 +435,10 @@ export class Session {
         this.fresh.value = false;
         setTitleRoom(c);
       }
+    });
+    effect(() => {
+      if (this.phase.value !== 'room' || this.began.value) return;
+      if (this.peers.value.some((p) => p.link === 'connected' && !p.info.of)) this.startClock();
     });
     // the moment a page may be closed or frozen: remember the lesson is still going; and when it comes back
     // (a phone switching apps), reconnect at once rather than waiting for the old connections to time out
@@ -551,15 +559,16 @@ export class Session {
 
   /** That lesson, with the room's rules as they were: whoever comes back to an empty room keeps them (its limit, and
    * who its host is: someone reloading while the host is out of touch would be the host otherwise). */
-  private lessonBefore(): { policy: Policy | null } | null {
+  private lessonBefore(): { policy: Policy | null; began: number } | null {
     try {
       const v = JSON.parse(sessionStorage.getItem(LESSON_KEY) ?? 'null') as {
         code?: string;
         at?: number;
         policy?: unknown;
+        began?: unknown;
       } | null;
       if (!v || v.code !== this.code.peek() || Date.now() - (v.at ?? 0) >= 20 * 60_000) return null;
-      return { policy: validPolicy(v.policy) };
+      return { policy: validPolicy(v.policy), began: Math.min(Number(v.began) || 0, Date.now()) };
     } catch {
       return null;
     }
@@ -598,7 +607,12 @@ export class Session {
   private markInLesson(on: boolean): void {
     if (this.phase.peek() === 'room') this.noteLesson();
     try {
-      const lesson = { code: this.code.peek(), at: Date.now(), policy: this.policy.peek() };
+      const lesson = {
+        code: this.code.peek(),
+        at: Date.now(),
+        policy: this.policy.peek(),
+        began: this.began.peek(),
+      };
       if (on) sessionStorage.setItem(LESSON_KEY, JSON.stringify(lesson));
       else sessionStorage.removeItem(LESSON_KEY);
     } catch {
@@ -615,6 +629,7 @@ export class Session {
     /** left meanwhile (the button is there from the first moment) */
     const over = () => this.visit !== visit;
     const before = this.lessonBefore();
+    this.began.value = before?.began ?? 0;
     this.markInLesson(true);
     unlockChimes();
     resumeMeters();
@@ -659,6 +674,12 @@ export class Session {
     }, STATS_EVERY_MS);
   }
 
+  /** The lesson begins now: the first time by itself, again from the timer's menu. */
+  startClock(): void {
+    this.began.value = Date.now();
+    this.markInLesson(true);
+  }
+
   /** A broker is reachable (true), or none is within `ms` (false). */
   private relayReady(ms: number): Promise<boolean> {
     return new Promise((resolve) => {
@@ -693,6 +714,7 @@ export class Session {
     this.parts.clear();
     this.room.leave(false);
     this.at.value = 'left';
+    this.began.value = 0;
     this.media.stopAll();
     this.meter.detach();
     this.waitingFiles = [];
@@ -733,8 +755,20 @@ export class Session {
       members.map((m) => `${m.name}#${m.id.slice(0, 4)}`),
       policy,
     );
-    // the room's rules, not our own defaults
-    this.policy.value = policy;
+    // the room's rules, not our own defaults. But whoever knows this lesson (back after a dropout or a reload) may know
+    // better: what they changed while alone, or that they are its host, when someone found the room empty meanwhile
+    const mine = this.policy.peek();
+    const isHost = mine.host === this.selfId;
+    if (!mine.opened || (!isHost && mine.host !== policy.host)) this.policy.value = policy;
+    else {
+      const theirs = policy.host !== this.selfId && members.some((m) => m.id === policy.host);
+      const next = agree(mine, policy, { mine: isHost, theirs });
+      // (an older page knows of no openings, and goes by the version)
+      this.policy.value =
+        next === mine && mine.host !== policy.host
+          ? { ...mine, ver: Math.max(mine.ver, policy.ver) + 1, by: this.selfId }
+          : next;
+    }
     for (const m of members) this.parts.remember(m);
     for (const m of members) {
       if (m.id === this.selfId || this.parts.link(m.id)) continue;
@@ -777,8 +811,15 @@ export class Session {
   /** Let a knocking person in: the room grows by one (phones used as cameras take no place). */
   letIn(info: MemberInfo): void {
     const p = this.policy.peek();
-    const count = this.memberList().filter((m) => !m.of).length;
-    if (this.setPolicy({ locked: p.locked, limit: Math.max(p.limit, count + 1) })) this.endKnock(info.id);
+    const limit = Math.max(p.limit, this.room.taken(info.id) + 1);
+    if (!this.setPolicy({ locked: p.locked, limit }, info.id)) return;
+    this.expect(info.id);
+  }
+
+  /** They were let in, by someone here: the place is theirs, whoever else is at the door. */
+  private expect(id: string): void {
+    this.room.invite(id);
+    this.endKnock(id);
   }
 
   /** Leave them outside: not asked again for a while. */
@@ -812,8 +853,8 @@ export class Session {
     return !hostHere;
   }
 
-  /** Change the room's rules; false: not from here (the host holds the shared controls). */
-  setPolicy(p: { locked: boolean; limit: number; controls?: boolean }): boolean {
+  /** Change the room's rules; false: not from here (the host holds the shared controls). `guest`: to let them in. */
+  setPolicy(p: { locked: boolean; limit: number; controls?: boolean }, guest?: string): boolean {
     const cur = this.policy.peek();
     // the room's rules are the host's while they hold the controls; holding them is theirs alone
     if (!this.mayControl(this.selfId)) return false;
@@ -825,9 +866,11 @@ export class Session {
       by: this.selfId,
       host: cur.host,
       controls,
+      opened: cur.opened,
+      held: (cur.held ?? 0) + (controls === cur.controls ? 0 : 1),
     };
     this.policy.value = next;
-    for (const l of this.parts.links()) l.sendControl({ t: 'policy', policy: next });
+    for (const l of this.parts.links()) l.sendControl({ t: 'policy', policy: next, guest });
     return true;
   }
 
@@ -895,6 +938,9 @@ export class Session {
   private onConnected(link: PeerLink): void {
     // (told to this one alone: the next broadcast must not be taken for a repetition)
     this.stateSent = '';
+    // (a phone lent as a camera opens no lesson)
+    const rules = this.policy.peek();
+    if (this.isHost.peek() && !rules.opened && !this.camOf.peek()) this.policy.value = { ...rules, opened: this.since };
     link.sendControl(this.stateMessage());
     link.sendControl({ t: 'policy', policy: this.policy.peek() });
     // (in parts: a message larger than the browsers' limit would close the channel)
@@ -1466,15 +1512,12 @@ export class Session {
         const p = validPolicy(msg.policy);
         if (!p) return;
         const cur = this.policy.peek();
-        let next = newerPolicy(cur, p);
-        // only the host takes or gives back the controls (an older version, or someone else, cannot)
-        if (next !== cur && next.controls !== cur.controls && next.by !== cur.host)
-          next = { ...next, controls: cur.controls, host: cur.host };
-        // and only they know whether they hold them: heard from them, it holds even when someone else's change of the
-        // limit, made at the same moment, is the one that counts
-        if (id === next.host && p.host === next.host && p.controls !== next.controls)
-          next = { ...next, controls: p.controls };
-        if (next !== cur && next.controls !== cur.controls) {
+        const hostHere = this.isHost.peek() || this.peers.peek().some((x) => x.id === cur.host);
+        const next = agree(cur, p, { mine: hostHere, theirs: p.host === id });
+        if (next === cur) return;
+        if (typeof msg.guest === 'string' && next.by === id) this.expect(msg.guest);
+        this.policy.value = next;
+        if (next.controls !== cur.controls) {
           toast({
             kind: 'info',
             title: next.controls
@@ -1483,7 +1526,7 @@ export class Session {
             body: next.controls ? t('The track, the metronome and recording.') : undefined,
           });
         }
-        if (next !== cur && (next.locked !== cur.locked || next.limit !== cur.limit)) {
+        if (next.locked !== cur.locked || next.limit !== cur.limit) {
           const who = this.peers.peek().find((x) => x.id === next.by)?.info.name ?? t('Someone');
           toast({
             kind: 'info',
@@ -1491,7 +1534,6 @@ export class Session {
             body: t('Changed by {name}', { name: who }),
           });
         }
-        this.policy.value = next;
         // the host's word is the one that counts: when they learn from someone what they had set themselves (they left
         // and came back), the others may have heard something else from them a moment ago
         if (next.controls !== cur.controls && this.isHost.peek())

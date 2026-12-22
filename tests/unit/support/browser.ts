@@ -11,7 +11,7 @@
 
 import { vi } from 'vitest';
 import type { FakeContext } from './audio.ts';
-import { thisPage, type Page } from './pages.ts';
+import { pageHere, type Page } from './pages.ts';
 
 class Element extends EventTarget {
   style: Record<string, string> = {};
@@ -283,7 +283,12 @@ export function browserGlobals(): void {
   const names = ['window', 'document', 'location', 'history', 'localStorage', 'sessionStorage', 'navigator'];
   for (const name of [...names, 'addEventListener', 'removeEventListener']) {
     vi.stubGlobal(name, undefined);
-    Object.defineProperty(globalThis, name, { configurable: true, get: () => loaded.get(thisPage())?.[name] });
+    // (none for the test itself: Vitest looks at them when it writes what differs)
+    const get = () => {
+      const page = pageHere();
+      return page && loaded.get(page)?.[name];
+    };
+    Object.defineProperty(globalThis, name, { configurable: true, get });
   }
   vi.stubGlobal('MediaStream', Stream);
   // (a browser where the output can be chosen: src/media/local.ts canPickSpeaker)

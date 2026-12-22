@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryRelay } from '../../src/net/relay.ts';
-import { JOIN_WAIT_MS, newPeerId, Room, type MemberInfo, type Policy } from '../../src/net/room.ts';
+import { JOIN_WAIT_MS, newPeerId, Room, type MemberInfo } from '../../src/net/room.ts';
+import type { Policy } from '../../src/net/policy.ts';
 import { newRoomCode } from '../../src/net/code.ts';
 
 const all = new Map<string, Member>();
@@ -25,6 +26,7 @@ class Member {
         reaches: (id) => this.peers.has(id),
         busy: () => false,
         policy: () => this.policy,
+        hosting: () => undefined,
         onWelcome: (members, policy) => {
           this.policy = policy;
           this.denied = null;

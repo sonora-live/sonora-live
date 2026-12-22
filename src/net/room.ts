@@ -6,9 +6,11 @@
 // answers newcomers, so the room survives anyone leaving or reloading.
 //
 // Messages on the room topic (JSON {v, mid, from, t, ...}):
-//   hello   {info, joining, alone}   "let me in" (repeated until answered). Members who are alone repeat it
+//   hello   {info, joining, alone, opened}
+//                                    "let me in" (repeated until answered). Members who are alone repeat it
 //                                    slowly too, so two people who opened the same empty room at the same
-//                                    moment find each other (the one who came first stays).
+//                                    moment find each other (the one who came first stays). opened: said by the
+//                                    room's host, who lost touch with it or reloaded: when they opened it
 //   welcome {to, members, policy, unsure}
 //                                    leader -> newcomer: who to connect to, and the room's rules. unsure: the ids
 //                                    among them who may not be there (let in a moment ago and not connected yet, or
@@ -37,6 +39,7 @@
 // Whatever a state repeats or waits for (hellos, knocks, the wait for an answer) ends with it.
 
 import { signal, type ReadonlySignal } from '@preact/signals';
+import { agree, validPolicy, type Policy } from './policy.ts';
 import type { Relay } from './relay.ts';
 
 export const ROOM_PROTOCOL = 2;
@@ -53,19 +56,6 @@ export interface MemberInfo {
   since: number;
   /** a camera of that member (a phone set by their instrument): no sound, shown with them, not counted */
   of?: string;
-}
-
-export interface Policy {
-  /** limit the room to `limit` people */
-  locked: boolean;
-  limit: number;
-  /** version: the highest wins when members disagree (ties: the larger author id) */
-  ver: number;
-  by: string;
-  /** who opened the room (whoever shared its code): the host, the same after a reload (a tab keeps its id) */
-  host: string;
-  /** the host holds the shared controls (the track, the metronome, recording, others' sound) while present */
-  controls: boolean;
 }
 
 export type DenyReason = 'full' | 'version';
@@ -93,6 +83,8 @@ export interface RoomHooks {
   /** connections being set up (no beacons while busy) */
   busy(): boolean;
   policy(): Policy;
+  /** this browser is the host of the lesson that goes on in this room, opened then (undefined: it is not) */
+  hosting(): number | undefined;
   /** admitted: adopt the policy and connect to these members (all but `self`); those in `unsure` may not be there
    * any more, or not yet: nothing is shown of them until they connect */
   onWelcome(members: MemberInfo[], policy: Policy, unsure: ReadonlySet<string>): void;
@@ -330,7 +322,8 @@ export class Room {
 
   private hello(): void {
     const joining = this.phase !== 'in';
-    this.post({ t: 'hello', info: this.self, joining, alone: joining || this.alone() });
+    const alone = joining || this.alone();
+    this.post({ t: 'hello', info: this.self, joining, alone, opened: this.hooks.hosting() });
   }
 
   /** Say hello again now (back from the background: the others may have given up on us). */
@@ -386,8 +379,15 @@ export class Room {
     return this.pending.has(id);
   }
 
-  /** How many places are taken by others than `id`: members, and admitted newcomers still connecting. */
-  private taken(id: string): number {
+  /** Someone here let `id` in, who is at the door: their place is kept until they come, and nobody else at the door
+   * takes it. */
+  invite(id: string): void {
+    if (this.phase === 'in') this.pending.set(id, { info: null, at: Date.now() });
+  }
+
+  /** How many places are taken by others than `id`: members, admitted newcomers still connecting, and whoever was let
+   * in a moment ago. */
+  taken(id: string): number {
     this.forgetPending();
     // a person's extra cameras are theirs: they take no place in the room
     const ids = new Set(
@@ -434,6 +434,8 @@ export class Room {
             this.hooks.onWelcome(members, policy, unsure);
           }
         } else if (to) {
+          // (those in the half that stays: also who had left ours for it)
+          if (!this.leftBehind.has(from)) for (const x of members) this.leftBehind.delete(x.id);
           // another newcomer was let in: count it, and accept its connection
           const info = members.find((x) => x.id === to) ?? null;
           // (by one of us: another half of the room lets people in too, and they are not in here)
@@ -488,8 +490,11 @@ export class Room {
     const reloaded = this.reloaded(info);
     const policy = this.hooks.policy();
     const ownerHere = !!info.of && members.some((x) => x.id === info.of);
+    // the host is never shut out of their own lesson: someone at the door may have taken their place while they were
+    // out of touch, or someone who found nobody here may have become the host
+    const hosts = info.id === policy.host || (typeof m.opened === 'number' && m.opened < (policy.opened ?? Infinity));
     // (someone who was let in, left on the way and comes again has no right to a place that was given to another)
-    const full = policy.locked && !isMember && !ownerHere && this.taken(info.id) >= policy.limit;
+    const full = policy.locked && !isMember && !ownerHere && !hosts && this.taken(info.id) >= policy.limit;
     // a member that reloaded is not the leader any more (its old connection may still look alive here)
     const leader = this.leader(reloaded ? members.filter((x) => x.id !== info.id) : members);
     if (leader?.id !== this.self.id) {
@@ -541,7 +546,8 @@ export class Room {
       return;
     }
     const has = (list: MemberInfo[], id: string) => list.some((m) => m.id === id);
-    const rules = newerPolicy(this.hooks.policy(), policy);
+    const mine = this.hooks.policy();
+    const rules = agree(mine, policy, { mine: has(ours, mine.host), theirs: has(theirs, policy.host) });
     const all = new Set([...ours, ...theirs].filter((m) => !m.of).map((m) => m.id));
     // (someone is in both halves: only a few connections are missing)
     if (theirs.some((m) => has(ours, m.id)) || !rules.locked || all.size <= rules.limit) {
@@ -653,23 +659,4 @@ export function validInfo(x: unknown): x is MemberInfo {
     typeof m.since === 'number' &&
     (m.of === undefined || (typeof m.of === 'string' && m.of.length < 40))
   );
-}
-
-export function validPolicy(x: unknown): Policy | null {
-  const p = x as Policy;
-  if (!p || typeof p.locked !== 'boolean' || typeof p.limit !== 'number' || typeof p.ver !== 'number') return null;
-  return {
-    locked: p.locked,
-    limit: Math.max(2, Math.min(12, Math.round(p.limit))),
-    ver: p.ver,
-    by: String(p.by ?? ''),
-    host: String(p.host ?? p.by ?? ''),
-    controls: p.controls === true,
-  };
-}
-
-/** Which of two policies wins (the most recent change). */
-export function newerPolicy(a: Policy, b: Policy): Policy {
-  if (a.ver !== b.ver) return a.ver > b.ver ? a : b;
-  return a.by >= b.by ? a : b;
 }

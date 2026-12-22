@@ -243,6 +243,36 @@ describe('what the screen says of the room', () => {
 // The same idea as in lesson.test.ts, with everything the session holds on to: fewer, for they take longer.
 const pictures = (v: Visitor) => v.session.peers.peek().filter((p) => p.link === 'connected').length;
 
+describe('the lesson’s time', () => {
+  it('goes on through a reload or a crash, and starts anew in the next lesson', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    const began = () => ana.session.startedAt.peek();
+    await pass(10_000);
+    expect(began(), 'alone: not yet').toBe(0);
+    const ben = await app.enter('Ben', ana.code);
+    await app.until(() => app.whole());
+    const start = began();
+    expect(Date.now() - start).toBeLessThan(5000);
+    await pass(20 * 60_000);
+    for (const crash of [false, true]) {
+      await ana.reload(crash);
+      await app.until(() => app.whole());
+      expect(began()).toBe(start);
+    }
+    // she starts it again (the lesson before ran late), and that holds too
+    ana.do((s) => s.startClock());
+    await ana.reload();
+    await app.until(() => app.whole());
+    expect(began()).toBeGreaterThan(start);
+    ana.do((s) => s.leave());
+    await pass(1000);
+    ana.comeBack();
+    await app.until(() => ana.sees('Ben') && ben.sees('Ana'));
+    expect(Date.now() - began()).toBeLessThan(5000);
+  });
+});
+
 describe('a phone used as a second camera', () => {
   it('set up before the lesson: the student who comes then sees it', async () => {
     const app = new App();
