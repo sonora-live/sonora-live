@@ -3,9 +3,17 @@
 //
 // An instrument usually appears as an input and an output port with the same (or a similar) name; they are shown
 // as one instrument, so picking it is one tap.
+//
+// The instrument in use (MidiDevices.selected), changed in one place (`use`):
+//
+//   none ──select──► waiting ◄──not here: off, unplugged──► port (its input, its output, or both)
+//     └────chosen in the Bluetooth chooser────► bluetooth (connected, or lost and looked for: src/midi/ble.ts)
+//
+// and back to none when it is deselected. `waiting` is how the instrument of the last lesson is picked up by itself
+// when it is switched on after the page was opened.
 
-import { signal } from '@preact/signals';
-import { BleMidiDevice, webBluetoothAvailable } from './ble.ts';
+import { computed, signal } from '@preact/signals';
+import { BleMidiDevice, chooseBluetooth, webBluetoothAvailable } from './ble.ts';
 
 export interface Instrument {
   /** stable key (remembered to reconnect next time) */
@@ -15,6 +23,12 @@ export interface Instrument {
   input: boolean;
   output: boolean;
 }
+
+export type Selected =
+  | { kind: 'none' }
+  | { kind: 'waiting'; key: string }
+  | { kind: 'port'; key: string; name: string; input: MIDIInput | null; output: MIDIOutput | null }
+  | { kind: 'bluetooth'; key: string; name: string; ble: BleMidiDevice };
 
 export type MidiStatus = 'idle' | 'asking' | 'ready' | 'denied' | 'unsupported';
 
@@ -40,24 +54,47 @@ const HIDDEN = /midi through|through port|^microsoft gs wavetable|wavetable synt
 
 export class MidiDevices {
   readonly status = signal<MidiStatus>('idle');
-  readonly instruments = signal<Instrument[]>([]);
-  /** key of the selected instrument */
-  readonly current = signal<string | null>(null);
-  readonly currentName = signal('');
-  /** the selected instrument is present and its input is listened to */
-  readonly connected = signal(false);
-  readonly hasOutput = signal(false);
+  readonly selected = signal<Selected>({ kind: 'none' });
+  private portList = signal<Instrument[]>([]);
+  /** what can be picked, the Bluetooth instrument in use first */
+  readonly instruments = computed<Instrument[]>(() => {
+    const s = this.selected.value;
+    if (s.kind !== 'bluetooth') return this.portList.value;
+    return [{ key: s.key, name: s.name, kind: 'bluetooth', input: true, output: true }, ...this.portList.value];
+  });
+  /** key of the instrument in use, here or waited for */
+  readonly current = computed(() => {
+    const s = this.selected.value;
+    return s.kind === 'none' ? null : s.key;
+  });
+  readonly currentName = computed(() => {
+    const s = this.selected.value;
+    return s.kind === 'port' || s.kind === 'bluetooth' ? s.name : '';
+  });
+  /** it is here, to play or to be played */
+  readonly present = computed(() => {
+    const s = this.selected.value;
+    return s.kind === 'port' || (s.kind === 'bluetooth' && s.ble.link.value.at === 'ready');
+  });
+  /** what is played on it arrives here */
+  readonly connected = computed(() => {
+    const s = this.selected.value;
+    return s.kind === 'port' ? !!s.input : this.present.value;
+  });
+  /** it can sound what the others play */
+  readonly hasOutput = computed(() => {
+    const s = this.selected.value;
+    return s.kind === 'port' ? !!s.output : this.present.value;
+  });
+  /** the Bluetooth chooser is open, or the instrument chosen there is connecting (the one in use still is) */
   readonly bleBusy = signal(false);
   onMessage: (m: number[]) => void = () => {};
-  /** the selected instrument appeared or went away */
+  /** the instrument in use appeared or went away by itself */
   onPresence: (present: boolean, name: string) => void = () => {};
-  /** notes from the instrument can no longer arrive (unplugged, switched off, another one picked) */
+  /** it, or one of its two directions, goes away (unplugged, switched off, another one picked): still wired if it is */
   onGone: () => void = () => {};
 
   private access: MIDIAccess | null = null;
-  private input: MIDIInput | null = null;
-  private output: MIDIOutput | null = null;
-  private ble: BleMidiDevice | null = null;
 
   get webMidi(): boolean {
     return typeof navigator !== 'undefined' && 'requestMIDIAccess' in navigator;
@@ -119,49 +156,26 @@ export class MidiDevices {
     };
     for (const p of inputs) add(p.name ?? 'MIDI input', 'input');
     for (const p of outputs) add(p.name ?? 'MIDI output', 'output');
-    const list = [...map.values()].sort((a, b) => Number(b.input) - Number(a.input) || a.name.localeCompare(b.name));
-    if (this.ble) {
-      list.unshift({ key: `ble:${this.ble.name}`, name: this.ble.name, kind: 'bluetooth', input: true, output: true });
-    }
-    this.instruments.value = list;
-    // keep the selected instrument wired (it may have been unplugged and plugged in again)
-    const cur = this.current.peek();
-    if (cur?.startsWith('port:')) {
-      const was = this.connected.peek();
-      this.wirePorts(cur);
-      if (was !== this.connected.peek()) {
-        if (!this.connected.peek()) this.onGone();
-        this.onPresence(this.connected.peek(), this.currentName.peek());
-      }
-    }
+    this.portList.value = [...map.values()].sort(
+      (a, b) => Number(b.input) - Number(a.input) || a.name.localeCompare(b.name),
+    );
+    // the instrument in use: unplugged, or (back) again
+    const cur = this.selected.peek();
+    if (cur.kind !== 'port' && cur.kind !== 'waiting') return;
+    const next = this.find(cur.key);
+    this.use(next);
+    if (cur.kind === 'port' && next.kind !== 'port') this.onPresence(false, cur.name);
+    if (cur.kind !== 'port' && next.kind === 'port') this.onPresence(true, next.name);
   }
 
-  /** Use instrument `key` (both directions). */
+  /** Use instrument `key` (both directions), as soon as it is here; null: none. */
   select(key: string | null): void {
-    if (this.current.peek() !== key) this.onGone();
-    this.unwire();
-    if (this.ble && key !== `ble:${this.ble.name}`) {
-      this.ble.close();
-      this.ble = null;
-      this.refresh();
-    }
-    this.current.value = key;
-    if (!key) {
-      this.connected.value = false;
-      this.hasOutput.value = false;
-      this.currentName.value = '';
-      return;
-    }
-    if (key.startsWith('ble:') && this.ble) {
-      this.currentName.value = this.ble.name;
-      this.connected.value = this.ble.connected;
-      this.hasOutput.value = this.ble.connected;
-      return;
-    }
-    this.wirePorts(key);
+    if (key === this.current.peek()) return;
+    this.use(key === null ? { kind: 'none' } : this.find(key));
   }
 
-  private wirePorts(key: string): void {
+  /** The ports of instrument `key`, or that it is waited for. */
+  private find(key: string): Selected {
     const { inputs, outputs } = this.ports();
     const match = <T extends MIDIPort>(list: T[]) =>
       list
@@ -172,47 +186,58 @@ export class MidiDevices {
         )[0] ?? null;
     const input = match(inputs);
     const output = match(outputs);
-    if (input !== this.input) {
-      if (this.input) this.input.onmidimessage = null;
-      this.input = input;
-      if (input) {
-        input.onmidimessage = (e) => {
-          const d = e.data;
-          if (d && d.length) this.onMessage(Array.from(d));
-        };
-      }
-    }
-    this.output = output;
-    if (output) void output.open?.().catch(() => {});
-    this.connected.value = !!(input || output);
-    this.hasOutput.value = !!output;
-    this.currentName.value = cleanName(input?.name ?? output?.name ?? this.currentName.peek());
+    if (!input && !output) return { kind: 'waiting', key };
+    return { kind: 'port', key, name: cleanName(input?.name ?? output?.name ?? ''), input, output };
   }
 
-  private unwire(): void {
-    if (this.input) this.input.onmidimessage = null;
-    this.input = null;
-    this.output = null;
+  /** The only place where the instrument in use changes: the old one is let go of, the new one wired. */
+  private use(next: Selected): void {
+    const prev = this.selected.peek();
+    const was = prev.kind === 'port' ? prev : { input: null, output: null };
+    const is = next.kind === 'port' ? next : { input: null, output: null };
+    const ble = prev.kind === 'bluetooth' && !(next.kind === 'bluetooth' && next.ble === prev.ble) ? prev.ble : null;
+    // a direction that ends: what is held through it is released, while the old one is still wired
+    if (ble || (was.input && was.input !== is.input) || (was.output && was.output !== is.output)) this.onGone();
+    ble?.close();
+    if (was.input !== is.input) {
+      if (was.input) was.input.onmidimessage = null;
+      if (is.input)
+        is.input.onmidimessage = (e) => {
+          if (e.data?.length) this.onMessage(Array.from(e.data));
+        };
+    }
+    if (is.output && was.output !== is.output) void is.output.open?.().catch(() => {});
+    if (prev.kind === next.kind && this.same(prev, next)) return;
+    this.selected.value = next;
+  }
+
+  private same(a: Selected, b: Selected): boolean {
+    if (a.kind === 'port' && b.kind === 'port')
+      return a.key === b.key && a.name === b.name && a.input === b.input && a.output === b.output;
+    return a.kind === 'waiting' && b.kind === 'waiting' && a.key === b.key;
   }
 
   /** Bluetooth chooser (Web Bluetooth). Must be called from a click. */
   async connectBluetooth(): Promise<boolean> {
     this.bleBusy.value = true;
     try {
-      const dev = await BleMidiDevice.request();
-      if (!dev) return false;
-      this.ble?.close();
-      this.ble = dev;
-      dev.onMessage = (m) => this.onMessage(m);
-      dev.onStatus = (on) => {
-        if (this.current.peek() !== `ble:${dev.name}`) return;
+      const device = await chooseBluetooth();
+      if (!device) return false;
+      const cur = this.selected.peek();
+      if (cur.kind === 'bluetooth' && cur.ble.device.id === device.id) {
+        // the one in use, picked again (as people do when it drops): the browser has one connection to it, and a
+        // second one here would end with the first
+        await cur.ble.connect();
+        return true;
+      }
+      const ble = new BleMidiDevice(device);
+      await ble.connect();
+      ble.onMessage = (m) => this.onMessage(m);
+      ble.onStatus = (on) => {
         if (!on) this.onGone();
-        this.connected.value = on;
-        this.hasOutput.value = on;
-        this.onPresence(on, dev.name);
+        this.onPresence(on, ble.name);
       };
-      this.refresh();
-      this.select(`ble:${dev.name}`);
+      this.use({ kind: 'bluetooth', key: `ble:${ble.name}`, name: ble.name, ble });
       return true;
     } catch (e) {
       // the user closed the chooser, or the instrument refused the connection
@@ -225,21 +250,18 @@ export class MidiDevices {
 
   /** Send a message to the instrument. */
   send(m: number[]): void {
-    if (this.ble && this.current.peek()?.startsWith('ble:')) {
-      this.ble.send(m);
-      return;
-    }
+    const s = this.selected.peek();
+    if (s.kind === 'bluetooth') return s.ble.send(m);
+    if (s.kind !== 'port') return;
     try {
-      this.output?.send(m);
+      s.output?.send(m);
     } catch {
       // port went away
     }
   }
 
   close(): void {
-    this.unwire();
-    this.ble?.close();
-    this.ble = null;
+    this.use({ kind: 'none' });
   }
 }
 

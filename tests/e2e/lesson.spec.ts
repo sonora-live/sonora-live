@@ -225,13 +225,14 @@ test('auto sound switches the microphone to voice while MIDI carries the instrum
   // pretend an instrument is plugged in (no MIDI hardware in CI)
   await a.evaluate(() => {
     (
-      window as unknown as {
-        sonora: { midi: { devices: { connected: { value: boolean }; currentName: { value: string } } } };
-      }
-    ).sonora.midi.devices.currentName.value = 'Test Piano';
-    (
-      window as unknown as { sonora: { midi: { devices: { connected: { value: boolean } } } } }
-    ).sonora.midi.devices.connected.value = true;
+      window as unknown as { sonora: { midi: { devices: { selected: { value: object } } } } }
+    ).sonora.midi.devices.selected.value = {
+      kind: 'port',
+      key: 'port:test piano',
+      name: 'Test Piano',
+      input: {},
+      output: null,
+    };
   });
   await expect.poll(ec, { timeout: 10_000 }).toBe(true);
   await expect(a.getByTestId('btn-sound')).toContainText('voice');

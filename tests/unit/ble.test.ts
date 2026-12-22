@@ -39,6 +39,21 @@ describe('BLE-MIDI', () => {
     expect(p.parse(new Uint8Array([0x80, 0x81, 0x90, 64, 80]))).toEqual([[0x90, 64, 80]]);
   });
 
+  it('a clock or active sensing in the middle of a SysEx takes nothing with it', () => {
+    const p = new BleMidiParser();
+    // F0 7E 7F, real-time, more data, F7, then a note
+    const pkt = new Uint8Array([0x80, 0x80, 0xf0, 0x7e, 0x7f, 0x81, 0xf8, 0x06, 0x81, 0xf7, 0x82, 0x90, 60, 70]);
+    expect(p.parse(pkt)).toEqual([[0xf8], [0x90, 60, 70]]);
+  });
+
+  it('a SysEx ends whatever its timestamp is (one that looks like the end itself, too)', () => {
+    for (let ts = 0x80; ts <= 0xff; ts++) {
+      const p = new BleMidiParser();
+      const pkt = new Uint8Array([0x80, 0x80, 0xf0, 0x7e, ts, 0xf7, 0x82, 0x90, 60, 70]);
+      expect(p.parse(pkt), `timestamp ${ts.toString(16)}`).toEqual([[0x90, 60, 70]]);
+    }
+  });
+
   it('round-trips what it encodes', () => {
     const msgs = [
       [0x90, 60, 100],

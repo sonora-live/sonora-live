@@ -136,14 +136,12 @@ export function Lobby() {
         })
         .catch(() => {});
     }
-    // an instrument used here before reconnects without asking
+    // an instrument used here before reconnects without asking: now, or when it is switched on
     void (async () => {
+      const d = session.midi.devices;
       const key = settings.peek().midi.instrument;
-      if (key.startsWith('port:') && (await session.midi.devices.granted())) {
-        if (await session.midi.devices.request()) {
-          if (session.midi.devices.instruments.peek().some((i) => i.key === key)) session.midi.devices.select(key);
-        }
-      }
+      if (key.startsWith('port:') && (await d.granted()) && (await d.request()) && d.current.peek() === null)
+        d.select(key);
     })();
     return () => {
       alive = false;

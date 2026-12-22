@@ -1,16 +1,29 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MidiHub } from '../../src/midi/hub.ts';
-import { MidiSender } from '../../src/midi/wire.ts';
+import { MidiSender, NoteState } from '../../src/midi/wire.ts';
 
 // the hub redraws the keys on the next frame (not part of these tests)
 (globalThis as { requestAnimationFrame?: (f: () => void) => number }).requestAnimationFrame ??= () => 0;
 
-/** A hub whose instrument output is recorded, receiving notes from peer "teacher". */
+/** An instrument that can only be played by others (its output), as the hub sees it; what it gets is recorded. */
+function instrument(name = 'FP-30X') {
+  const sent: number[][] = [];
+  const output = { name, send: (m: number[]) => void sent.push(m.slice()) } as unknown as MIDIOutput;
+  return { sent, port: { kind: 'port', key: `port:${name}`, name, input: null, output } as const };
+}
+
+/** What still sounds on an instrument, from everything it was sent. */
+function hangs(sent: number[][]): number[][] {
+  const st = new NoteState();
+  for (const m of sent) st.apply(m);
+  return st.releaseAll();
+}
+
+/** A hub with an instrument plugged in, receiving notes from peer "teacher". */
 function setup() {
   const hub = new MidiHub();
-  const sent: number[][] = [];
-  hub.devices.send = (m: number[]) => void sent.push(m.slice());
-  (hub.devices.hasOutput as { value: boolean }).value = true;
+  const { sent, port } = instrument();
+  hub.devices.selected.value = port;
   hub.playOn.value = 'instrument';
   const packets: Uint8Array[] = [];
   const teacher = new MidiSender((p) => packets.push(p.slice()));
@@ -45,11 +58,11 @@ describe('MIDI to this side’s instrument', () => {
     hub.setOutChannel(2);
     play([0x90, 64, 90]);
     sent.length = 0;
-    hub.silenceRemote();
+    hub.playOn.value = 'piano';
     expect(sent).toEqual([[0x81, 64, 64]]);
     // and only once
     sent.length = 0;
-    hub.silenceRemote();
+    hub.playOn.value = 'off';
     expect(sent).toEqual([]);
   });
 
@@ -57,8 +70,53 @@ describe('MIDI to this side’s instrument', () => {
     const { hub, sent, play } = setup();
     play([0x90, 67, 80]);
     sent.length = 0;
-    hub.devices.onGone();
+    hub.devices.select(null);
     expect(sent).toContainEqual([0x80, 67, 64]);
+  });
+
+  it('whoever changes where the notes sound, none hangs in the old place', () => {
+    const { hub, sent, play } = setup();
+    play([0xb0, 64, 127]);
+    play([0x90, 60, 100]);
+    // the Sound tab, or the teacher from their side: only the setting changes
+    hub.playOn.value = 'off';
+    play([0x80, 60, 64]);
+    play([0xb0, 64, 0]);
+    expect(hangs(sent)).toEqual([]);
+  });
+
+  it('an instrument plugged in while the built-in piano sounds a note takes over without leaving it on', () => {
+    const { hub, play } = setup();
+    hub.devices.selected.value = { kind: 'none' };
+    hub.playOn.value = 'auto';
+    const silenced: (string | undefined)[] = [];
+    hub.piano.midi = () => {};
+    hub.piano.allOff = (id) => void silenced.push(id);
+    play([0x90, 60, 100]);
+    expect(silenced).toEqual([]);
+    const next = instrument();
+    hub.devices.selected.value = next.port;
+    expect(silenced).toEqual(['teacher']);
+    play([0x90, 64, 100]);
+    expect(next.sent).toEqual([[0x90, 64, 100]]);
+  });
+
+  it('the test’s notes stop with the instrument they were played on', () => {
+    vi.useFakeTimers();
+    try {
+      const { hub, sent } = setup();
+      hub.testInstrument();
+      vi.advanceTimersByTime(500); // the last, long one sounds
+      expect(hangs(sent)).not.toEqual([]);
+      const next = instrument('P-125');
+      hub.devices.onGone();
+      hub.devices.selected.value = next.port;
+      vi.advanceTimersByTime(2000);
+      expect(hangs(sent)).toEqual([]);
+      expect(next.sent).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -72,7 +130,7 @@ describe('MIDI in time with their sound', () => {
       play([0x80, 60, 0]);
       expect(sent).toEqual([]);
       // the keys wait too
-      expect(hub.remote.get('teacher')?.notes[60] ?? 0).toBe(0);
+      expect(hub.remote.get('teacher')?.played.notes[60] ?? 0).toBe(0);
       vi.advanceTimersByTime(79);
       expect(sent).toEqual([]);
       vi.advanceTimersByTime(2);
@@ -99,6 +157,79 @@ describe('MIDI in time with their sound', () => {
       expect(sent.filter((m) => m[0] === 0x90 && m[2] > 0)).toEqual([]);
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe('MIDI in time: they stop, or play fast', () => {
+  it('they stop sending while their releases still wait: nothing hangs, not even their pedal', () => {
+    vi.useFakeTimers();
+    try {
+      const { hub, sent, play } = setup();
+      hub.setDelay('teacher', 90);
+      play([0xb0, 64, 127]);
+      play([0x90, 60, 100]);
+      vi.advanceTimersByTime(500);
+      expect(hangs(sent).length).toBe(2);
+      // "Send my playing" off, or their Bluetooth piano drops: the releases, then the message that they stopped
+      play([0x80, 60, 64]);
+      play([0xb0, 64, 0]);
+      hub.peerGone('teacher');
+      vi.advanceTimersByTime(5000);
+      expect(hangs(sent)).toEqual([]);
+      expect(hub.sustainHeld().remote).toBe(false);
+      // and they can start again, still in time with their sound
+      play([0x90, 62, 80]);
+      expect(sent.at(-1)).not.toEqual([0x90, 62, 80]);
+      vi.advanceTimersByTime(91);
+      expect(sent.at(-1)).toEqual([0x90, 62, 80]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a fast repetition keeps its order: the key comes up, then goes down', () => {
+    // a browser's clock (0.1 ms steps) and timers (their delay cut to a whole number of ms)
+    let now = 1000;
+    const timers = new Map<number, { at: number; fn: () => void }>();
+    let id = 0;
+    vi.stubGlobal('performance', { now: () => Math.floor(now * 10) / 10 });
+    vi.stubGlobal('setTimeout', (fn: () => void, ms = 0) => {
+      timers.set(++id, { at: now + Math.max(0, Math.trunc(ms)), fn });
+      return id;
+    });
+    vi.stubGlobal('clearTimeout', (t: number) => void timers.delete(t));
+    const run = (to: number) => {
+      for (;;) {
+        const [t, x] = [...timers].sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0] ?? [];
+        if (!x || x.at > to) break;
+        timers.delete(t!);
+        now = Math.max(now, x.at);
+        x.fn();
+      }
+      now = to;
+    };
+    try {
+      const { hub, sent, play } = setup();
+      hub.setDelay('teacher', 87);
+      for (let k = 0; k < 100; k++) {
+        play([0x90, 60, 80]);
+        run(now + 150.37 + (k % 9) / 9);
+        sent.length = 0;
+        // both in one packet of their Bluetooth piano, a moment apart
+        play([0x80, 60, 64]);
+        now += 0.35;
+        play([0x90, 60, 90]);
+        run(now + 150 + (k % 7) / 7);
+        expect(sent).toEqual([
+          [0x80, 60, 64],
+          [0x90, 60, 90],
+        ]);
+        play([0x80, 60, 64]);
+        run(now + 150);
+      }
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });

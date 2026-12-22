@@ -931,4 +931,5 @@ export const ES: Record<string, string> = {
   'sent as soon as someone joins': 'se envía en cuanto alguien entre',
   'not sent': 'no enviado',
   'This camera is stopped': 'Esta cámara está detenida',
+  'Connected · sounds what the others play': 'Conectado · toca las notas de los demás',
 };

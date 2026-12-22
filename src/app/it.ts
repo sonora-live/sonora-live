@@ -937,4 +937,5 @@ export const IT: Record<string, string> = {
   'sent as soon as someone joins': 'inviato appena entra qualcuno',
   'not sent': 'non inviato',
   'This camera is stopped': 'Questa fotocamera è ferma',
+  'Connected · sounds what the others play': 'Collegato · suona le note degli altri',
 };

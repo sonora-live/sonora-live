@@ -23,7 +23,7 @@ type W = {
     midi: {
       fromScreen(m: number[]): void;
       piano: { load(): Promise<void>; midi(m: number[], id?: string): void };
-      remote: Map<string, { heldCount: number }>;
+      remote: Map<string, { played: { heldCount: number } }>;
       delayOf(id: string): number;
     };
     peers: {
@@ -124,7 +124,7 @@ async function timing(a: Page, sent: { note: number; at: number }[]) {
   const sorted = [...transit].sort((x, y) => x - y);
   const p = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0;
   const held = await a.evaluate(() =>
-    [...(window as unknown as W).sonora.midi.remote.values()].reduce((n, s) => n + s.heldCount, 0),
+    [...(window as unknown as W).sonora.midi.remote.values()].reduce((n, s) => n + s.played.heldCount, 0),
   );
   return { arrived: got.length, matched: transit.length, mean, sd, spread: p(0.98) - p(0.02), rhythm, held };
 }

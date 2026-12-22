@@ -142,15 +142,74 @@ describe('MIDI wire protocol', () => {
     expect(r.got).toEqual([]);
   });
 
-  it('reset releases everything a peer held', () => {
+  it('a lost release is repaired within about a second while they play on', () => {
     const r = rig();
-    r.sender.push(on(60));
-    r.sender.push([0xb0, 64, 127]);
+    const deliver = (lost: boolean) => {
+      for (const p of r.take()) if (!lost) r.receiver.receive(p);
+    };
+    r.sender.push(on(40)); // a bass note, held
+    deliver(false);
+    // sixteenths without a rest; from 3 s on, 320 ms of dropout swallow the bass note's release
+    let t = 0;
+    let released = Infinity;
+    const play = (ms: number) => {
+      for (let i = 0; i < ms; i += 20) {
+        r.advance(20);
+        t += 20;
+        deliver(t >= 3000 && t < 3320);
+        if (!r.receiver.state.notes[40]) released = Math.min(released, t);
+      }
+    };
+    for (let k = 0; t < 8000; k++) {
+      if (t === 3000) r.sender.push(off(40));
+      r.sender.push(on(60 + (k % 12)));
+      play(80);
+      r.sender.push(off(60 + (k % 12)));
+      play(40);
+    }
+    expect(released).toBeGreaterThanOrEqual(3320);
+    expect(released).toBeLessThan(3320 + 1100);
+  });
+
+  it('sends about one snapshot a second while they play, legato or staccato', () => {
+    for (const hold of [110, 30]) {
+      const r = rig();
+      for (let k = 0; k < 80; k++) {
+        r.sender.push(on(60 + (k % 12)));
+        r.advance(hold);
+        r.sender.push(off(60 + (k % 12)));
+        r.advance(120 - hold);
+      }
+      // 9.6 s of playing
+      const snapshots = r.take().filter((p) => p[0] === 2).length;
+      expect(snapshots, `held ${hold} ms`).toBeGreaterThanOrEqual(8);
+      expect(snapshots, `held ${hold} ms`).toBeLessThanOrEqual(12);
+    }
+  });
+
+  it('a pedal left half down is repaired too when its last move is lost', () => {
+    const r = rig();
+    r.sender.push([0xb0, 64, 45]);
     for (const p of r.take()) r.receiver.receive(p);
-    r.got.length = 0;
-    r.receiver.reset();
-    expect(r.got).toContainEqual([0x80, 60, 64]);
-    expect(r.got).toContainEqual([0xb0, 64, 0]);
+    r.advance(5000);
+    r.sender.push([0xb0, 64, 0]);
+    r.advance(100);
+    r.take(); // lost, with its resend
+    r.advance(1000);
+    for (const p of r.take()) r.receiver.receive(p);
+    expect(r.receiver.state.pedals[0]).toBe(0);
+  });
+
+  it('keeps the instrument’s sound and volume, whatever a newer version sends', () => {
+    const r = rig();
+    const packet = (seq: number, m: number[]) => new Uint8Array([1, 0, 0, 0, seq, 1, 0, 0, m.length, ...m]);
+    r.receiver.receive(packet(1, [0xc0, 19])); // another sound
+    r.receiver.receive(packet(2, [0xb0, 122, 0])); // local control off: its own keys would fall silent
+    r.receiver.receive(packet(3, [0xb0, 7, 0])); // volume 0
+    r.receiver.receive(packet(4, [0x90, 60, 200])); // not MIDI
+    expect(r.got).toEqual([]);
+    r.receiver.receive(packet(5, on(60)));
+    expect(r.got).toEqual([on(60)]);
   });
 
   it('survives 30% random loss without stuck notes', () => {
@@ -248,6 +307,26 @@ describe('timing (sender clock stamps)', () => {
     // a reload: its clock starts from zero again
     p.add(900_000, 5);
     expect(p.offset()).toBe(900_000 - 5);
+  });
+
+  it('after this device slept, notes do not wait as long as it slept', () => {
+    const p = new Playout();
+    let i = 0;
+    for (; i < 100; i++) p.add(1000 + i * 100 + 40, i * 100);
+    // asleep for 6 s: this side's clock stood still, the sender's went on
+    const now = () => 1000 + i * 100 + 40 - 6000;
+    for (; i < 160; i++) {
+      p.add(now(), i * 100);
+      expect(p.due(i * 100, 80)! - now()).toBeLessThanOrEqual(80);
+    }
+  });
+
+  it('a network that stalled for a moment does not disturb the timing after it', () => {
+    const p = new Playout();
+    for (let i = 0; i < 50; i++) p.add(1000 + i * 100 + 40, i * 100);
+    // one packet two seconds late: played as it arrives, and the usual transit stays
+    p.add(1000 + 5000 + 2040, 5000);
+    expect(p.offset()).toBe(1040);
   });
 
   it('an older packet without a stamp still plays (no moment given)', () => {

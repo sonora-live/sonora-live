@@ -132,7 +132,7 @@ function mine(): View {
     autoLevel: s.autoLevel,
     playOn: s.midi.playOn,
     send: s.midi.send,
-    device: d.connected.value ? d.currentName.value : '',
+    device: d.present.value ? d.currentName.value : '',
     headphones: m.headphones.value,
     mic: m.micOn.value,
   };

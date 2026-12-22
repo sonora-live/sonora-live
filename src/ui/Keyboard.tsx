@@ -203,7 +203,7 @@ export function PianoKeys({ onClose }: { onClose: () => void }) {
         {peers.length > 0 && (
           <span
             class={`pedal remote ${pedals.remote ? 'on' : ''}`}
-            data-role={roleOf([...hub.remote.keys()][0] ?? null)}
+            data-role={roleOf(pedals.by)}
             title={t('Their sustain pedal')}
           >
             {t('Their pedal')}

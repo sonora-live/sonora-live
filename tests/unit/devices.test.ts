@@ -1,0 +1,260 @@
+// The instrument in use: picked, waited for, unplugged, connected by Bluetooth (src/midi/devices.ts, ble.ts).
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BleMidiParser } from '../../src/midi/ble.ts';
+import { MidiHub } from '../../src/midi/hub.ts';
+import { MidiSender, NoteState } from '../../src/midi/wire.ts';
+
+(globalThis as { requestAnimationFrame?: (f: () => void) => number }).requestAnimationFrame ??= () => 0;
+
+/** A computer with MIDI ports to plug instruments into. */
+function computer() {
+  const inputs = new Map<string, MIDIInput>();
+  const outputs = new Map<string, MIDIOutput>();
+  const access = { inputs, outputs, onstatechange: null as (() => void) | null };
+  const sent: number[][] = [];
+  const port = (name: string, more: object) => ({ name, state: 'connected', open: async () => {}, ...more });
+  vi.stubGlobal('navigator', { requestMIDIAccess: async () => access });
+  return {
+    sent,
+    plug(name: string, ends: ('in' | 'out')[] = ['in', 'out']) {
+      if (ends.includes('in')) inputs.set(name, port(name, { onmidimessage: null }) as unknown as MIDIInput);
+      if (ends.includes('out'))
+        outputs.set(name, port(name, { send: (m: number[]) => sent.push([...m]) }) as unknown as MIDIOutput);
+      access.onstatechange?.();
+    },
+    unplug(name: string, ends: ('in' | 'out')[] = ['in', 'out']) {
+      if (ends.includes('in')) inputs.delete(name);
+      if (ends.includes('out')) outputs.delete(name);
+      access.onstatechange?.();
+    },
+    play(name: string, m: number[]) {
+      inputs.get(name)!.onmidimessage!({ data: new Uint8Array(m) } as unknown as MIDIMessageEvent);
+    },
+  };
+}
+
+/** A hub, what its instrument's comings and goings were announced as, and a teacher playing to it. */
+function lesson() {
+  const hub = new MidiHub();
+  const told: string[] = [];
+  hub.devices.onPresence = (on, name) => told.push(`${name} ${on ? 'connected' : 'disconnected'}`);
+  const teacher = new MidiSender((p) => hub.fromPeer('teacher', p.slice().buffer as ArrayBuffer));
+  return { hub, d: hub.devices, told, teacher };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('an instrument on a cable', () => {
+  it('is used in both directions once picked', async () => {
+    const pc = computer();
+    pc.plug('FP-30X');
+    const { hub, d, teacher } = lesson();
+    await d.request();
+    d.select('port:fp-30x');
+    expect([d.connected.value, d.hasOutput.value, d.currentName.value]).toEqual([true, true, 'FP-30X']);
+    pc.play('FP-30X', [0x90, 60, 90]);
+    expect(hub.local.heldCount).toBe(1);
+    teacher.push([0x90, 48, 70]);
+    expect(pc.sent).toEqual([[0x90, 48, 70]]);
+  });
+
+  it('the one of the last lesson is picked up when it is switched on later', async () => {
+    const pc = computer();
+    const { d, told } = lesson();
+    await d.request();
+    d.select('port:fp-30x');
+    expect(d.selected.value.kind).toBe('waiting');
+    expect([d.present.value, d.connected.value, d.hasOutput.value]).toEqual([false, false, false]);
+    pc.plug('P-125'); // another one: not it
+    expect(d.selected.value.kind).toBe('waiting');
+    pc.plug('FP-30X');
+    expect(d.connected.value).toBe(true);
+    expect(told).toEqual(['FP-30X connected']);
+  });
+
+  it('unplugged and plugged in again: what it held is released, and it goes on', async () => {
+    const pc = computer();
+    pc.plug('FP-30X');
+    const { hub, d, told } = lesson();
+    await d.request();
+    d.select('port:fp-30x');
+    pc.play('FP-30X', [0x90, 60, 90]);
+    pc.unplug('FP-30X');
+    expect(hub.local.heldCount).toBe(0);
+    expect(d.present.value).toBe(false);
+    pc.plug('FP-30X');
+    pc.play('FP-30X', [0x90, 62, 90]);
+    expect(hub.local.held(0)).toEqual([62]);
+    expect(told).toEqual(['FP-30X disconnected', 'FP-30X connected']);
+  });
+
+  it('only what is played on it can no longer arrive: nothing stays held, and it no longer counts as playing', async () => {
+    const pc = computer();
+    pc.plug('FP-30X');
+    const { hub, d } = lesson();
+    await d.request();
+    d.select('port:fp-30x');
+    pc.play('FP-30X', [0x90, 60, 90]);
+    pc.unplug('FP-30X', ['in']);
+    expect(hub.local.heldCount).toBe(0);
+    expect([d.present.value, d.connected.value, d.hasOutput.value]).toEqual([true, false, true]);
+  });
+
+  it('its output appearing a moment after its input does not cut what is held', async () => {
+    const pc = computer();
+    const { hub, d } = lesson();
+    await d.request();
+    d.select('port:fp-30x');
+    pc.plug('FP-30X', ['in']);
+    pc.play('FP-30X', [0x90, 60, 90]);
+    pc.plug('FP-30X', ['out']);
+    expect(hub.local.heldCount).toBe(1);
+    expect(d.hasOutput.value).toBe(true);
+  });
+
+  it('deselected: released, and no longer waited for', async () => {
+    const pc = computer();
+    pc.plug('FP-30X');
+    const { d, teacher } = lesson();
+    await d.request();
+    d.select('port:fp-30x');
+    teacher.push([0x90, 48, 70]);
+    d.select(null);
+    expect(pc.sent.at(-1)).toEqual([0x80, 48, 64]);
+    pc.unplug('FP-30X');
+    pc.plug('FP-30X');
+    expect(d.selected.value.kind).toBe('none');
+  });
+});
+
+/** A Bluetooth piano: takes 7 ms per packet, and remembers what it was sent. */
+function bluetoothPiano(name = 'FP-30X') {
+  const parser = new BleMidiParser();
+  const notes = new NoteState();
+  let ch: (EventTarget & { value?: DataView }) | null = null;
+  const piano = Object.assign(new EventTarget(), {
+    id: name,
+    name,
+    notes,
+    /** connections asked for */
+    asked: 0,
+    /** switched on and near */
+    near: true,
+    /** has the MIDI service */
+    midi: true,
+    /** switched off, or out of range */
+    drop() {
+      piano.near = false;
+      piano.gatt.disconnect();
+    },
+    gatt: {
+      connected: false,
+      async connect() {
+        piano.asked++;
+        if (!piano.near) throw new Error('out of range');
+        this.connected = true;
+        ch ??= Object.assign(new EventTarget(), {
+          startNotifications: async () => {},
+          async writeValueWithoutResponse(v: Uint8Array) {
+            await new Promise((r) => setTimeout(r, 7));
+            if (!piano.gatt.connected) throw new Error('disconnected');
+            for (const m of parser.parse(v)) notes.apply(m);
+          },
+        });
+        return this;
+      },
+      disconnect() {
+        if (!this.connected) return;
+        this.connected = false;
+        ch = null;
+        piano.dispatchEvent(new Event('gattserverdisconnected'));
+      },
+      async getPrimaryService() {
+        if (!piano.midi) throw new Error('no such service');
+        return { getCharacteristic: async () => ch };
+      },
+    },
+  });
+  return piano;
+}
+
+describe('a Bluetooth instrument', () => {
+  let chosen: ReturnType<typeof bluetoothPiano>;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    chosen = bluetoothPiano();
+    vi.stubGlobal('navigator', { bluetooth: { requestDevice: async () => chosen } });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('switching to another one releases the whole chord it sounds, then gives it back', async () => {
+    const { d, teacher } = lesson();
+    expect(await d.connectBluetooth()).toBe(true);
+    for (const n of [48, 60, 64, 67]) teacher.push([0x90, n, 90]);
+    await vi.advanceTimersByTimeAsync(200);
+    const piano = chosen;
+    expect(piano.notes.heldCount).toBe(4);
+    d.select(null);
+    expect(d.instruments.value).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(piano.notes.heldCount).toBe(0);
+    expect(piano.gatt.connected).toBe(false);
+  });
+
+  it('picked again while it is connected, it stays connected', async () => {
+    const { d, told } = lesson();
+    await d.connectBluetooth();
+    expect(await d.connectBluetooth()).toBe(true);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(d.connected.value).toBe(true);
+    expect([told, chosen.asked]).toEqual([[], 1]);
+  });
+
+  it('dropped: what it held is released, it comes back by itself, and nothing stays held on it', async () => {
+    const { hub, d, told, teacher } = lesson();
+    await d.connectBluetooth();
+    d.onMessage([0x90, 60, 90]);
+    teacher.push([0x90, 48, 70]);
+    await vi.advanceTimersByTimeAsync(100);
+    chosen.drop();
+    expect(hub.local.heldCount).toBe(0);
+    expect([d.connected.value, d.hasOutput.value, hub.target]).toEqual([false, false, 'piano']);
+    teacher.push([0x80, 48, 64]); // lost for the piano
+    await vi.advanceTimersByTimeAsync(4000);
+    chosen.near = true;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(d.connected.value).toBe(true);
+    expect(chosen.notes.heldCount).toBe(0);
+    expect(told).toEqual(['FP-30X disconnected', 'FP-30X connected']);
+  });
+
+  it('dropped, then picked again by hand: at once, not at the next try', async () => {
+    const { d } = lesson();
+    await d.connectBluetooth();
+    chosen.drop();
+    await vi.advanceTimersByTimeAsync(8000); // the tries are 8 s apart now
+    chosen.near = true;
+    await d.connectBluetooth();
+    expect(d.connected.value).toBe(true);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(d.connected.value).toBe(true);
+  });
+
+  it('one that connects but is no MIDI instrument is given back, and not tried again', async () => {
+    const { d } = lesson();
+    chosen.midi = false;
+    expect(await d.connectBluetooth()).toBe(false);
+    expect(chosen.gatt.connected).toBe(false);
+    const asked = chosen.asked;
+    chosen.midi = true;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(chosen.asked).toBe(asked);
+    expect(d.selected.value.kind).toBe('none');
+    expect(d.bleBusy.value).toBe(false);
+  });
+});

@@ -5,9 +5,10 @@
 //   • Redundancy: every packet repeats the events of the last 250 ms, so a lost packet is repaired by the next one,
 //     and the last packet of a phrase is sent a second time 30 ms later.
 //   • Sequence numbers: events are applied once, in order; duplicates and stale ones are dropped.
-//   • State snapshots: while keys or pedals are held, and twice after everything is released, the sender sends the
-//     full list of held notes and pedal positions. The receiver releases anything it still holds that the
-//     snapshot does not. Whatever is lost, a note can only hang for about a second.
+//   • State snapshots: every second while keys or pedals are held (whatever is played meanwhile), and twice after
+//     everything is released, the sender sends the full list of held notes and pedal positions. The receiver
+//     releases anything it still holds that the snapshot does not. Whatever is lost, a note can only hang for
+//     about a second.
 //   • A note recovered too late (400 ms) is skipped rather than played out of time; releases always go through.
 //   • Timing: each events packet ends with the sender's clock (ms). The receiver learns the usual transit time
 //     (the median over the last packets) and plays each event at its own moment plus that transit plus the delay
@@ -24,6 +25,10 @@ export const MAX_EVENTS = 32;
 export const TAIL_RESEND_MS = 30;
 export const SNAPSHOT_EVERY_MS = 1000;
 export const LATE_NOTE_MS = 400;
+/** a packet earlier than the usual transit by this much: this side's clock stood still */
+const CLOCK_BACK_MS = 1000;
+/** later by this much: the sender's clock restarted (a reload) or wrapped */
+const CLOCK_AHEAD_MS = 10_000;
 
 const T_EVENTS = 1;
 const T_SNAPSHOT = 2;
@@ -61,10 +66,9 @@ export class NoteState {
     }
   }
 
+  /** nothing held, and every pedal all the way up (one half down damps differently: it counts) */
   get empty(): boolean {
-    if (this.count > 0) return false;
-    for (let i = 0; i < this.pedals.length; i++) if (this.pedals[i] >= 64) return false;
-    return true;
+    return this.count === 0 && this.pedals.every((v) => v === 0);
   }
 
   get heldCount(): number {
@@ -104,15 +108,15 @@ function pedalIndex(cc: number): number {
   return cc === 64 ? 0 : cc === 66 ? 1 : cc === 67 ? 2 : -1;
 }
 
-/** Messages worth sending to the other side: notes, the three piano pedals, pitch bend, all-notes-off. */
+/**
+ * Messages worth sending to the other side: notes, the three piano pedals, pitch bend, all-notes-off. Checked again
+ * on arrival: whatever another version sends, this side's instrument keeps its sound, its volume and its settings.
+ */
 export function forwardable(m: ArrayLike<number>): boolean {
-  if (m.length < 2) return false;
+  if (m.length < 3 || m[1] > 127 || m[2] > 127) return false;
   const type = m[0] & 0xf0;
-  if (type === 0x80 || type === 0x90) return m.length >= 3 && m[1] < 128 && m[2] < 128;
-  if (type === 0xb0)
-    return m.length >= 3 && (m[1] === 64 || m[1] === 66 || m[1] === 67 || m[1] === 120 || m[1] === 123);
-  if (type === 0xe0) return m.length >= 3;
-  return false;
+  if (type === 0xb0) return m[1] === 64 || m[1] === 66 || m[1] === 67 || m[1] === 120 || m[1] === 123;
+  return type === 0x80 || type === 0x90 || type === 0xe0;
 }
 
 interface Ev {
@@ -136,6 +140,7 @@ export class MidiSender {
   private clearTimer: ClearTimer;
   private tailTimer: unknown = null;
   private snapTimer: unknown = null;
+  private snapFrom = 0;
   private trailing = 0;
 
   constructor(
@@ -193,26 +198,29 @@ export class MidiSender {
     return out;
   }
 
-  /** Snapshots every second while anything is held; two more once everything is released. */
+  /**
+   * Snapshots every second while anything is held, however much is played meanwhile (a lost release must not hang
+   * until the next rest); two more once everything is released, the first one soon.
+   */
   private scheduleSnapshots(): void {
-    if (this.snapTimer !== null) this.clearTimer(this.snapTimer);
-    const held = !this.state.empty;
-    if (held) {
-      this.trailing = 2;
-      this.snapTimer = this.setTimer(() => {
+    const now = this.now();
+    // the second counts from the last one sent (or from the first note after a silence)
+    if (this.snapTimer === null) this.snapFrom = now;
+    else this.clearTimer(this.snapTimer);
+    this.snapTimer = null;
+    let at = this.snapFrom + SNAPSHOT_EVERY_MS;
+    if (!this.state.empty) this.trailing = 2;
+    else if (this.trailing > 0) at = Math.min(at, now + (this.trailing === 2 ? 120 : 600));
+    else return;
+    this.snapTimer = this.setTimer(
+      () => {
         this.snapTimer = null;
+        if (this.state.empty) this.trailing--;
         this.send(this.snapshot());
         this.scheduleSnapshots();
-      }, SNAPSHOT_EVERY_MS);
-    } else if (this.trailing > 0) {
-      const wait = this.trailing === 2 ? 120 : 600;
-      this.snapTimer = this.setTimer(() => {
-        this.snapTimer = null;
-        this.trailing--;
-        this.send(this.snapshot());
-        this.scheduleSnapshots();
-      }, wait);
-    }
+      },
+      Math.max(0, at - now),
+    );
   }
 
   snapshot(): Uint8Array {
@@ -262,8 +270,10 @@ export class Playout {
   add(now: number, sent: number): void {
     const off = now - sent;
     const med = this.offset();
-    // the sender's clock wrapped or restarted (a reload): start over
-    if (med !== null && Math.abs(off - med) > 10_000) this.samples = [];
+    // The clocks moved against each other: start over. A packet far later than usual is most often a network that
+    // stalled, and is played as it arrives; one far earlier cannot be the network: this device slept (its clock
+    // may stand still then), and notes planned by the old transit would wait as long as it slept.
+    if (med !== null && (off < med - CLOCK_BACK_MS || off > med + CLOCK_AHEAD_MS)) this.samples = [];
     this.samples.push(off);
     if (this.samples.length > Playout.WINDOW) this.samples.shift();
     this.sorted = null;
@@ -281,11 +291,6 @@ export class Playout {
     const off = this.offset();
     return off === null ? null : at + off + delay;
   }
-
-  reset(): void {
-    this.samples = [];
-    this.sorted = null;
-  }
 }
 
 export class MidiReceiver {
@@ -296,7 +301,10 @@ export class MidiReceiver {
   readonly playout = new Playout();
   private clock: () => number;
   private lastSeq = -1;
-  /** what this receiver has sounded (to release it on snapshots and resets) */
+  /**
+   * What is held as their packets tell it. What sounds here may be behind (notes wait for their sound:
+   * src/midi/playback.ts).
+   */
   readonly state = new NoteState();
   /** counters for the connection panel and tests */
   readonly counters = { events: 0, duplicates: 0, recovered: 0, skippedLate: 0, reconciled: 0, gaps: 0 };
@@ -356,6 +364,7 @@ export class MidiReceiver {
   }
 
   private apply(m: MidiBytes, late: number, at?: number): void {
+    if (!forwardable(m)) return;
     const type = m[0] & 0xf0;
     const noteOn = type === 0x90 && m[2] > 0;
     if (noteOn && late > LATE_NOTE_MS) {
@@ -410,15 +419,5 @@ export class MidiReceiver {
         }
       }
     }
-  }
-
-  /** The peer left or stopped sending: release everything it was holding. */
-  reset(): void {
-    for (const m of this.state.releaseAll()) {
-      this.state.apply(m);
-      this.deliver(m, 0);
-    }
-    this.lastSeq = -1;
-    this.playout.reset();
   }
 }

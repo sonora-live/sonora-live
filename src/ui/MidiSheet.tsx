@@ -162,6 +162,7 @@ export function MidiSheet() {
   const status = d.status.value;
   const list = d.instruments.value;
   const current = d.current.value;
+  const present = d.present.value;
   const connected = d.connected.value;
   const s = settings.value.midi;
   const peers = session.peers.value;
@@ -230,7 +231,11 @@ export function MidiSheet() {
                   class="item"
                   role="radio"
                   aria-checked={sel}
-                  onClick={() => d.select(sel ? null : i.key)}
+                  onClick={() => {
+                    d.select(sel ? null : i.key);
+                    // (one picked is remembered by the session, for the next lesson)
+                    if (sel) updateMidi({ instrument: '' });
+                  }}
                   data-testid="midi-instrument"
                 >
                   <span class="ico">
@@ -240,11 +245,13 @@ export function MidiSheet() {
                     <div class="title">{i.name}</div>
                     <div class="sub">
                       {sel
-                        ? connected
-                          ? recent
-                            ? t('Connected · receiving notes')
-                            : t('Connected · play a few notes to check')
-                          : t('Selected · not connected')
+                        ? !present
+                          ? t('Selected · not connected')
+                          : !connected
+                            ? t('Connected · sounds what the others play')
+                            : recent
+                              ? t('Connected · receiving notes')
+                              : t('Connected · play a few notes to check')
                         : i.input && i.output
                           ? t('plays & sounds')
                           : i.input
@@ -254,7 +261,7 @@ export function MidiSheet() {
                               : t('MIDI port')}
                     </div>
                   </span>
-                  {sel && connected && <Check class="check" />}
+                  {sel && present && <Check class="check" />}
                 </button>
               );
             })}
@@ -287,7 +294,6 @@ export function MidiSheet() {
           label={t("Where the others' notes sound")}
           value={s.playOn === 'auto' ? (d.hasOutput.value ? 'instrument' : 'piano') : s.playOn}
           onChange={(v) => {
-            hub.silenceRemote();
             updateMidi({ playOn: v });
             if (v === 'piano') void piano.load();
           }}

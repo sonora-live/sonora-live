@@ -950,4 +950,5 @@ export const FR: Record<string, string> = spaced({
   'sent as soon as someone joins': 'envoyé dès que quelqu’un arrive',
   'not sent': 'non envoyé',
   'This camera is stopped': 'Cette caméra est arrêtée',
+  'Connected · sounds what the others play': 'Connecté · joue les notes des autres',
 });

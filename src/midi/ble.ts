@@ -2,9 +2,18 @@
 // ChromeOS; Linux behind a flag; Bluefy on iPhone and iPad). No pairing in the system settings, no driver: the
 // browser lists the instruments that advertise the MIDI service, you pick yours, it plays.
 //
+// The connection (BleMidiDevice.link):
+//
+//   connecting ──────► ready ──out of range, switched off──► lost ──back (tried after 1, 2, 4 … 15 s)──► ready
+//       │ fails          │ close()                             │ close()
+//       ▼                ▼                                     │
+//     closed ◄──────── closing (its last releases go out) ◄────┘ (nothing to send: closed at once)
+//
 // Packet format (MIDI Association, "Specification for MIDI over Bluetooth Low Energy"):
 //   [header 1tHHHHHH] then messages, each preceded by a timestamp byte [1tLLLLLLL]; running status allowed;
 //   SysEx F0 ... [ts] F7 may span packets. Timestamps (13 bits, ms) are ignored here: we play on arrival.
+
+import { signal } from '@preact/signals';
 
 export const BLE_MIDI_SERVICE = '03b80e5a-ede8-4b33-a751-6ce34ec4c700';
 export const BLE_MIDI_CHARACTERISTIC = '7772e5db-3868-4112-a1a9-f2669d106bf3';
@@ -36,24 +45,31 @@ export class BleMidiParser {
     while (i < p.length) {
       let b = p[i];
       if (this.inSysex) {
-        // skip SysEx data until a (timestamp,) F7; any other status byte also ends it (a lost F7 must not
-        // swallow everything after it)
+        // skip SysEx data (and the timestamp of a further packet) until a timestamp and a status byte
+        const status = b & 0x80 ? (p[i + 1] ?? 0) : 0;
+        if (status >= 0xf8) {
+          // real-time: allowed in the middle of a SysEx, which goes on after it
+          out.push([status]);
+          i += 2;
+          continue;
+        }
+        if (status === 0xf7) {
+          this.inSysex = false;
+          i += 2;
+          continue;
+        }
         if (b === 0xf7) {
+          // the end without its timestamp (some instruments)
           this.inSysex = false;
           i++;
           continue;
         }
-        if (b & 0x80 && i + 1 < p.length && p[i + 1] & 0x80 && p[i + 1] < 0xf8) {
-          this.inSysex = false;
-          if (p[i + 1] === 0xf7) {
-            i += 2;
-            continue;
-          }
-          // a timestamp and a new status: parse it below
-        } else {
+        if (!(status & 0x80)) {
           i++;
           continue;
         }
+        // any other status ends it too (a lost F7 must not swallow everything after it): parse it below
+        this.inSysex = false;
       }
       if (b & 0x80) {
         // timestamp byte; a status byte or running-status data follows
@@ -139,114 +155,130 @@ export interface BtDevice extends EventTarget {
 }
 interface BtApi {
   requestDevice(o: unknown): Promise<BtDevice>;
-  getDevices?(): Promise<BtDevice[]>;
-  getAvailability?(): Promise<boolean>;
 }
 
 function api(): BtApi | null {
   return webBluetoothAvailable() ? ((navigator as Navigator & { bluetooth: BtApi }).bluetooth ?? null) : null;
 }
 
+/** Show the browser's Bluetooth chooser, filtered to MIDI instruments. Must run from a click. */
+export async function chooseBluetooth(): Promise<BtDevice | null> {
+  return (await api()?.requestDevice({ filters: [{ services: [BLE_MIDI_SERVICE] }] })) ?? null;
+}
+
+export type BleLink =
+  /** for the first time: when it fails, it is closed (nothing reconnects behind the player's back) */
+  | { at: 'connecting' }
+  | { at: 'ready'; ch: BtCharacteristic }
+  /** it dropped, and is looked for again by itself */
+  | { at: 'lost'; tries: number }
+  | { at: 'closing'; ch: BtCharacteristic }
+  | { at: 'closed' };
+
+/** how long closing waits for the last writes (ms) */
+const DRAIN_MS = 300;
+
 /** One Bluetooth LE MIDI instrument. */
 export class BleMidiDevice {
   readonly device: BtDevice;
+  readonly link = signal<BleLink>({ at: 'connecting' });
   onMessage: (m: number[]) => void = () => {};
+  /** the connection dropped, or is back */
   onStatus: (connected: boolean) => void = () => {};
-  private ch: BtCharacteristic | null = null;
   private parser = new BleMidiParser();
-  private onValue = (e: Event): void => {
-    const v = (e.target as BtCharacteristic).value;
-    if (!v) return;
-    for (const m of this.parser.parse(new Uint8Array(v.buffer, v.byteOffset, v.byteLength))) this.onMessage(m);
-  };
   private queue: number[][] = [];
-  private writing = false;
-  private closed = false;
-  private retry = 0;
-  /** the connection dropped since the last connect */
-  private dropped = false;
+  /** the writes going on, until the queue is empty */
+  private writing: Promise<void> | null = null;
+  /** the attempt to connect going on (one at a time) */
+  private attempt: Promise<void> | null = null;
+  private retry: ReturnType<typeof setTimeout> | null = null;
 
   constructor(device: BtDevice) {
     this.device = device;
-    device.addEventListener('gattserverdisconnected', () => {
-      this.ch = null;
-      // what was waiting is stale now (a note-on whose note-off is lost would hang once reconnected)
-      this.queue = [];
-      this.dropped = true;
-      this.onStatus(false);
-      if (!this.closed) this.reconnect();
-    });
+    device.addEventListener('gattserverdisconnected', this.onDrop);
   }
 
   get name(): string {
     return this.device.name || 'Bluetooth instrument';
   }
 
-  get connected(): boolean {
-    return !!this.ch && !!this.device.gatt?.connected;
+  private onValue = (e: Event): void => {
+    const v = (e.target as BtCharacteristic).value;
+    if (!v) return;
+    for (const m of this.parser.parse(new Uint8Array(v.buffer, v.byteOffset, v.byteLength))) this.onMessage(m);
+  };
+
+  private onDrop = (): void => {
+    // while connecting, the attempt fails by itself
+    if (this.link.peek().at !== 'ready') return;
+    // what was waiting is stale now (a note-on whose note-off is lost would hang once reconnected)
+    this.queue = [];
+    this.lost(0);
+    this.onStatus(false);
+  };
+
+  private lost(tries: number): void {
+    this.link.value = { at: 'lost', tries };
+    this.retry = setTimeout(() => void this.connect().catch(() => {}), Math.min(15_000, 1000 * 2 ** tries));
   }
 
-  /** Show the browser's Bluetooth chooser, filtered to MIDI instruments. Must run from a click. */
-  static async request(): Promise<BleMidiDevice | null> {
-    const bt = api();
-    if (!bt) return null;
-    const device = await bt.requestDevice({ filters: [{ services: [BLE_MIDI_SERVICE] }] });
-    const d = new BleMidiDevice(device);
-    await d.connect();
-    return d;
+  /** Connect: the first time, or at once instead of at the next try. Throws when it cannot. */
+  connect(): Promise<void> {
+    if (this.link.peek().at === 'ready') return Promise.resolve();
+    if (this.retry) clearTimeout(this.retry);
+    this.attempt ??= this.open().finally(() => (this.attempt = null));
+    return this.attempt;
   }
 
-  /** Instruments this site was allowed to use before (Chrome with the new permissions backend). */
-  static async known(): Promise<BtDevice[]> {
-    const bt = api();
-    if (!bt?.getDevices) return [];
+  private async open(): Promise<void> {
+    let ch: BtCharacteristic;
     try {
-      return await bt.getDevices();
-    } catch {
-      return [];
+      const server = await this.device.gatt!.connect();
+      const service = await server.getPrimaryService(BLE_MIDI_SERVICE);
+      ch = await service.getCharacteristic(BLE_MIDI_CHARACTERISTIC);
+      // a fresh parser (a dropped connection may have cut a message), one listener even if the object is reused
+      this.parser = new BleMidiParser();
+      ch.removeEventListener('characteristicvaluechanged', this.onValue);
+      ch.addEventListener('characteristicvaluechanged', this.onValue);
+      await ch.startNotifications();
+      if (!this.device.gatt!.connected) throw new Error('dropped while connecting');
+    } catch (e) {
+      const link = this.link.peek();
+      if (link.at === 'lost') this.lost(link.tries + 1);
+      else this.close();
+      throw e;
     }
-  }
-
-  async connect(): Promise<void> {
-    const server = await this.device.gatt!.connect();
-    const service = await server.getPrimaryService(BLE_MIDI_SERVICE);
-    const ch = await service.getCharacteristic(BLE_MIDI_CHARACTERISTIC);
-    // a fresh parser (a dropped connection may have cut a message), one listener even if the object is reused
-    this.parser = new BleMidiParser();
-    ch.removeEventListener('characteristicvaluechanged', this.onValue);
-    ch.addEventListener('characteristicvaluechanged', this.onValue);
-    await ch.startNotifications();
-    this.ch = ch;
-    this.retry = 0;
+    const link = this.link.peek();
+    if (link.at === 'closed') {
+      ch.removeEventListener('characteristicvaluechanged', this.onValue);
+      throw new Error('closed while connecting');
+    }
+    this.link.value = { at: 'ready', ch };
     // back after a drop: releases sent meanwhile were lost, so nothing may stay held
-    if (this.dropped) {
-      this.dropped = false;
+    if (link.at === 'lost') {
       for (let c = 0; c < 16; c++) {
         this.send([0xb0 | c, 64, 0]);
         this.send([0xb0 | c, 123, 0]);
       }
+      this.onStatus(true);
     }
-    this.onStatus(true);
-  }
-
-  private reconnect(): void {
-    const wait = Math.min(15_000, 1000 * 2 ** this.retry++);
-    setTimeout(() => {
-      if (this.closed || this.connected) return;
-      this.connect().catch(() => this.reconnect());
-    }, wait);
   }
 
   /** Send messages; those queued while a write is in flight go together in the next packet. */
   send(m: number[]): void {
-    if (!this.ch) return;
+    if (this.link.peek().at !== 'ready') return;
     this.queue.push(m);
-    if (!this.writing) void this.flush();
+    this.writing ??= this.flush().finally(() => (this.writing = null));
+  }
+
+  /** The characteristic to write to, while there is a connection (it may be closing). */
+  private get out(): BtCharacteristic | null {
+    const l = this.link.peek();
+    return (l.at === 'ready' || l.at === 'closing') && this.device.gatt?.connected ? l.ch : null;
   }
 
   private async flush(): Promise<void> {
-    this.writing = true;
-    while (this.queue.length && this.ch) {
+    while (this.queue.length && this.out) {
       // BLE packets carry at least 20 bytes (default MTU); keep packets small
       const batch: number[][] = [];
       let size = 1;
@@ -258,25 +290,41 @@ export class BleMidiDevice {
       if (!batch.length) batch.push(this.queue.shift()!);
       const pkt = encodeBleMidi(batch);
       // a busy GATT queue rejects the write: try again shortly (a lost release would leave a note sounding)
-      for (let attempt = 0; attempt < 6 && this.ch; attempt++) {
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const ch = this.out;
+        if (!ch) break;
         try {
-          if (this.ch.writeValueWithoutResponse) await this.ch.writeValueWithoutResponse(pkt);
-          else await this.ch.writeValue(pkt);
+          if (ch.writeValueWithoutResponse) await ch.writeValueWithoutResponse(pkt);
+          else await ch.writeValue(pkt);
           break;
         } catch {
           await new Promise((r) => setTimeout(r, 8 * (attempt + 1)));
         }
       }
     }
-    this.writing = false;
   }
 
+  /** Give the instrument back, once what is queued has gone out (the releases of what it sounds). */
   close(): void {
-    this.closed = true;
-    try {
-      this.device.gatt?.disconnect();
-    } catch {
-      // ignore
-    }
+    const link = this.link.peek();
+    if (link.at === 'closing' || link.at === 'closed') return;
+    if (this.retry) clearTimeout(this.retry);
+    this.onMessage = () => {};
+    this.onStatus = () => {};
+    const end = () => {
+      this.link.value = { at: 'closed' };
+      this.queue = [];
+      this.device.removeEventListener('gattserverdisconnected', this.onDrop);
+      if (link.at === 'ready') link.ch.removeEventListener('characteristicvaluechanged', this.onValue);
+      try {
+        this.device.gatt?.disconnect();
+      } catch {
+        // ignore
+      }
+    };
+    if (link.at === 'ready' && this.writing) {
+      this.link.value = { at: 'closing', ch: link.ch };
+      void Promise.race([this.writing, new Promise((r) => setTimeout(r, DRAIN_MS))]).then(end);
+    } else end();
   }
 }
