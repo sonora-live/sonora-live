@@ -136,6 +136,14 @@ export class LocalMedia {
   /** the sound plays on headphones (no echo to cancel then): as the person said for this output, else as far as
    * its name tells (browsers do not say) */
   readonly headphones = signal(false);
+  /** the sound outputs there are (none is known before permission) */
+  readonly outputs = signal<MediaDeviceInfo[]>([]);
+  private readonly wantedOutput = signal('');
+  /** where everything plays: the output chosen in the app while it is there, else the system's default ('') */
+  readonly output = computed(() => {
+    const id = this.wantedOutput.value;
+    return this.outputs.value.some((d) => d.deviceId === id) ? id : '';
+  });
   /** the output in use, by name ('' before permission) */
   readonly outputLabel = signal('');
   /** what the person said this output is (remembered by name), if anything */
@@ -161,7 +169,6 @@ export class LocalMedia {
   /** the camera last used, still shown in the list while it is off */
   private lastCamId: string | undefined;
   private quality: VideoQuality = 'hd';
-  private speakerId = '';
   /** counts stopAll: a microphone that opens after everything was released is closed again */
   private era = 0;
   /** counts what was asked of the camera (on, off, another one): only the latest counts when it opens */
@@ -434,17 +441,23 @@ export class LocalMedia {
 
   // =========================================================================================== output
 
-  /** The output in use ('' = the system's default): are those headphones? */
+  /** The output chosen in the app ('' = the system's default). */
   setSpeaker(id: string): Promise<void> {
-    this.speakerId = id;
+    this.wantedOutput.value = id;
     return this.checkOutput();
   }
 
-  /** Read the output's name again (after permission, a device plugged in or out). */
+  private outputLook = 0;
+
+  /** Which outputs there are, and are those headphones? (Again after permission, a device plugged in or out.) */
   async checkOutput(): Promise<void> {
+    const look = ++this.outputLook;
     const { speakers } = await listDevices();
+    // (a later look has the later answer, whichever arrives first)
+    if (look !== this.outputLook) return;
+    this.outputs.value = speakers;
     const out =
-      speakers.find((d) => d.deviceId === this.speakerId) ??
+      speakers.find((d) => d.deviceId === this.output.peek()) ??
       speakers.find((d) => d.deviceId === 'default') ??
       speakers[0];
     const label = out?.label ?? '';

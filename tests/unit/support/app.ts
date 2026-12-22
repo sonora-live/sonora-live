@@ -164,9 +164,9 @@ export class App extends World<Visitor> {
   }
 
   /** Someone opens the app: with a link to a room (`code`), or without (a new room). Not in the lesson yet.
-   * `settings`: what they had chosen before. */
-  async open(name: string, code = '', settings: Partial<Settings> = {}): Promise<Visitor> {
-    const tab = new Tab(`https://lesson.test/?relay=public#${code}`);
+   * `settings`: what they had chosen before. `browser`: what is special about theirs, and their devices. */
+  async open(name: string, code = '', settings: Partial<Settings> = {}, browser: Partial<Tab> = {}): Promise<Visitor> {
+    const tab = Object.assign(new Tab(`https://lesson.test/?relay=public#${code}`), browser);
     tab.localStorage.setItem('sonora.settings.v1', JSON.stringify({ name, ...settings }));
     const v = new Visitor(this, name, tab);
     this.people.set(name, v);
@@ -175,8 +175,8 @@ export class App extends World<Visitor> {
   }
 
   /** Someone opens the app and enters. */
-  async enter(name: string, code = '', settings: Partial<Settings> = {}): Promise<Visitor> {
-    const v = await this.open(name, code, settings);
+  async enter(name: string, code = '', settings: Partial<Settings> = {}, browser: Partial<Tab> = {}): Promise<Visitor> {
+    const v = await this.open(name, code, settings, browser);
     let inside = false;
     void v.do((s) => s.enter()).then(() => (inside = true));
     await this.until(() => inside, 15_000);

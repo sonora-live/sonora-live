@@ -212,11 +212,6 @@ export class Piano {
     if (this.reverbSend && this.ctx) this.reverbSend.gain.setTargetAtTime(on ? 0.16 : 0, this.ctx.currentTime, 0.05);
   }
 
-  /** Send the sound to another output device (Chromium). */
-  async setSink(id: string): Promise<void> {
-    await engine.setSink(id);
-  }
-
   /** Play a MIDI message from `player` (a peer id, or 'local' for the on-screen keys). */
   midi(m: number[], player: string): void {
     const type = m[0] & 0xf0;

@@ -2,26 +2,60 @@
 // and a document with events, an address, storage, a microphone and a camera that are allowed, the screen's lock.
 // Every page (pages.ts) has its own: `document` means the one of the page whose code is running.
 //
-// Nothing here makes or plays a sound, and there is no AudioContext (the engine and the built-in piano stay silent,
-// as in a browser that refuses one). What people hear is tested in real browsers.
+// Nothing here makes a sound: audio elements only say whether they play and where, and there is no AudioContext
+// unless a tab is given one (audio.ts; the engine and the built-in piano are silent otherwise, as in a browser that
+// refuses one). What people hear is tested in real browsers.
+//
+// The devices are the tab's (`mics`, `outputs`, with plug() and unplug()), and so are the browser's ways: sound only
+// after a tap, one capture of a microphone for everybody who opens it (phones).
 
 import { vi } from 'vitest';
+import type { FakeContext } from './audio.ts';
 import { thisPage, type Page } from './pages.ts';
 
 class Element extends EventTarget {
   style: Record<string, string> = {};
   children: unknown[] = [];
   hidden = false;
-  srcObject: unknown = null;
   muted = false;
+  /** (audio) it does not play: not started, or paused by the page or by the system */
+  paused = true;
+  sinkId = '';
+  private source: unknown = null;
+  constructor(
+    private tab: Tab,
+    readonly tag = 'div',
+  ) {
+    super();
+  }
   setAttribute(): void {}
   appendChild<T>(c: T): T {
     this.children.push(c);
     return c;
   }
   remove(): void {}
-  async play(): Promise<void> {}
-  pause(): void {}
+  get srcObject(): unknown {
+    return this.source;
+  }
+  set srcObject(s: unknown) {
+    this.source = s;
+    this.paused = true;
+  }
+  async play(): Promise<void> {
+    if (this.tab.wantsTap && !this.muted) throw new DOMException('a tap first', 'NotAllowedError');
+    this.paused = false;
+    this.dispatchEvent(new Event('playing'));
+  }
+  pause(): void {
+    if (this.paused) return;
+    this.paused = true;
+    this.dispatchEvent(new Event('pause'));
+  }
+  async setSinkId(id: string): Promise<void> {
+    if (id && !this.tab.outputs.some((d) => d.deviceId === id))
+      throw new DOMException('no such output', 'NotFoundError');
+    this.sinkId = id;
+  }
   getContext(): null {
     return null;
   }
@@ -35,17 +69,32 @@ export class Track extends EventTarget {
   constructor(
     readonly kind: string,
     readonly label = kind,
+    readonly settings: MediaTrackSettings = {},
+    private tab?: Tab,
   ) {
     super();
+    tab?.tracks.push(this);
   }
   stop(): void {
     this.readyState = 'ended';
   }
+  /** The system took it, or it was unplugged: the page is told. */
+  end(): void {
+    if (this.readyState === 'ended') return;
+    this.stop();
+    this.dispatchEvent(new Event('ended'));
+  }
+  /** The system silences it (a call, a mute key), or gives it back. */
+  silence(on: boolean): void {
+    this.muted = on;
+    this.dispatchEvent(new Event(on ? 'mute' : 'unmute'));
+  }
   clone(): Track {
-    return new Track(this.kind, this.label);
+    return new Track(this.kind, this.label, this.settings, this.tab);
   }
   getSettings(): MediaTrackSettings {
-    return this.kind === 'audio' ? { channelCount: 1, sampleRate: 48_000 } : { width: 640, height: 480 };
+    const usual = this.kind === 'audio' ? { channelCount: 1, sampleRate: 48_000 } : { width: 640, height: 480 };
+    return { ...usual, ...this.settings };
   }
   getCapabilities(): object {
     return {};
@@ -96,6 +145,19 @@ export class Tab {
   screenLocks = 0;
   /** how long the browser takes to open a microphone or a camera, ms */
   mediaMs = 50;
+  /** the microphones; `busy`: another app has it */
+  mics: { deviceId: string; label: string; busy?: boolean }[] = [{ deviceId: 'default', label: 'audio' }];
+  outputs: { deviceId: string; label: string }[] = [{ deviceId: 'default', label: 'Speakers' }];
+  /** sound plays only once the page was tapped */
+  wantsTap = false;
+  /** a microphone opened twice is one capture, with the processing it was opened with first (Chrome on a phone) */
+  oneCapture = false;
+  userAgent = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0.0.0';
+  /** its AudioContext, for a test that needs one (audio.ts) */
+  AudioContext: typeof FakeContext | undefined;
+  /** the audio elements the page made */
+  audio: Element[] = [];
+  private media = new EventTarget();
 
   constructor(address: string) {
     const u = new URL(address);
@@ -107,19 +169,51 @@ export class Tab {
     return this.tracks.filter((t) => t.readyState === 'live').map((t) => t.kind);
   }
 
+  /** The microphones in use, by name (with every copy of them). */
+  get open(): Track[] {
+    return this.tracks.filter((t) => t.kind === 'audio' && t.readyState === 'live');
+  }
+
+  /** The voices heard now, and on which output. */
+  get heard(): string[] {
+    return this.audio.filter((e) => e.srcObject && !e.paused && !e.muted).map((e) => e.sinkId);
+  }
+
+  /** What is plugged in changes; the page is told (`page`: the one loaded in this tab). */
+  devices(page: Page, change: (tab: Tab) => void): void {
+    change(this);
+    page.run(() => this.media.dispatchEvent(new Event('devicechange')));
+  }
+
+  private microphone(want: MediaTrackConstraints): Track {
+    const id = (want.deviceId as { exact?: string } | undefined)?.exact;
+    const mic = id ? this.mics.find((d) => d.deviceId === id) : this.mics[0];
+    if (!mic) throw new DOMException('no such microphone', id ? 'OverconstrainedError' : 'NotFoundError');
+    if (mic.busy) throw new DOMException('in use', 'NotReadableError');
+    const before = this.oneCapture ? this.open.find((t) => t.label === mic.label) : undefined;
+    const echoCancellation = before?.settings.echoCancellation ?? want.echoCancellation !== false;
+    return new Track('audio', mic.label, { deviceId: mic.deviceId, echoCancellation }, this);
+  }
+
   /** The globals of a page loaded in this tab. */
   load(): Record<string, unknown> {
     const tab = this;
-    const window = new EventTarget();
+    this.audio = [];
+    const window = Object.assign(new EventTarget(), { AudioContext: this.AudioContext, isSecureContext: true });
     const media = Object.assign(new EventTarget(), {
-      enumerateDevices: async () => [{ kind: 'audiooutput', deviceId: 'default', label: 'Speakers' }],
+      enumerateDevices: async () => [
+        ...tab.mics.map((d) => ({ kind: 'audioinput', ...d })),
+        ...tab.outputs.map((d) => ({ kind: 'audiooutput', ...d })),
+      ],
       getUserMedia: async (want: MediaStreamConstraints) => {
         await new Promise((r) => setTimeout(r, tab.mediaMs));
-        const given = (['audio', 'video'] as const).filter((k) => want[k]).map((k) => new Track(k));
-        tab.tracks.push(...given);
+        const given: Track[] = [];
+        if (want.audio) given.push(tab.microphone(want.audio as MediaTrackConstraints));
+        if (want.video) given.push(new Track('video', 'video', {}, tab));
         return new Stream(given);
       },
     });
+    this.media = media;
     const wakeLock = {
       request: async () => {
         tab.screenLocks++;
@@ -133,10 +227,14 @@ export class Tab {
       document: Object.assign(new EventTarget(), {
         hidden: false,
         title: '',
-        body: new Element(),
-        head: new Element(),
-        documentElement: new Element(),
-        createElement: () => new Element(),
+        body: new Element(tab),
+        head: new Element(tab),
+        documentElement: new Element(tab),
+        createElement: (tag: string) => {
+          const el = new Element(tab, tag);
+          if (tag === 'audio') tab.audio.push(el);
+          return el;
+        },
         querySelector: () => null,
       }),
       location: this.location,
@@ -144,7 +242,7 @@ export class Tab {
       localStorage: this.localStorage,
       sessionStorage: this.sessionStorage,
       navigator: {
-        userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0.0.0',
+        userAgent: this.userAgent,
         platform: 'Linux x86_64',
         maxTouchPoints: 0,
         language: 'en',
@@ -174,6 +272,12 @@ export function browserGlobals(): void {
     Object.defineProperty(globalThis, name, { configurable: true, get: () => loaded.get(thisPage())?.[name] });
   }
   vi.stubGlobal('MediaStream', Stream);
+  // (a browser where the output can be chosen: src/media/local.ts canPickSpeaker)
+  const movable = class {
+    setSinkId(): void {}
+  };
+  vi.stubGlobal('HTMLMediaElement', movable);
+  vi.stubGlobal('AudioContext', movable);
   vi.stubGlobal('BroadcastChannel', undefined);
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {} }));
   vi.stubGlobal('requestAnimationFrame', () => 0);

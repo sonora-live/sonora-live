@@ -336,12 +336,8 @@ function AudioTab({ devices }: { devices: DeviceLists }) {
           <div style="display:flex;gap:8px">
             <select
               class="select"
-              value={s.speakerId || devices.speakers[0]?.deviceId}
-              onChange={(e) => {
-                const id = (e.currentTarget as HTMLSelectElement).value;
-                update({ speakerId: id });
-                void session.setSpeaker(id);
-              }}
+              value={media.output.value || devices.speakers[0]?.deviceId}
+              onChange={(e) => update({ speakerId: (e.currentTarget as HTMLSelectElement).value })}
               aria-label={t('Speakers')}
             >
               {devices.speakers.map((d, i) => (

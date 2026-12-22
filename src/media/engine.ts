@@ -139,9 +139,13 @@ class AudioEngine {
       let was = ctx.state;
       ctx.addEventListener('statechange', () => {
         this.follow(ctx.state === 'running');
-        // interrupted (a phone call, another app took the sound): start again when allowed
-        if (was === 'running' && ctx.state !== 'running' && ctx.state !== 'closed')
-          setTimeout(() => void ctx.resume().catch(() => {}), 300);
+        // Stopped by something else (a phone call, another app took the sound, its output was unplugged): start again.
+        // Not while Safari says 'interrupted': the call still has the sound, and asking for it then ends the
+        // interruption with everything on the page left silent. It says 'suspended' or 'running' when it is over.
+        if (was !== 'suspended' && ctx.state === 'suspended')
+          setTimeout(() => {
+            if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+          }, 300);
         was = ctx.state;
       });
       this.follow(ctx.state === 'running');
@@ -149,6 +153,12 @@ class AudioEngine {
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
     return this.ctx;
+  }
+
+  /** A tap, or back on the page: whatever stopped it, it starts again (once it was started at all). */
+  wake(): void {
+    const c = this.ctx;
+    if (c && c.state !== 'running' && c.state !== 'closed') void c.resume().catch(() => {});
   }
 
   /** The context started or stopped: `running` at once, `state` once it is more than a short interruption. */
@@ -238,7 +248,7 @@ class AudioEngine {
     if (ctx.state !== 'running') {
       // asked for, not waited for: before a tap it may not come for minutes. What is in place is kept through a
       // short interruption; afterwards, the microphone itself rather than silence from a stopped context
-      void ctx.resume().catch(() => {});
+      if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
       const c = this.chain;
       if (c && !c.frames && c.track === track && this.state.peek() === 'running') return c.output;
       this.dropChain();
@@ -501,7 +511,10 @@ class AudioEngine {
   async setSink(id: string): Promise<void> {
     this.sinkId = id;
     const c = this.ctx as (AudioContext & { setSinkId?: (id: string) => Promise<void> }) | null;
-    if (c?.setSinkId) await c.setSinkId(id).catch(() => {});
+    if (!c?.setSinkId) return;
+    await c.setSinkId(id).catch(() => {});
+    // unplugged, the output it played on stopped it; on the next one it starts only when asked
+    if (this.state.peek() !== 'idle' && c.state === 'suspended') void c.resume().catch(() => {});
   }
 
   /** what the engine adds before sound reaches the speakers (ms) */

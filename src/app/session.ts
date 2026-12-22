@@ -57,6 +57,7 @@ import {
   type RemoteState,
 } from './participants.ts';
 import { t } from './i18n.ts';
+import { Voices } from './voices.ts';
 
 const LESSON_KEY = 'sonora.lesson';
 /** the last lesson on this device and whether the microphone was muted there (localStorage) */
@@ -87,7 +88,7 @@ export interface Reaction {
 }
 
 const STATS_EVERY_MS = 1000;
-/** the key of someone's screen sound among the audio elements (theirs is their id) */
+/** the key of someone's screen sound among the voices (theirs is their id) */
 const SCREEN = ':screen';
 
 function initialPolicy(selfId: string): Policy {
@@ -229,8 +230,16 @@ export class Session {
   readonly relayTotal = signal(0);
   /** nobody new can find us: no broker reachable for a while */
   readonly relayFailed: ReadonlySignal<boolean>;
-  /** sound could not start without a tap (autoplay rules) */
-  readonly needsTap = signal(false);
+  /** what is heard of the others: an audio element for each (src/app/voices.ts) */
+  readonly voices = new Voices({
+    output: () => {
+      void this.media.outputs.value;
+      return this.media.output.value;
+    },
+    cleans: (key) => this.cleansNoise(key),
+  });
+  /** sound waits for a tap (autoplay rules, or a call that is over) */
+  readonly needsTap = this.voices.needsTap;
   /** an observer chose to send its playing too (MIDI sheet) */
   readonly observerPlays = signal(false);
   /** this page is a phone used as someone's camera: whose */
@@ -302,8 +311,6 @@ export class Session {
   /** everyone else in the lesson: one state machine each, with their connection (src/app/participants.ts) */
   private parts: Participants<PeerLink>;
   private since = Date.now();
-  private audioEls = new Map<string, HTMLAudioElement>();
-  private audioHost: HTMLElement | null = null;
   private wakeLock: { release(): Promise<void> } | null = null;
   private reactionId = 1;
   /** files to and from the others (src/app/files.ts) */
@@ -444,15 +451,22 @@ export class Session {
     document.addEventListener('visibilitychange', () => {
       // at once: a page that goes to the background may not get to it later
       this.tellState();
-      if (!document.hidden && this.phase.peek() === 'room') void this.lockScreen();
+      if (document.hidden || this.phase.peek() !== 'room') return;
+      void this.lockScreen();
+      // a phone gives the sound back after a call, but does not always start it again
+      this.wake();
     });
     void iceServers(settings.peek().turn);
     // recordings kept on this device (one interrupted by a closed tab is offered back)
     void this.recorder.refresh();
-    // any tap may be the one a browser waits for to start audio processing (Safari)
-    const tap = () => this.media.unlockAudio();
-    window.addEventListener('pointerdown', tap, { capture: true, passive: true });
-    window.addEventListener('keydown', tap, { capture: true, passive: true });
+    // any tap may be the one a browser waits for: to start audio processing (Safari), or to play what stopped. (A
+    // finger counts as a tap once it is lifted. Asked before that, the browser refuses, and the button under the
+    // finger would be drawn anew meanwhile: its tap lost.)
+    const unlock = () => this.media.unlockAudio();
+    const wake = () => this.wake();
+    window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+    for (const tap of ['mousedown', 'touchend', 'keydown'])
+      window.addEventListener(tap, wake, { capture: true, passive: true });
     this.startEffects();
     // a duplicated tab inherits this tab's id: tell it so it takes its own
     if (typeof BroadcastChannel !== 'undefined') {
@@ -672,7 +686,6 @@ export class Session {
     this.knocks.value = [];
     this.ignored.clear();
     this.reactions.value = [];
-    this.needsTap.value = false;
     void this.wakeLock?.release().catch(() => {});
     this.wakeLock = null;
     this.setAudioSession('auto');
@@ -921,18 +934,8 @@ export class Session {
     this.backing.peerGone(id);
     this.score.peerGone(id);
     this.recorder.peerGone(id);
-    this.stopAudio(id);
-    this.stopAudio(`${id}${SCREEN}`);
-  }
-
-  /** Someone's sound (or their screen's) is over: its element and what the engine knew of it. */
-  private stopAudio(key: string): void {
-    engine.forget(key);
-    const el = this.audioEls.get(key);
-    if (!el) return;
-    el.srcObject = null;
-    el.remove();
-    this.audioEls.delete(key);
+    this.voices.stop(id);
+    this.voices.stop(`${id}${SCREEN}`);
   }
 
   // =========================================================================================== media
@@ -956,20 +959,14 @@ export class Session {
   private onRemoteTrack(id: string, slot: Slot, track: MediaStreamTrack): void {
     const stream = new MediaStream([track]);
     this.parts.patch(id, { [slot]: stream });
-    if (slot === 'audio') this.playAudio(id, stream);
-    // their screen's sound: an audio element of its own (through the engine while echo cancelling runs)
+    if (slot === 'audio') this.hear(id, stream);
+    // their screen's sound: a voice of its own
     if (slot === 'screenAudio') this.screenSound(id);
   }
 
-  /**
-   * Someone's sound plays from its own audio element, whatever else runs here; through the audio engine only while
-   * this listener reduces their noise (the element then keeps playing, muted: Chrome delivers a remote stream to an
-   * audio context only then).
-   */
-  private routeAudio(id: string): void {
-    const el = this.audioEls.get(id);
-    const stream = el?.srcObject as MediaStream | null | undefined;
-    if (el && stream) el.muted = engine.hear(id, stream, this.cleansNoise(id));
+  private hear(key: string, stream: MediaStream): void {
+    // a phone used as a camera plays nothing (its owner's microphone is next to it)
+    if (!this.camOf.peek()) this.voices.play(key, stream);
   }
 
   /** This listener reduces the steady background noise in `id`'s sound. */
@@ -991,9 +988,8 @@ export class Session {
   private screenSound(id: string): void {
     const p = this.peers.peek().find((x) => x.id === id);
     const key = `${id}${SCREEN}`;
-    if (p?.remote?.screenSound && p.screenAudio) {
-      if (this.audioEls.get(key)?.srcObject !== p.screenAudio) this.playAudio(key, p.screenAudio);
-    } else this.stopAudio(key);
+    if (p?.remote?.screenSound && p.screenAudio) this.hear(key, p.screenAudio);
+    else this.voices.stop(key);
   }
 
   // =========================================================================================== phone cameras
@@ -1020,54 +1016,20 @@ export class Session {
     this.parts.link(id)?.sendControl({ t: 'cam-stop' });
   }
 
-  /** Remote sound plays from a plain audio element (routeAudio). */
-  private playAudio(id: string, stream: MediaStream): void {
-    // a phone used as a camera plays nothing (its owner's microphone is next to it)
-    if (this.camOf.peek()) return;
-    if (!this.audioHost) {
-      this.audioHost = document.createElement('div');
-      this.audioHost.hidden = true;
-      document.body.appendChild(this.audioHost);
-    }
-    let el = this.audioEls.get(id);
-    if (!el) {
-      el = document.createElement('audio');
-      el.autoplay = true;
-      el.setAttribute('playsinline', '');
-      this.audioHost.appendChild(el);
-      this.audioEls.set(id, el);
-    }
-    el.srcObject = stream;
-    this.routeAudio(id);
-    const sink = chosenSpeaker(settings.peek().speakerId);
-    if (sink && 'setSinkId' in el)
-      void (el as HTMLAudioElement & { setSinkId(id: string): Promise<void> }).setSinkId(sink).catch(() => {});
-    el.play().then(
-      () => (this.needsTap.value = false),
-      // (interrupted by a new stream, or by leaving, is no refusal)
-      (e: unknown) => {
-        if ((e as { name?: string })?.name === 'NotAllowedError' && this.visit) this.needsTap.value = true;
-      },
-    );
+  /** Sound again, wherever it stopped: the voices, the engine, the meter. From any tap, and back on the page. */
+  private wake(): void {
+    this.media.unlockAudio();
+    engine.wake();
+    resumeMeters();
+    this.voices.replay();
   }
 
-  /** After a tap: start every sound the browser held back. */
+  /** The button that starts every sound the browser held back. */
   resumeSound(): void {
     engine.ensure();
     unlockChimes();
-    resumeMeters();
     this.midi.piano.context();
-    for (const el of this.audioEls.values()) void el.play().catch(() => {});
-    this.media.unlockAudio();
-    this.needsTap.value = false;
-  }
-
-  async setSpeaker(id: string): Promise<void> {
-    for (const el of this.audioEls.values()) {
-      if ('setSinkId' in el)
-        await (el as HTMLAudioElement & { setSinkId(id: string): Promise<void> }).setSinkId(id).catch(() => {});
-    }
-    await this.midi.piano.setSink(id);
+    this.wake();
   }
 
   /** Let the Web Audio and WebRTC sound mix with the microphone on iOS (Safari 17+). */
@@ -1317,7 +1279,7 @@ export class Session {
         void engine.loaded.value;
         void cleanNoise.value;
         void names.value;
-        for (const id of this.audioEls.keys()) this.routeAudio(id);
+        this.voices.route();
       }),
     );
     // the others' MIDI in time with their sound, at once when switched
@@ -1339,23 +1301,16 @@ export class Session {
     );
     // echo cancelling in pure sound follows its setting and the output (headphones or not)
     this.disposers.push(effect(() => void this.media.setSpeakers(this.pureEcho.value)));
-    // the chosen output for everything: the others' sound (its elements), and the engine (the built-in piano,
-    // chimes, the others' sound when it goes through the engine), from the start, not only once changed
-    // (where the browser can move all of it: src/media/local.ts canPickSpeaker), and again once the microphone is
-    // open or the devices change (an output may be refused until then, or plugged in during the lesson)
+    // the chosen output for everything: the others' voices and the engine (the built-in piano, chimes, the track),
+    // from the start, not only once changed (where the browser can move all of it: src/media/local.ts
+    // canPickSpeaker). Which outputs there are is known once the microphone is open, and looked at again when the
+    // devices change: LocalMedia says which one is in use, the voices and the engine follow (voices.ts)
     const speakerId = computed(() => chosenSpeaker(settings.value.speakerId));
     const hasMic = computed(() => !!this.media.audio.value);
-    const devices = signal(0);
-    const changed = () => devices.value++;
-    navigator.mediaDevices?.addEventListener?.('devicechange', changed);
-    this.disposers.push(() => navigator.mediaDevices?.removeEventListener?.('devicechange', changed));
     this.disposers.push(
       effect(() => {
-        const id = speakerId.value;
         void hasMic.value;
-        void devices.value;
-        void this.media.setSpeaker(id);
-        void engine.setSink(id);
+        void this.media.setSpeaker(speakerId.value);
       }),
     );
     // the others playing (their sound, from the last packets): the automatic level holds meanwhile, so it never

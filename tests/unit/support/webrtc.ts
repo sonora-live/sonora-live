@@ -80,7 +80,7 @@ interface FakeTransceiver {
   mid: string | null;
   direction: string;
   stop(): void;
-  receiver: { track: { kind: string }; getSynchronizationSources(): [] };
+  receiver: { track: { kind: string; readyState: 'live' | 'ended' }; getSynchronizationSources(): [] };
   sender: {
     replaceTrack(t: unknown): Promise<void>;
     setStreams(): void;
@@ -145,7 +145,7 @@ export class FakeConnection {
       mid,
       direction: 'sendrecv',
       stop() {},
-      receiver: { track: { kind }, getSynchronizationSources: () => [] },
+      receiver: { track: { kind, readyState: 'live' }, getSynchronizationSources: () => [] },
       sender: {
         replaceTrack: async () => {},
         setStreams() {},
@@ -303,6 +303,7 @@ export class FakeConnection {
     this.signalingState = 'closed';
     this.connectionState = 'closed';
     for (const c of this.channels) c.readyState = 'closed';
+    for (const t of this.media) t.receiver.track.readyState = 'ended';
     if (!far || !reaches) return;
     outside(() =>
       setTimeout(() => {
