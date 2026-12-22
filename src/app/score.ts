@@ -277,7 +277,10 @@ export class Score {
   /** A stroke begun here is not kept: the others, who may have seen it grow, take it away. */
   drop(s: Stroke): void {
     this.endLive();
-    if (this.shared.peek().id) this.tellInk({ op: 'del', ids: [s.id] });
+    if (!this.shared.peek().id) return;
+    // (gone here as well: whoever compares what they have with us finds the same)
+    this.gone.add(s.id);
+    this.tellInk({ op: 'del', ids: [s.id] });
   }
 
   /** A stroke or a text finished here. */

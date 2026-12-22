@@ -19,6 +19,13 @@ import { t } from '../app/i18n.ts';
 import { keepTabIn } from './focus.ts';
 
 /**
+ * For what is played or drawn on with a finger, not pressed: on a touch screen, Chrome gives a touch near a button to
+ * that button (a finger is wide), unless what is under the finger takes clicks as well. The top of a piano key, near
+ * "Lower keys", would change the octave.
+ */
+export const takesTouches = { onClick: () => {} };
+
+/**
  * A translated sentence with a little markup in it: <b>…</b>, <code>…</code> and <a>…</a>, whose addresses are
  * given in order in `links` (they open in a new tab).
  */

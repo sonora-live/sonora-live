@@ -11,6 +11,7 @@ import { settings, updateMidi } from '../app/settings.ts';
 import { isTouch } from '../app/platform.ts';
 import { KeyPointers, type Touch } from './key-pointers.ts';
 import { pressedIn, pressedWithSpace, typesText } from './keys.ts';
+import { takesTouches } from './common.tsx';
 import { ALL, around, HIGH, layout, LOW, shift, start, whitesFor } from './keys-layout.ts';
 import { lang, t, type Lang } from '../app/i18n.ts';
 
@@ -231,6 +232,7 @@ export function PianoKeys({ onClose }: { onClose: () => void }) {
       <div
         class="keyboard"
         ref={box}
+        {...takesTouches}
         onPointerDown={(e) => {
           // the first button only: another one opens a menu, which takes the release
           if (e.button !== 0) return;
@@ -298,6 +300,7 @@ function WholePiano({ first, count, roleOf }: { first: number; count: number; ro
       <div
         class="keys-whole"
         aria-hidden="true"
+        {...takesTouches}
         onPointerDown={(e) => {
           (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
           go(e);

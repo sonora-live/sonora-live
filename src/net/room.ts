@@ -197,6 +197,9 @@ export class Room {
   /** admitted newcomers not connected yet */
   private pending = new Map<string, { info: MemberInfo | null; at: number }>();
   private lastKnock = new Map<string, number>();
+  /** the half of the room we left for the other one, until we are in: a page of an older version, alone there now,
+   * would let us in again at once */
+  private leftBehind = new Set<string>();
 
   constructor(relay: Relay, self: MemberInfo, hooks: RoomHooks) {
     this.relay = relay;
@@ -260,6 +263,7 @@ export class Room {
 
   /** In the room; while alone there, say so now and then. */
   private inside(settling: 'connecting' | null): void {
+    this.leftBehind.clear();
     this.become({ at: 'in', settling });
     this.every(BEACON_EVERY_MS, () => this.beacon());
   }
@@ -358,6 +362,7 @@ export class Room {
     this.place?.unsubscribe();
     this.place = null;
     this.pending.clear();
+    this.leftBehind.clear();
     if (this.phase !== 'idle') this.become({ at: 'idle' });
   }
 
@@ -421,7 +426,7 @@ export class Room {
         const policy = validPolicy(m.policy);
         if (toMe) {
           // admitted (or, while alone in a room, merged into an existing group)
-          if (!policy) return;
+          if (!policy || this.leftBehind.has(from)) return;
           // (several may answer, and several hellos: only the first welcome counts)
           if (this.waiting()) {
             const unsure = new Set(Array.isArray(m.unsure) ? m.unsure.map(String) : []);
@@ -545,6 +550,7 @@ export class Room {
     }
     const hosted = has(ours, rules.host);
     if (hosted !== has(theirs, rules.host) ? hosted : earlier(leaderOf(ours)!, leaderOf(theirs)!)) return;
+    for (const m of ours) this.leftBehind.add(m.id);
     this.hooks.onGiveWay();
     this.join();
   }

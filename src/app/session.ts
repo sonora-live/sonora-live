@@ -365,6 +365,7 @@ export class Session {
         onJoined: (view) => this.announceJoin(view),
         onLeft: (info, how) => this.announceLeave(info, how),
         onGone: (id) => this.releasePeer(id),
+        askAgain: () => this.room.announce(),
         onLost: () => this.room.lost(),
         publish: (views) => (this.peers.value = views),
         now: () => Date.now(),
@@ -649,6 +650,8 @@ export class Session {
       void this.pollStats();
       if (++tick % 6 === 0) {
         this.sendRoster();
+        // (what everyone shares, once more: it was said when it changed, to those who were in reach then)
+        for (const l of this.parts.links()) l.sendControl({ t: 'policy', policy: this.policy.peek() });
         for (const tool of [this.backing, this.score, this.video, this.metronome]) tool.tell();
         // (how long ago one was last in it, should this page crash)
         this.markInLesson(true);
@@ -895,7 +898,7 @@ export class Session {
     link.sendControl(this.stateMessage());
     link.sendControl({ t: 'policy', policy: this.policy.peek() });
     // (in parts: a message larger than the browsers' limit would close the channel)
-    for (const messages of this.chat.history()) link.sendControl({ t: 'history', messages });
+    for (const messages of this.chat.history()) link.sendControl(this.history(messages));
     link.setParams(this.sendParams());
     this.sendRoster();
     this.endKnock(link.id);
@@ -1518,7 +1521,7 @@ export class Session {
         break;
       }
       case 'history': {
-        const news = this.chat.merge(msg.messages, this.selfId, this.visit?.enteredAt || Infinity);
+        const news = this.chat.merge(msg.messages, this.selfId, msg.now, this.visit?.enteredAt || Infinity);
         if (news.length) this.onIncomingChat(news.at(-1)!);
         break;
       }
@@ -1743,6 +1746,11 @@ export class Session {
 
   // =========================================================================================== chat
 
+  /** (what it says of time is by this browser's clock: `now` tells the others how far it is from theirs) */
+  private history(messages: unknown[]) {
+    return { t: 'history', messages, now: Date.now() };
+  }
+
   /**
    * Someone's connection is gone: what they wrote just before may have missed one of the others, who was out of reach
    * for a few seconds. Everyone passes it on (it waits in the connection for whoever is still out of reach).
@@ -1751,7 +1759,7 @@ export class Session {
     if (!this.visit) return;
     const since = Date.now() - LAST_WORDS_MS;
     for (const messages of this.chat.history((m) => m.from === id && m.ts > since))
-      for (const l of this.parts.links()) l.sendControl({ t: 'history', messages });
+      for (const l of this.parts.links()) l.sendControl(this.history(messages));
   }
 
   sendChat(text: string): void {

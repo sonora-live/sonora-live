@@ -79,6 +79,7 @@ export class Person implements Someone {
         onJoined: (v) => this.news.push(`${v.info.name} joined`),
         onLeft: (info, how) => this.news.push(how === 'left' ? `${info.name} left` : `lost ${info.name}`),
         onGone: () => {},
+        askAgain: () => this.room.announce(),
         onLost: () => this.room.lost(),
         publish: (views) => (this.views = views),
         now: () => Date.now(),

@@ -12,5 +12,7 @@ export default defineConfig({
   test: {
     include: ['tests/unit/**/*.test.ts'],
     environment: 'node',
+    // whole lessons take a few seconds each on a quiet machine, and it is not always quiet
+    testTimeout: 60_000,
   },
 });

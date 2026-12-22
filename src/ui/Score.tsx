@@ -25,6 +25,7 @@ import {
 import { session } from '../app/session.ts';
 import { t } from '../app/i18n.ts';
 import { log } from '../app/log.ts';
+import { takesTouches } from './common.tsx';
 import { drawStroke, drawText, INK_COLORS, type InkTool, type Stroke, type TextNote } from '../media/ink-core.ts';
 import { InkGesture } from '../media/ink-gesture.ts';
 import { pixelRatio } from '../media/canvas-size.ts';
@@ -499,6 +500,7 @@ export function ScoreView() {
           <canvas
             ref={liveCanvas}
             class="score-ink"
+            {...takesTouches}
             style={`width:${width}px;height:${height}px`}
             onPointerDown={down}
             onPointerMove={move}

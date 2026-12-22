@@ -134,6 +134,8 @@ export interface ParticipantsHost<L extends LinkLike> {
   onLeft(info: MemberInfo, how: Departure): void;
   /** release what this side held for them (their sound, notes they were holding) */
   onGone(id: string): void;
+  /** someone is here who thinks they are connected to us, and we took the room for empty: ask who is in it */
+  askAgain(): void;
   /** the connection to a member was lost for good (they did not say goodbye) */
   onLost(): void;
   /** the list the interface shows changed */
@@ -347,6 +349,9 @@ export class Participants<L extends LinkLike> {
       // that has no other end. Ours to begin again: our new offer replaces what they have. (Not when they reloaded:
       // then this was their old page, and the new one is on its way.) Shown once it works.
       const alive = d.check || d.description;
+      // (We have nobody at all, and never heard of them: we came in again while they were out of reach, and took the
+      // room for empty. They have been here all along, it is their room and their rules: we ask to come in.)
+      if (!link && alive && !this.people.size && !this.known.has(from)) return this.host.askAgain();
       if (!link && alive && p?.state !== 'awaiting' && this.host.acceptOffer(from))
         void this.open(p?.info ?? this.stranger(from), true, { quiet: !p });
       return;

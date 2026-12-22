@@ -128,7 +128,8 @@ describe('a lesson', () => {
       await pass(3000);
     }
     const again = ana.sent;
-    for (const kind of ['history', 'policy', 'state']) expect(again[kind], kind).toBe(before[kind]);
+    // (who may use the tools, and how many come in, is said every few seconds anyway)
+    for (const kind of ['history', 'state']) expect(again[kind], kind).toBe(before[kind]);
     expect(ben.chat.slice(-3)).toEqual(['Ana: Are you there? 0', 'Ana: Are you there? 1', 'Ana: Are you there? 2']);
   });
 

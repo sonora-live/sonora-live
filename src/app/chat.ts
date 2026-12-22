@@ -106,10 +106,14 @@ export class Chat {
     return parts;
   }
 
-  /** What someone else has of the chat. Returns what of it is news: said since `here`, when we came, by the others (we
-   * were out of reach at that moment). What was said before we came is only there to be read. */
-  merge(list: unknown, selfId: string, here = Infinity): ChatMessage[] {
+  /** What someone else has of the chat, and the time on their clock (`now`; a page of an older version does not say).
+   * Returns what of it is news: said since `here`, when we came, by the others (we were out of reach at that moment).
+   * What was said before we came is only there to be read. */
+  merge(list: unknown, selfId: string, now?: unknown, here = Infinity): ChatMessage[] {
     if (!Array.isArray(list)) return [];
+    // (two computers are easily minutes apart)
+    const known = typeof now === 'number' && Number.isFinite(now);
+    const apart = known ? Date.now() - now : 0;
     const have = new Set(this.messages.peek().map((m) => m.id));
     const add: ChatMessage[] = [];
     for (const x of list.slice(-150)) {
@@ -120,15 +124,15 @@ export class Chat {
         from: String(m.from),
         name: String(m.name).slice(0, 40),
         role: m.role === 'player' || m.role === 'observer' ? m.role : null,
-        // their clock may be ahead: never in the future, so it cannot jump above what is said next
-        ts: Math.min(Number(m.ts) || Date.now(), Date.now()),
+        // never in the future, so it cannot jump above what is said next
+        ts: Math.min(Number(m.ts) + apart || Date.now(), Date.now()),
         kind: 'text',
         text: m.text.slice(0, 4000),
         mine: m.from === selfId,
       });
     }
     if (add.length) this.messages.value = [...this.messages.peek(), ...add].sort((a, b) => a.ts - b.ts).slice(-500);
-    const news = add.filter((m) => !m.mine && m.ts > here);
+    const news = known ? add.filter((m) => !m.mine && m.ts > here) : [];
     if (news.length && !this.visible) this.unread.value = this.unread.peek() + news.length;
     return news;
   }

@@ -87,8 +87,11 @@ export class FakeSocket {
   }
 
   send(p: Uint8Array): void {
-    if (this.readyState !== 1 || this.dead || !this.page.reachable) return;
-    mqttParse(p.slice(), (type, _flags, body) => this.packet(type, body.slice()));
+    if (this.readyState !== 1 || this.dead) return;
+    mqttParse(p.slice(), (type, _flags, body) => {
+      // (what it listens to gets there in the end, or the connection breaks and the page says it again)
+      if (this.page.reachable || type === 8 || type === 10) this.packet(type, body.slice());
+    });
   }
 
   /** The broker's side. */

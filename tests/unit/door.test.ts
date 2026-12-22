@@ -106,6 +106,25 @@ describe('a room for two', () => {
     }
   });
 
+  it('two halves of it, one with a page of the release before: whoever gave way does not go back and forth', async () => {
+    const app = new App();
+    const [ana, ben] = await pair(app);
+    // (back from a long sleep, that release does not ask who is here, does not hear them say it, and stays)
+    const { room } = ben.session as unknown as { room: { phase: string; lost(): void; knock(why: string): void } };
+    const knock = room.knock.bind(room);
+    Object.assign(room, { lost() {}, onHere() {}, knock: (why: string) => room.phase !== 'in' && knock(why) });
+    const nap = ben.sleep(5 * 60_000);
+    await pass(65_000);
+    const cleo = await comes(app, 'Cleo', ana.code);
+    await pass(100_000);
+    const dan = await comes(app, 'Dan', ana.code);
+    await nap;
+    await pass(5 * 60_000);
+    expect(ana.sees('Cleo') && cleo.sees('Ana'), app.describe()).toBe(true);
+    expect(dan.session.roomPhase.peek(), app.describe()).toBe('knocking');
+    expect(app.paths.all.filter((c) => c.page === dan.page).length, app.describe()).toBeLessThan(4);
+  });
+
   it('is open at once to the next student when the last one said goodbye', async () => {
     const app = new App();
     const [ana, ben] = await pair(app);
@@ -114,6 +133,60 @@ describe('a room for two', () => {
     await pass(300);
     const cleo = await comes(app, 'Cleo', ana.code);
     expect(await app.until(() => ana.sees('Cleo') && cleo.sees('Ana'))).toBeLessThan(1500);
+  });
+});
+
+describe('the host', () => {
+  it('stays the host when the student leaves and comes back while their internet is gone', async () => {
+    for (const held of [true, false])
+      for (let i = 0; i < 24; i++) {
+        const [gone, leaves] = [8000 + 4000 * (i >> 1), i % 2 ? 6000 : 4000 * (i >> 1) + 5000];
+        const app = new App();
+        app.brokers.latency = 60;
+        app.paths.latency = 40;
+        const [ana, ben] = await pair(app);
+        await pass(3000);
+        if (held) ana.do((s) => s.setPolicy({ ...s.policy.peek(), controls: true }));
+        await pass(3000);
+        ana.page.online = false;
+        await pass(leaves);
+        ben.do((s) => s.leave());
+        await pass(1000);
+        ben.comeBack();
+        await pass(Math.max(0, gone - leaves - 1000));
+        ana.page.online = true;
+        ana.tell('window', 'online');
+        await pass(60_000);
+        const at = `gone for ${gone} ms, he left after ${leaves}\n${app.describe()}`;
+        expect(app.whole(), at).toBe(true);
+        const rules = [ana, ben].map((v) => v.session.policy.peek());
+        expect(
+          rules.map((p) => [p.host, p.controls]),
+          at,
+        ).toEqual(rules.map(() => [ana.session.selfId, held]));
+        App.over();
+      }
+  });
+
+  it('knows the limit someone set while they were out of reach, even when that person has left since', async () => {
+    const app = new App();
+    const [ana, ben] = await pair(app, { roomLimit: 3 });
+    const cleo = await comes(app, 'Cleo', ana.code);
+    await app.until(() => app.whole());
+    await pass(3000);
+    ana.page.online = false;
+    await pass(1000);
+    ben.do((s) => s.setPolicy({ locked: false, limit: 12 }));
+    await pass(1000);
+    ben.do((s) => s.leave());
+    app.people.delete('Ben');
+    await pass(2000);
+    ana.page.online = true;
+    ana.tell('window', 'online');
+    await app.until(() => ana.sees('Cleo') && cleo.sees('Ana'), 90_000);
+    await pass(15_000);
+    expect(cleo.session.policy.peek().locked).toBe(false);
+    expect(ana.session.policy.peek(), app.describe()).toEqual(cleo.session.policy.peek());
   });
 });
 

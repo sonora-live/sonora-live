@@ -85,6 +85,7 @@ function world(opts: { accept?: boolean } = {}) {
       onJoined: (v) => events.push(`joined ${v.info.name}`),
       onLeft: (i, how: Departure) => events.push(`${how} ${i.name}`),
       onGone: (id) => events.push(`gone ${id}`),
+      askAgain: () => events.push('asked who is here'),
       onLost: () => events.push('lost one'),
       publish: (v) => (views = v),
       now: () => now,
@@ -292,6 +293,8 @@ describe('the people in a lesson', () => {
   });
 
   it('someone we had given up on, back and still using the old connection, gets a new one from us', async () => {
+    await w.parts.signal('mia', offer('MIA', { cid: 'mia-1' }));
+    await w.connect(w.last(), 'Mia');
     await w.parts.signal('leo', offer('THEIRS', { cid: 'theirs-1' }));
     const old = w.last();
     await w.connect(old, 'Leo');
@@ -304,13 +307,24 @@ describe('the people in a lesson', () => {
     ])
       await w.parts.signal('leo', ask);
     await w.flush();
-    expect(w.links).toHaveLength(2);
+    expect(w.links).toHaveLength(3);
     expect(w.last().initiator).toBe(true);
     // on screen once it works
-    expect(w.views()[0].quiet).toBe(true);
+    expect(w.views()[1].quiet).toBe(true);
     await w.connect(w.last(), 'Leo');
-    expect(w.views()[0]).toMatchObject({ link: 'connected', info: { name: 'Leo' } });
-    expect(w.views()[0].quiet).toBeUndefined();
+    expect(w.views()[1]).toMatchObject({ link: 'connected', info: { name: 'Leo' } });
+    expect(w.views()[1].quiet).toBeUndefined();
+    expect(w.events).not.toContain('asked who is here');
+  });
+
+  it('with nobody else here, it is their room that goes on: we ask to come in, and get its rules', async () => {
+    await w.parts.signal('leo', offer('OLD', { cid: 'theirs-1', to: 'our-old-page' }));
+    await w.flush();
+    expect(w.links).toHaveLength(0);
+    expect(w.events).toEqual(['asked who is here']);
+    // (their answer brings our offer; theirs, should it come first, is taken)
+    await w.parts.signal('leo', offer('NEW', { cid: 'theirs-2' }));
+    expect(w.links).toHaveLength(1);
   });
 
   it('nobody is called back into a room that is full by now, nor when they said goodbye to an old page of ours', async () => {
@@ -482,14 +496,16 @@ describe('the people in a lesson', () => {
   });
 
   it('after our page was reloaded, someone still repairing the connection to the old one is called back', async () => {
+    await w.parts.signal('mia', offer('MIA', { cid: 'mia-1' }));
+    await w.connect(w.last(), 'Mia');
     await w.parts.signal('leo', offer('OLD', { cid: 'theirs-1', to: 'our-old-page' }));
     await w.flush();
     // their old offer goes nowhere; ours makes them replace that connection
-    expect(w.links).toHaveLength(1);
+    expect(w.links).toHaveLength(2);
     expect(w.last()).toMatchObject({ initiator: true, received: [] });
     // their fresh offer (no receiver named), should it cross ours, is for the same connection
     await w.parts.signal('leo', offer('NEW', { cid: 'theirs-2' }));
-    expect(w.links).toHaveLength(1);
+    expect(w.links).toHaveLength(2);
     expect(w.last().received).toHaveLength(1);
   });
 
@@ -509,6 +525,7 @@ describe('the people in a lesson', () => {
       onJoined: () => {},
       onLeft: () => {},
       onGone: () => {},
+      askAgain: () => {},
       onLost: () => {},
       publish: (v: PeerView[]) => (views = v),
       now: () => 0,
@@ -549,6 +566,7 @@ describe('the people in a lesson', () => {
         onJoined: () => {},
         onLeft: () => {},
         onGone: () => {},
+        askAgain: () => {},
         onLost: () => {},
         publish: () => {},
         now: () => 0,

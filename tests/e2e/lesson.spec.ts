@@ -1861,7 +1861,12 @@ test('YouTube together: shared by one, playing in time on both sides', async ({ 
   await expect.poll(() => pos(b), { timeout: 10_000 }).toBeGreaterThan(1);
   // both at the same place (within a seek's threshold and the way between them)
   await a.waitForTimeout(1500);
-  const [pa, pb] = await Promise.all([pos(a), pos(b)]);
+  // (each with the time of its answer: on a busy machine one page answers a fifth of a second after the other)
+  const [pa, pb] = await Promise.all(
+    [a, b].map((p) =>
+      p.evaluate(() => ((window as unknown as V).sonora.video.currentTime() ?? -1) - Date.now() / 1000),
+    ),
+  );
   // he plays it as late as her sound reaches him: in time with her, as he hears her
   const delay = await b.evaluate(() => (window as unknown as V).sonora.video.delay.value / 1000);
   console.log('youtube positions', pa, pb, 'his delay', delay);

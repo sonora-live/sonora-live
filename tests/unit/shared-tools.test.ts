@@ -957,6 +957,10 @@ describe('the score', () => {
     await wait(100);
     expect(s.score.live.value).toEqual([]);
     expect([...t.score.ink.value, ...s.score.ink.value]).toEqual([]);
+    // (a palm on the glass before the pen, at each line written: the ink must not all be sent again each time)
+    const sent = [t, s].map((p) => vi.spyOn(p.score as unknown as { sendInk(): void }, 'sendInk'));
+    await w.sayAgain(6);
+    for (const spy of sent) expect(spy).not.toHaveBeenCalled();
   });
 
   it('nothing is written on a score that was just closed', async () => {
