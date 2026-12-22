@@ -1,6 +1,7 @@
 // What the shared music tools (the backing track, the metronome) need to play in time with one performer: how long
 // a message from someone takes to arrive, and how long that person's sound takes to reach this side's ears.
 
+import { signal } from '@preact/signals';
 import { engine } from '../media/engine.ts';
 import { settings } from './settings.ts';
 import type { PeerView } from './participants.ts';
@@ -14,22 +15,44 @@ export function oneWay(peers: PeerView[], id: string): number {
 /**
  * How long the sound of `ref` takes to reach this side's ears (ms): their microphone's way out (as they said),
  * the network, this side's jitter buffer and its speakers. Their own speakers do not count: each side schedules
- * what it plays for the moment it is heard. 0 for this side itself, or when `ref` is not connected.
+ * what it plays for the moment it is heard. 0 for this side itself, or when `ref` has left; null while it cannot be
+ * known (their connection is being repaired, or has only just opened).
  */
-export function soundDelayFrom(peers: PeerView[], selfId: string, ref: string): number {
+export function soundDelayFrom(peers: PeerView[], selfId: string, ref: string): number | null {
   if (ref === selfId) return 0;
-  const p = peers.find((x) => x.id === ref && x.link === 'connected');
-  if (!p?.stats || p.stats.rtt === null) return 0;
+  const p = peers.find((x) => x.id === ref);
+  if (!p) return 0;
+  if (p.link !== 'connected' || !p.stats || p.stats.rtt === null) return null;
   // their own measured extra (their speakers and microphone, Bluetooth headphones): they hear the track and play
-  // along that much later; and what this listener set by ear for them
+  // along that much later
   const ms =
-    (p.remote?.sendMs ?? 20) +
-    (p.remote?.hearExtra ?? 0) +
-    p.stats.rtt / 2 +
-    p.stats.bufferMs +
-    engine.outputLatencyMs +
-    nudgeFor(p.info.name);
+    (p.remote?.sendMs ?? 20) + (p.remote?.hearExtra ?? 0) + p.stats.rtt / 2 + p.stats.bufferMs + engine.outputLatencyMs;
   return Math.max(1, ms);
+}
+
+/** a change smaller than this is the network's wobble (ms) */
+const STEADY_MS = 12;
+
+/**
+ * How much later than the one it is in time with a tool plays here, kept steady: it follows the network only when that
+ * moved by more than a few ms, and stays as it is while it cannot be known (a short dropout must not make the clicks
+ * and the track jump, and jump back). What this listener set by ear for that person comes on top, exactly.
+ */
+export class SoundDelay {
+  readonly ms = signal(0);
+  private ref = '';
+  private measured = 0;
+
+  follow(peers: PeerView[], selfId: string, ref: string): number {
+    const now = soundDelayFrom(peers, selfId, ref);
+    if (now !== null && (now === 0 || ref !== this.ref || Math.abs(now - this.measured) > STEADY_MS)) {
+      this.ref = ref;
+      this.measured = now;
+    }
+    const byEar = nudgeFor(peers.find((p) => p.id === ref)?.info.name);
+    this.ms.value = this.measured && Math.max(1, Math.round(this.measured + byEar));
+    return this.ms.peek();
+  }
 }
 
 /** the largest change set by ear (ms, either way) */

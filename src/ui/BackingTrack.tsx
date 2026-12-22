@@ -26,6 +26,7 @@ import { trackOpen } from './state.ts';
 import { HeldNote } from './Host.tsx';
 import { Recent } from './Library.tsx';
 import { InTimeHere } from './Nudge.tsx';
+import { SeekBar } from './SeekBar.tsx';
 import { VideoControls, ytFormOpen } from './Video.tsx';
 
 const ACCEPT = 'audio/*,.mp3,.wav,.flac,.ogg,.opus,.m4a,.aac,.aif,.aiff';
@@ -41,11 +42,11 @@ export function BackingPlayer() {
   const vol = settings.value.backingVolume;
   // (read here so the panel follows the host taking or giving back the controls)
   const held = session.controlsHeld.value;
-  const videoOn = !!session.video.shared.value?.id;
+  const videoOn = !!session.video.shared.value.id;
   const can = b.canControl && !held;
   const self = session.selfId;
   const file = useRef<HTMLInputElement>(null);
-  const active = !!tr && !!s && s.id === tr.id;
+  const active = !!tr && s.id === tr.id;
   const loop = active ? s.loop : null;
   const musicians = [
     { id: self, name: t('Me') },
@@ -53,7 +54,7 @@ export function BackingPlayer() {
       .filter((p) => p.link === 'connected' && p.info.role === 'player')
       .map((p) => ({ id: p.id, name: p.info.name })),
   ];
-  const ref = s?.ref ?? self;
+  const ref = s.ref || self;
   const refGone = active && !musicians.some((m) => m.id === ref);
   const pick = () => file.current?.click();
   const pct = (x: number) => (dur > 0 ? `${(Math.max(0, Math.min(dur, x)) / dur) * 100}%` : '0%');
@@ -68,14 +69,14 @@ export function BackingPlayer() {
         hidden
         onChange={(e) => {
           const f = (e.currentTarget as HTMLInputElement).files?.[0];
-          if (f) b.load(f);
+          if (f) void b.load(f);
           (e.currentTarget as HTMLInputElement).value = '';
         }}
       />
       <HeldNote />
       {/* a shared video's controls first; the field to share one opens under its button */}
       {videoOn && <VideoControls />}
-      {can && !tr && !incoming && !s?.id && <Recent kind="track" onOpen={(f) => b.load(f)} />}
+      {can && !tr && !incoming && !s.id && <Recent kind="track" onOpen={(f) => void b.load(f)} />}
       <div class="track-row">
         <FileMusic class="track-ico" />
         <div class="track-name" title={tr?.name}>
@@ -83,7 +84,7 @@ export function BackingPlayer() {
             tr.name
           ) : incoming ? (
             t('Receiving {file} · {pct}%', { file: incoming.name, pct: Math.round(incoming.progress * 100) })
-          ) : s?.id ? (
+          ) : s.id ? (
             t('Waiting for the track…')
           ) : videoOn ? (
             ''
@@ -96,7 +97,7 @@ export function BackingPlayer() {
             <Upload /> {tr ? t('Change') : t('Load a track')}
           </button>
         )}
-        {can && !tr && !s?.id && !videoOn && (
+        {can && !tr && !s.id && !videoOn && (
           <button
             class={`btn btn-sm btn-ghost ${ytFormOpen.value ? 'on' : ''}`}
             onClick={() => (ytFormOpen.value = !ytFormOpen.value)}
@@ -154,16 +155,15 @@ export function BackingPlayer() {
               {loop && (
                 <i class="track-loop" style={{ left: pct(loop.a), width: `calc(${pct(loop.b)} - ${pct(loop.a)})` }} />
               )}
-              <input
+              <SeekBar
                 class="range"
-                type="range"
-                min={0}
                 max={dur || 1}
                 step={0.1}
                 value={pos}
                 disabled={!can || !dur}
-                onChange={(e) => b.seek(Number((e.currentTarget as HTMLInputElement).value))}
-                aria-label={t('Position')}
+                onSeek={(p) => b.seek(p)}
+                label={t('Position')}
+                testid="track-seek"
               />
             </div>
             <span class="track-time">{clockOf(dur)}</span>

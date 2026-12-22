@@ -22,6 +22,7 @@ interface StretchNode extends AudioWorkletNode {
   }): Promise<unknown>;
   addBuffers(buffers: Float32Array[], transfer?: Transferable[]): Promise<number>;
   dropBuffers(): Promise<unknown>;
+  configure(o: Record<string, never>): Promise<unknown>;
   latency(): Promise<number>;
 }
 
@@ -35,15 +36,45 @@ interface Segment {
   loop: Loop | null;
 }
 
+type MakeNode = (ctx: BaseAudioContext, o?: AudioWorkletNodeOptions) => Promise<StretchNode>;
+
 /** the library, loaded the first time a track plays (it is mostly its WebAssembly) */
-let lib: Promise<(ctx: BaseAudioContext, o?: AudioWorkletNodeOptions) => Promise<StretchNode>> | null = null;
-const load = () => (lib ??= import('signalsmith-stretch').then((m) => m.default as never));
+let lib: Promise<MakeNode> | null = null;
+function load(): Promise<MakeNode> {
+  lib ??= import('signalsmith-stretch').then(
+    (m) => m.default as never,
+    (e) => {
+      // the network was away for a moment: the next track tries again
+      lib = null;
+      throw e;
+    },
+  );
+  return lib;
+}
+
+/** The node of a track that is over, for the next one: the library never ends a node, so one per track would pile up
+ * (each keeps its WebAssembly, and Firefox keeps running them all). */
+let spare: { ctx: BaseAudioContext; node: StretchNode } | null = null;
+
+async function nodeFor(ctx: AudioContext): Promise<StretchNode> {
+  const make = await load();
+  if (spare?.ctx === ctx) {
+    const { node } = spare;
+    spare = null;
+    // set up again, or it would begin with the last tenth of a second of the track before
+    await node.configure({});
+    return node;
+  }
+  // its usual layout (one input, unused here: it plays from its buffers; without one it stays silent)
+  return make(ctx, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
+}
 
 export class StretchPlayer {
   readonly duration: number;
   /** the node's own delay (s): changes are scheduled at least this far ahead */
   readonly latency: number;
   private seg: Segment | null = null;
+  private over = false;
 
   private constructor(
     private ctx: AudioContext,
@@ -58,10 +89,10 @@ export class StretchPlayer {
 
   /** Decode `data` and get it ready to play into `dest`. */
   static async create(ctx: AudioContext, data: ArrayBuffer, dest: AudioNode): Promise<StretchPlayer> {
-    const [buffer, make] = await Promise.all([ctx.decodeAudioData(data), load()]);
+    const [buffer] = await Promise.all([ctx.decodeAudioData(data), load()]);
+    // (after decoding: a file this browser cannot play leaves no node behind)
+    const node = await nodeFor(ctx);
     const channels = Math.min(2, buffer.numberOfChannels);
-    // its usual layout (one input, unused here: it plays from its buffers; without one it stays silent)
-    const node = await make(ctx, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
     const bufs = Array.from({ length: channels }, (_, c) => buffer.getChannelData(c).slice());
     await node.addBuffers(
       bufs,
@@ -130,6 +161,8 @@ export class StretchPlayer {
   }
 
   dispose(): void {
+    if (this.over) return;
+    this.over = true;
     this.stop();
     try {
       this.node.disconnect();
@@ -138,5 +171,6 @@ export class StretchPlayer {
       // already
     }
     void this.node.dropBuffers();
+    spare ??= { ctx: this.ctx, node: this.node };
   }
 }

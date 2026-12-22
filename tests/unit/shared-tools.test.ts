@@ -1,0 +1,936 @@
+// The shared tools of a whole lesson, in memory: several people with their own backing track, metronome, score and
+// video, talking over links that open, drop and come back. Only the browser's parts (sound, PDF, storage) are played
+// by stand-ins.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const h = vi.hoisted(() => {
+  const g = globalThis as Record<string, unknown>;
+  g.document ??= { title: '', hidden: false, addEventListener() {}, documentElement: {} };
+  return {
+    ctxState: 'running',
+    voices: [] as { log: { kind: string; at: number }[]; waiting: number }[],
+    toasts: [] as { title: string; body?: string; action?: { label: string; run(): void } }[],
+    /** files this browser cannot open */
+    unreadable: new Set<string>(),
+    /** how long a file's sound is, by its name (seconds) */
+    lengths: new Map<string, number>(),
+  };
+});
+
+vi.mock('../../src/media/engine.ts', () => {
+  const ctx = {
+    get state() {
+      return h.ctxState;
+    },
+    get currentTime() {
+      return performance.now() / 1000;
+    },
+    getOutputTimestamp: () => ({ contextTime: performance.now() / 1000, performanceTime: performance.now() }),
+  };
+  return { engine: { ensure: () => ctx, ctx, trackBus: {}, outputLatencyMs: 20 } };
+});
+vi.mock('../../src/media/clicks.ts', () => ({
+  ClickVoice: class {
+    log: { kind: string; at: number }[] = [];
+    waiting = 0;
+    constructor() {
+      h.voices.push(this);
+    }
+    play(kind: string, t: number) {
+      this.log.push({ kind, at: t * 1000 });
+      this.waiting++;
+    }
+    cancel() {
+      this.waiting = 0;
+    }
+    setVolume() {}
+    dispose() {}
+  },
+}));
+vi.mock('../../src/media/stretch.ts', () => ({
+  StretchPlayer: class P {
+    seg: { at: number; input: number; rate: number } | null = null;
+    duration = 240;
+    static async create(_ctx: unknown, data: ArrayBuffer) {
+      if (h.unreadable.has(new TextDecoder().decode(data).split('|')[0])) throw new Error('cannot decode');
+      return new P();
+    }
+    earliest() {
+      return performance.now() + 150;
+    }
+    toPerf(t: number) {
+      return t;
+    }
+    get playing() {
+      return !!this.seg;
+    }
+    get current() {
+      return this.seg;
+    }
+    positionAt(perf: number) {
+      const s = this.seg;
+      if (!s) return null;
+      return perf < s.at ? s.input : s.input + ((perf - s.at) / 1000) * s.rate;
+    }
+    play(at: number, input: number, rate: number) {
+      this.seg = { at, input, rate };
+    }
+    stop() {
+      this.seg = null;
+    }
+    setVolume() {}
+    dispose() {
+      this.seg = null;
+    }
+  },
+}));
+vi.mock('../../src/media/track-length.ts', () => ({
+  MAX_TRACK_MINUTES: 15,
+  lengthOf: async (b: Blob) => h.lengths.get((await b.text()).split('|')[0]) ?? null,
+}));
+vi.mock('../../src/media/library.ts', () => ({ keep: async () => {} }));
+vi.mock('../../src/media/pdf.ts', () => ({
+  isPdf: () => true,
+  isImage: () => false,
+  openScore: async (b: Blob) => {
+    if (h.unreadable.has((await b.text()).split('|')[0])) throw new Error('cannot read');
+    return { pages: 10, close() {}, aspect: () => 1.4 };
+  },
+}));
+vi.mock('../../src/media/pdf-export.ts', () => ({
+  annotatedName: (n: string) => n,
+  exportAnnotated: async () => {
+    throw new Error('no memory for the page');
+  },
+}));
+vi.mock('../../src/app/notify.ts', () => ({ toast: (x: (typeof h.toasts)[0]) => void h.toasts.push(x) }));
+
+const { BackingTrack } = await import('../../src/app/backing.ts');
+const { Score } = await import('../../src/app/score.ts');
+const { SharedVideo } = await import('../../src/app/youtube.ts');
+const { Metronome } = await import('../../src/app/metronome.ts');
+const { settings } = await import('../../src/app/settings.ts');
+type YtPlayer = import('../../src/app/youtube.ts').YtPlayer;
+const { timelinePos } = await import('../../src/media/backing-core.ts');
+type FileMeta = import('../../src/app/shared-file.ts').FileMeta;
+type FileHost = import('../../src/app/shared-file.ts').FileHost;
+
+type Role = 'player' | 'observer';
+type Msg = Record<string, unknown>;
+
+interface Person {
+  id: string;
+  role: Role;
+  /** a phone used as this person's camera */
+  of?: string;
+  backing: InstanceType<typeof BackingTrack>;
+  score: InstanceType<typeof Score>;
+  video: InstanceType<typeof SharedVideo>;
+  metronome: InstanceType<typeof Metronome>;
+  chat: string[];
+}
+
+class Lesson {
+  people = new Map<string, Person>();
+  /** pairs whose connection is being repaired */
+  down = new Set<string>();
+  /** the host holds the controls */
+  host: string | null = null;
+  /** ms, one way */
+  way = 10;
+  /** how long a file takes */
+  fileMs = 200;
+  /** files that arrived whole, "from>to kind" */
+  files: string[] = [];
+  /** files that were started and stopped */
+  stopped: string[] = [];
+  /** the largest message sent */
+  largest = 0;
+
+  private pair = (a: string, b: string) => [a, b].sort().join('|');
+  private open = (a: string, b: string) => !this.down.has(this.pair(a, b)) && this.people.has(a) && this.people.has(b);
+  private others = (id: string) => [...this.people.values()].filter((p) => p.id !== id);
+
+  /** Someone comes in (again, with the same id: they reloaded the page). */
+  join(id: string, role: Role = 'player', of?: string): Person {
+    if (this.people.has(id)) this.leave(id);
+    const chat: string[] = [];
+    const host: Omit<FileHost, 'sendFile'> = {
+      selfId: () => id,
+      observer: () => role === 'observer',
+      note: (text) => void chat.push(text),
+      mayControl: (who) => !this.host || who === this.host || !this.people.has(this.host),
+      peers: () =>
+        this.others(id).map((p) => ({
+          id: p.id,
+          link: this.open(id, p.id) ? 'connected' : 'reconnecting',
+          info: { id: p.id, name: p.id, role: p.role, of: p.of },
+          stats: this.open(id, p.id) ? { rtt: this.way * 2, bufferMs: 40 } : null,
+          remote: { sendMs: 20 },
+        })) as never,
+      send: (msg, to) => {
+        const text = JSON.stringify(msg);
+        this.largest = Math.max(this.largest, text.length);
+        for (const p of this.others(id))
+          if ((!to || p.id === to) && this.open(id, p.id))
+            this.later(id, p, () => this.deliver(id, p, JSON.parse(text)));
+      },
+      askFile: (to, what, file) => {
+        const p = this.people.get(to);
+        if (!p || !this.open(id, to)) return false;
+        this.later(id, p, () => this.deliver(id, p, { t: 'need', what, id: file }));
+        return true;
+      },
+    };
+    const sendFile = (kind: 'backing' | 'score') => (meta: FileMeta, blob: Blob, to?: string) => {
+      const p = this.people.get(to!);
+      if (!p || !this.open(id, p.id)) return () => {};
+      let on = true;
+      const end = (whole: boolean) => {
+        if (!on) return;
+        on = false;
+        clearTimeout(t);
+        this.running.delete(stop);
+        if (this.people.get(p.id) !== p) return;
+        this[whole ? 'files' : 'stopped'].push(`${id}>${p.id} ${kind}`);
+        p[kind].received(id, meta, whole ? blob : null);
+      };
+      const stop = () => end(false);
+      const t = setTimeout(() => end(true), this.fileMs);
+      this.running.set(stop, this.pair(id, p.id));
+      this.later(id, p, () => on && p[kind].receiving(id, meta));
+      return stop;
+    };
+    const me: Person = {
+      id,
+      role,
+      of,
+      chat,
+      backing: new BackingTrack({ ...host, sendFile: sendFile('backing') }),
+      score: new Score({ ...host, sendFile: sendFile('score') }),
+      video: new SharedVideo(host),
+      metronome: new Metronome(host),
+    };
+    this.people.set(id, me);
+    for (const p of this.others(id)) this.connected(id, p.id);
+    return me;
+  }
+
+  private running = new Map<() => void, string>();
+
+  private later(from: string, p: Person, f: () => void): void {
+    setTimeout(() => this.people.get(p.id) === p && this.open(from, p.id) && f(), this.way);
+  }
+
+  private deliver(from: string, p: Person, m: Msg): void {
+    const t = String(m.t);
+    if (t === 'need') (m.what === 'track' ? p.backing : p.score).onNeed(from, String(m.id));
+    else if (t.startsWith('bt')) p.backing.onControl(from, m);
+    else if (t.startsWith('mt')) p.metronome.onControl(from, m);
+    else if (t.startsWith('sc')) p.score.onControl(from, m);
+    else p.video.onControl(from, m);
+  }
+
+  private connected(a: string, b: string): void {
+    for (const [x, y] of [
+      [a, b],
+      [b, a],
+    ])
+      for (const k of ['backing', 'score', 'video', 'metronome'] as const) this.people.get(x)![k].onConnected(y);
+  }
+
+  /** The connection between two people breaks: what was being sent between them is lost. */
+  drop(a: string, b: string): void {
+    this.down.add(this.pair(a, b));
+    for (const [stop, pair] of [...this.running]) if (pair === this.pair(a, b)) stop();
+  }
+
+  repair(a: string, b: string): void {
+    this.down.delete(this.pair(a, b));
+    this.connected(a, b);
+  }
+
+  leave(id: string): void {
+    const gone = this.people.get(id)!;
+    for (const [stop, pair] of [...this.running]) if (pair.split('|').includes(id)) stop();
+    this.people.delete(id);
+    for (const k of ['backing', 'score', 'video', 'metronome'] as const) gone[k].clear();
+    for (const p of this.people.values()) {
+      p.backing.peerGone(id);
+      p.score.peerGone(id);
+    }
+  }
+
+  end(): void {
+    for (const id of [...this.people.keys()]) this.leave(id);
+  }
+}
+
+const track = (name = 'song') => new File([`${name}|${'x'.repeat(500)}`], `${name}.mp3`, { type: 'audio/mpeg' });
+const pdf = (name = 'etude') => new File([`${name}|${'x'.repeat(500)}`], `${name}.pdf`, { type: 'application/pdf' });
+const stroke = (id: string, by: string, page = 0, pts = [0.1, 0.1, 0.2, 0.2]) =>
+  ({ id, by, page, tool: 'pen', color: '#111111', width: 0.003, pts }) as const;
+const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+const metronome = (patch: object) => {
+  settings.value = { ...settings.value, metronome: { ...settings.value.metronome, ...patch } };
+};
+
+let w: Lesson;
+beforeEach(() => {
+  vi.useFakeTimers();
+  h.ctxState = 'running';
+  h.voices.length = 0;
+  h.toasts.length = 0;
+  h.unreadable.clear();
+  h.lengths.clear();
+  settings.value = { ...settings.value, nudge: {} };
+  metronome({ countIn: false, bpm: 100, beats: 4 });
+  w = new Lesson();
+});
+afterEach(() => {
+  w.end();
+  vi.useRealTimers();
+});
+
+describe('the track and the score reach everyone', () => {
+  const has = (p: Person) => [p.backing.track.value?.name ?? null, p.score.file.value?.name ?? null];
+  const both = ['song.mp3', 'etude.pdf'];
+  const share = async (p: Person) => {
+    void p.backing.load(track());
+    p.score.load(pdf());
+    await wait(400);
+  };
+
+  it('to those here, once', async () => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    const p = w.join('parent', 'observer');
+    await share(t);
+    expect(has(s)).toEqual(both);
+    expect(has(p)).toEqual(both);
+    await wait(30_000);
+    expect(w.files.sort()).toEqual(
+      ['teacher>parent backing', 'teacher>parent score', 'teacher>student backing', 'teacher>student score'].sort(),
+    );
+    expect(s.chat.filter((x) => /shared a/.test(x))).toHaveLength(2);
+  });
+
+  it('to a student who joins or reloads after', async () => {
+    const t = w.join('teacher');
+    await share(t);
+    let s = w.join('student');
+    await wait(1000);
+    expect(has(s)).toEqual(both);
+    s = w.join('student');
+    await wait(1000);
+    expect(has(s)).toEqual(both);
+  });
+
+  it('back to the teacher who opened them and reloaded, from the student', async () => {
+    const s = w.join('student');
+    await share(w.join('teacher'));
+    s.score.add(stroke('k', 'student'));
+    const t = w.join('teacher');
+    await wait(1000);
+    expect(has(t)).toEqual(both);
+    expect(t.score.ink.value.map((k) => k.id)).toEqual(['k']);
+  });
+
+  it('to a newcomer once the one who opened them left, whoever else is there', async () => {
+    for (const ids of ['abcd', 'dcba', 'bdac', 'cadb']) {
+      const [owner, x, y, late] = ids;
+      const l = (w = new Lesson());
+      const o = l.join(owner);
+      l.join(x);
+      l.join(y);
+      await share(o);
+      l.leave(owner);
+      l.files.length = 0;
+      const n = l.join(late);
+      await wait(1000);
+      expect(has(n), ids).toEqual(both);
+      expect(l.files, ids).toHaveLength(2);
+      l.end();
+    }
+  });
+
+  it('from an observer too, when only they have them', async () => {
+    const o = w.join('parent', 'observer');
+    await share(w.join('teacher'));
+    expect(has(o)).toEqual(both);
+    w.leave('teacher');
+    expect(has(w.join('teacher'))).toEqual([null, null]);
+    await wait(1000);
+    expect(has(w.people.get('teacher')!)).toEqual(both);
+  });
+
+  it('nothing is sent again when a connection comes back', async () => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    await share(t);
+    expect(w.files).toHaveLength(2);
+    for (let i = 0; i < 3; i++) {
+      w.drop('teacher', 'student');
+      await wait(3000);
+      w.repair('teacher', 'student');
+      await wait(5000);
+    }
+    expect(w.files).toHaveLength(2);
+    expect(has(s)).toEqual(both);
+  });
+
+  it('a file cut off halfway is asked for again', async () => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    w.fileMs = 5000;
+    void t.backing.load(track());
+    await wait(2000);
+    expect(s.backing.incoming.value?.name).toBe('song.mp3');
+    w.drop('teacher', 'student');
+    expect(s.backing.incoming.value).toBeNull();
+    await wait(2000);
+    w.repair('teacher', 'student');
+    await wait(10_000);
+    expect(s.backing.track.value?.name).toBe('song.mp3');
+  });
+
+  it('from someone else when the one sending it leaves halfway', async () => {
+    const t = w.join('teacher');
+    const s1 = w.join('ana');
+    void t.backing.load(track());
+    await wait(500);
+    w.fileMs = 5000;
+    const s2 = w.join('ben');
+    await wait(1000);
+    expect(s2.backing.incoming.value).not.toBeNull();
+    w.leave(s2.backing.incoming.value!.from);
+    await wait(12_000);
+    expect(s2.backing.track.value?.name).toBe('song.mp3');
+    void s1;
+  });
+
+  it('a track replaced or removed is no longer sent', async () => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    w.fileMs = 5000;
+    void t.backing.load(track('first'));
+    await wait(1000);
+    void t.backing.load(track('second'));
+    await wait(100);
+    expect(w.stopped).toEqual(['teacher>student backing']);
+    await wait(6000);
+    expect(s.backing.track.value?.name).toBe('second.mp3');
+    expect(w.files).toEqual(['teacher>student backing']);
+    void t.backing.load(track('third'));
+    await wait(1000);
+    t.backing.remove();
+    await wait(6000);
+    expect(w.files).toHaveLength(1);
+    expect(s.backing.track.value).toBeNull();
+    expect(s.backing.shared.value.id).toBeNull();
+  });
+
+  it('not to a phone used as a camera', async () => {
+    const t = w.join('teacher');
+    w.join('phone', 'player', 'teacher');
+    await share(t);
+    expect(w.files).toEqual([]);
+    // and nobody is asked to be in time with it
+    expect(t.backing.shared.value.ref).toBe('teacher');
+  });
+
+  it('a removal missed during a dropout is learnt after it', async () => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    await share(t);
+    w.drop('teacher', 'student');
+    t.backing.remove();
+    t.score.close();
+    await wait(100);
+    expect(has(s)).toEqual(both);
+    w.repair('teacher', 'student');
+    await wait(100);
+    expect(has(s)).toEqual([null, null]);
+    expect(has(t)).toEqual([null, null]);
+  });
+
+  it('a track the teacher’s own browser cannot play is taken back', async () => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    h.unreadable.add('song');
+    void t.backing.load(track());
+    await wait(1000);
+    expect(h.toasts.map((x) => x.title)).toContain('This browser cannot play song.mp3');
+    expect(t.backing.shared.value.id).toBeNull();
+    expect(s.backing.shared.value.id).toBeNull();
+    expect(w.files).toEqual([]);
+  });
+
+  it('a track too long for this device’s memory is not opened, and says why', async () => {
+    const t = w.join('teacher');
+    h.lengths.set('song', 16 * 60);
+    void t.backing.load(track());
+    await wait(1000);
+    expect(t.backing.shared.value.id).toBeNull();
+    expect(h.toasts.map((x) => x.title)).toEqual(['This track is too long']);
+    h.lengths.set('song', 14 * 60);
+    void t.backing.load(track());
+    await wait(1000);
+    expect(t.backing.duration.value).toBeGreaterThan(0);
+  });
+});
+
+describe('who may change what everyone shares', () => {
+  it('while the host holds the controls, someone who joins still gets what a student had set', async () => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    t.score.load(pdf());
+    await wait(400);
+    s.score.setPage(5);
+    s.metronome.start();
+    t.score.add(stroke('k', 'teacher', 5));
+    await wait(100);
+    w.host = 'teacher';
+    const again = w.join('student');
+    await wait(400);
+    expect(again.score.shared.value.page).toBe(5);
+    expect(again.score.ink.value).toHaveLength(1);
+    expect(again.metronome.shared.value.running).toBe(true);
+  });
+
+  it('the host who reloads while holding the controls gets the lesson back, and can go on', async () => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    t.score.load(pdf());
+    await wait(400);
+    for (const p of [1, 2, 3]) t.score.setPage(p);
+    await wait(50);
+    w.host = 'teacher';
+    const back = w.join('teacher');
+    await wait(400);
+    expect(back.score.shared.value.page).toBe(3);
+    back.score.setPage(4);
+    await wait(50);
+    expect(s.score.shared.value.page).toBe(4);
+  });
+
+  it('a student’s change made as the host takes the controls does not leave two versions of the lesson', async () => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    t.metronome.setBpm(90);
+    await wait(50);
+    s.metronome.setBpm(120);
+    w.host = 'teacher';
+    await wait(100);
+    expect(t.metronome.shared.value.bpm).toBe(90);
+    expect(s.metronome.shared.value.bpm).toBe(90);
+    s.metronome.setBpm(140);
+    await wait(100);
+    expect(t.metronome.shared.value.bpm).toBe(90);
+  });
+
+  it('when only observers stayed, the teacher who comes back is followed again', async () => {
+    const o = w.join('parent', 'observer');
+    const t = w.join('teacher');
+    t.metronome.setBpm(90);
+    t.metronome.setBpm(80);
+    t.score.load(pdf());
+    await wait(400);
+    for (const p of [1, 2, 3]) t.score.setPage(p);
+    await wait(50);
+    const back = w.join('teacher');
+    await wait(400);
+    expect(back.score.shared.value.page).toBe(3);
+    back.metronome.start();
+    back.score.load(pdf('next'));
+    await wait(400);
+    expect(o.metronome.shared.value.running).toBe(true);
+    expect(o.score.file.value?.name).toBe('next.pdf');
+  });
+
+  it('an observer changes nothing', async () => {
+    const t = w.join('teacher');
+    const o = w.join('parent', 'observer');
+    await wait(50);
+    o.metronome.setBpm(200);
+    expect(o.metronome.shared.value.ver).toBe(0);
+    t.metronome.onControl('parent', { t: 'mt', running: true, bpm: 200, ver: 9, by: 'parent' });
+    expect(t.metronome.shared.value.running).toBe(false);
+  });
+
+  it('two changes at the same moment end the same for everyone', async () => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    t.metronome.setBpm(90);
+    s.metronome.setBpm(120);
+    void t.backing.load(track('hers'));
+    void s.backing.load(track('his'));
+    await wait(1000);
+    expect(t.metronome.shared.value.bpm).toBe(s.metronome.shared.value.bpm);
+    expect(t.backing.track.value?.name).toBe(s.backing.track.value?.name);
+    expect(t.backing.track.value).not.toBeNull();
+  });
+});
+
+describe('in time', () => {
+  const videoAt = (p: Person) => timelinePos({ ...p.video.shared.value, loop: null, duration: 0 }, performance.now());
+
+  it('a student who joins five minutes into a video is where everyone is', async () => {
+    const t = w.join('teacher');
+    t.video.open('dQw4w9WgXcQ');
+    t.video.play();
+    await wait(300_000);
+    const s = w.join('student');
+    await wait(50);
+    expect(Math.abs(videoAt(t) - videoAt(s))).toBeLessThan(0.05);
+  });
+
+  it('a video follows the one who pressed Play as their clocks drift', async () => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    t.video.open('dQw4w9WgXcQ');
+    t.video.play();
+    await wait(1000);
+    const { ver } = t.video.shared.value;
+    s.video.onControl('teacher', { t: 'yt-at', id: 'dQw4w9WgXcQ', ver: ver - 1, pos: 100 });
+    s.video.onControl('someone', { t: 'yt-at', id: 'dQw4w9WgXcQ', ver, pos: 100 });
+    expect(videoAt(s)).toBeLessThan(5);
+    s.video.onControl('teacher', { t: 'yt-at', id: 'dQw4w9WgXcQ', ver, pos: 100 });
+    expect(videoAt(s)).toBeCloseTo(100.01, 1);
+  });
+
+  it('after a slow count-in the track starts at the same moment on both sides', async () => {
+    metronome({ countIn: true, bpm: 40, beats: 4 });
+    const t = w.join('teacher');
+    const s = w.join('student');
+    void t.backing.load(track());
+    await wait(500);
+    t.backing.play();
+    await wait(50);
+    expect(Math.abs(t.backing.shared.value.anchor - s.backing.shared.value.anchor)).toBeLessThan(2);
+  });
+
+  it('Pause during the count-in stops its clicks', async () => {
+    metronome({ countIn: true, bpm: 60, beats: 4 });
+    const t = w.join('teacher');
+    const s = w.join('student');
+    void t.backing.load(track());
+    await wait(500);
+    t.backing.play();
+    await wait(300);
+    const clicking = h.voices.filter((v) => v.log.length);
+    expect(clicking).toHaveLength(2);
+    expect(clicking.every((v) => v.waiting > 0)).toBe(true);
+    s.backing.pause();
+    await wait(50);
+    expect(clicking.map((v) => v.waiting)).toEqual([0, 0]);
+  });
+
+  it('a slower speed chosen during the count-in keeps the count-in', async () => {
+    metronome({ countIn: true, bpm: 60, beats: 4 });
+    const t = w.join('teacher');
+    void t.backing.load(track());
+    await wait(500);
+    t.backing.play();
+    const { anchor } = t.backing.shared.value;
+    await wait(300);
+    t.backing.setRate(0.8);
+    expect(t.backing.shared.value.anchor).toBe(anchor);
+    expect(h.voices[0].waiting).toBeGreaterThan(0);
+  });
+
+  it('a short dropout does not make the clicks jump', async () => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    t.metronome.start();
+    await wait(1000);
+    const before = s.metronome.delay.value;
+    expect(before).toBeGreaterThan(50);
+    w.drop('teacher', 'student');
+    await wait(3000);
+    expect(s.metronome.delay.value).toBe(before);
+    w.repair('teacher', 'student');
+    await wait(1000);
+    expect(s.metronome.delay.value).toBe(before);
+    w.leave('teacher');
+    await wait(100);
+    expect(s.metronome.delay.value).toBe(0);
+  });
+
+  it('one press on "later here" is heard', async () => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    t.metronome.start();
+    await wait(1000);
+    const before = s.metronome.delay.value;
+    settings.value = { ...settings.value, nudge: { teacher: 10 } };
+    await wait(100);
+    expect(s.metronome.delay.value).toBe(before + 10);
+  });
+
+  it('while the browser holds the sound back, clicks do not pile up for later', async () => {
+    h.ctxState = 'suspended';
+    const t = w.join('teacher');
+    t.metronome.setBpm(300);
+    t.metronome.start();
+    await wait(2500);
+    expect(h.voices.flatMap((v) => v.log)).toEqual([]);
+    // the lights go on
+    expect(t.metronome.lit.value).not.toBeNull();
+    h.ctxState = 'running';
+    await wait(1000);
+    expect(h.voices[0].log.length).toBeGreaterThan(3);
+    expect(Math.min(...h.voices[0].log.map((c) => c.at))).toBeGreaterThan(2400);
+  });
+
+  it('a nonsense beat from someone does not freeze the page', async () => {
+    const t = w.join('teacher');
+    w.join('student');
+    await wait(50);
+    t.metronome.onControl('student', {
+      t: 'mt',
+      running: true,
+      beat: 1e300,
+      bpm: 100,
+      beats: 4,
+      ver: 3,
+      by: 'student',
+    });
+    await wait(1000);
+    expect(t.metronome.shared.value.beat).toBe(0);
+    t.metronome.onControl('student', { t: 'mt-at', ver: 3, beat: 1e300 });
+    await wait(1000);
+    expect(t.metronome.lit.value).not.toBeNull();
+  });
+});
+
+describe('the video', () => {
+  /** YouTube's player, as far as the page sees it */
+  const player = (duration = 60) => {
+    const calls: string[] = [];
+    const p: YtPlayer & {
+      state: number;
+      pos: number;
+      at: number;
+      calls: string[];
+      now(): number;
+      set(s: number, pos?: number): void;
+    } = {
+      state: 5,
+      pos: 0,
+      at: 0,
+      calls,
+      now: (): number => (p.state === 1 ? Math.min(duration, p.pos + (performance.now() - p.at) / 1000) : p.pos),
+      set(state: number, pos = p.now()) {
+        p.pos = pos;
+        p.at = performance.now();
+        p.state = state;
+      },
+      playVideo: () => void (calls.push('play'), p.set(1)),
+      pauseVideo: () => void (calls.push('pause'), p.set(2)),
+      seekTo: (s: number) => (calls.push(`seek ${Math.round(s)}`), p.set(p.state === 0 ? 1 : p.state, s)),
+      getCurrentTime: (): number => {
+        if (p.state === 1 && p.now() >= duration) p.set(0, duration);
+        return p.now();
+      },
+      getDuration: () => duration,
+      getPlayerState: (): number => (p.getCurrentTime(), p.state),
+      setPlaybackRate() {},
+      mute() {},
+      unMute() {},
+      setVolume() {},
+      destroy() {},
+    };
+    return p;
+  };
+
+  it('stops at its end, and one press on Play starts it again', async () => {
+    const t = w.join('teacher');
+    t.video.open('dQw4w9WgXcQ');
+    const p = player();
+    t.video.attach(p);
+    t.video.play();
+    await wait(65_000);
+    expect(t.video.shared.value.playing).toBe(false);
+    expect(p.state).not.toBe(1);
+    expect(p.calls.filter((c) => c === 'play')).toHaveLength(1);
+    t.video.play();
+    await wait(2000);
+    expect(p.state).toBe(1);
+    expect(p.now()).toBeCloseTo(1.4, 0);
+  });
+
+  it('another video starts from its own beginning, with its own length', async () => {
+    const t = w.join('teacher');
+    t.video.open('dQw4w9WgXcQ');
+    t.video.attach(player(60));
+    t.video.play();
+    await wait(30_000);
+    expect(t.video.position.value).toBeGreaterThan(25);
+    t.video.open('aaaaaaaaaaa');
+    t.video.attach(null);
+    expect([t.video.position.value, t.video.duration.value]).toEqual([0, 0]);
+  });
+
+  it('shows where a seek goes at once', async () => {
+    const t = w.join('teacher');
+    t.video.open('dQw4w9WgXcQ');
+    t.video.attach(player(600));
+    t.video.play();
+    await wait(5000);
+    t.video.seek(300);
+    expect(t.video.position.value).toBe(300);
+  });
+});
+
+describe('the score', () => {
+  const opened = async () => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    t.score.load(pdf());
+    await wait(400);
+    return { t, s };
+  };
+
+  it('a page turned before the score is open here does not send everyone to page one', async () => {
+    const t = w.join('teacher');
+    t.score.load(pdf());
+    await wait(400);
+    t.score.setPage(6);
+    w.fileMs = 5000;
+    const s = w.join('student');
+    await wait(100);
+    s.score.setPage(s.score.shared.value.page + 1);
+    await wait(100);
+    expect(t.score.shared.value.page).toBe(6);
+  });
+
+  it('ink for the score before does not land on the next one', async () => {
+    const { t, s } = await opened();
+    s.score.add(stroke('old', 'student'));
+    t.score.load(pdf('next'));
+    await wait(1000);
+    expect(t.score.ink.value).toEqual([]);
+    expect(s.score.ink.value).toEqual([]);
+  });
+
+  it('ink that arrives before the word about its score is kept for it', async () => {
+    const { t } = await opened();
+    const { ver } = t.score.shared.value;
+    t.score.onControl('student', { t: 'sc-ink', op: 'add', score: 'next', ink: stroke('k', 'student') });
+    expect(t.score.ink.value).toEqual([]);
+    t.score.onControl('student', { t: 'sc', id: 'next', name: 'next.pdf', page: 0, ver: ver + 1, by: 'student' });
+    expect(t.score.ink.value.map((k) => k.id)).toEqual(['k']);
+  });
+
+  it('someone who joins a lesson full of ink gets all of it, in messages a browser can send', async () => {
+    const { t } = await opened();
+    const pts = Array.from({ length: 400 }, (_, i) => (i % 97) / 97);
+    for (let i = 0; i < 300; i++) t.score.add(stroke(`k${i}`, 'teacher', i % 10, pts));
+    for (let i = 0; i < 3000; i++) t.score.add(stroke(`x${i}`, 'teacher', 0));
+    t.score.erase(Array.from({ length: 3000 }, (_, i) => `x${i}`));
+    await wait(100);
+    w.largest = 0;
+    const s = w.join('late');
+    await wait(1000);
+    expect(s.score.ink.value).toHaveLength(300);
+    expect(w.largest).toBeLessThan(100_000);
+    // what was erased stays erased there too
+    s.score.onControl('teacher', { t: 'sc-ink', op: 'add', ink: stroke('x7', 'teacher') });
+    expect(s.score.ink.value).toHaveLength(300);
+  });
+
+  it('a very long stroke being drawn leaves the connection to the sound', async () => {
+    const { t } = await opened();
+    const s = { ...stroke('long', 'teacher'), pts: [0.5, 0.5] };
+    let sent = 0;
+    const send = vi.spyOn(JSON, 'stringify');
+    for (let i = 0; i < 1500; i++) {
+      s.pts.push(Math.random(), Math.random());
+      t.score.drawing(s);
+      await wait(8);
+    }
+    for (const r of send.mock.results) if (String(r.value).includes('"live"')) sent += String(r.value).length;
+    send.mockRestore();
+    // 12 s of scribbling: 200 kbit/s at most to each person
+    expect((sent * 8) / 12).toBeLessThan(260_000);
+    expect(sent).toBeGreaterThan(0);
+    t.score.add(s);
+  });
+
+  it('closing a score everyone wrote on can be undone, and brings everyone’s ink back', async () => {
+    const { t, s } = await opened();
+    t.score.setPage(3);
+    s.score.add(stroke('k', 'student', 3));
+    await wait(50);
+    t.score.close();
+    await wait(50);
+    expect(s.score.ink.value).toEqual([]);
+    expect(s.score.file.value).toBeNull();
+    const undo = h.toasts.at(-1)!.action!;
+    expect(undo.label).toBe('Undo');
+    await wait(5000);
+    w.files.length = 0;
+    undo.run();
+    await wait(100);
+    for (const p of [t, s]) {
+      expect(p.score.file.value?.name).toBe('etude.pdf');
+      expect(p.score.shared.value.page).toBe(3);
+      expect(p.score.ink.value.map((k) => k.id)).toEqual(['k']);
+    }
+    // from what each side still had
+    expect(w.files).toEqual([]);
+  });
+
+  it('undo goes back step by step, through an erase too', async () => {
+    const { t, s } = await opened();
+    t.score.add(stroke('k', 'teacher'));
+    t.score.erase(['k']);
+    t.score.undo();
+    expect(t.score.ink.value).toHaveLength(1);
+    t.score.undo();
+    expect(t.score.ink.value).toHaveLength(0);
+    t.score.redo();
+    expect(t.score.ink.value).toHaveLength(1);
+    t.score.redo();
+    await wait(50);
+    expect(t.score.ink.value).toHaveLength(0);
+    expect(s.score.ink.value).toHaveLength(0);
+  });
+
+  it('undoing a close does nothing once another score is open', async () => {
+    const { t, s } = await opened();
+    t.score.add(stroke('k', 'teacher'));
+    t.score.close();
+    const undo = h.toasts.at(-1)!.action!;
+    await wait(50);
+    s.score.load(pdf('next'));
+    await wait(1000);
+    undo.run();
+    await wait(100);
+    expect(t.score.file.value?.name).toBe('next.pdf');
+  });
+
+  it('says so when the annotated score cannot be saved', async () => {
+    const { t } = await opened();
+    await t.score.save();
+    expect(h.toasts.at(-1)!.title).toBe('The score could not be saved');
+  });
+
+  it('works with a page loaded before this version (no ids on its ink, no word on who has the file)', async () => {
+    const { t } = await opened();
+    t.score.onControl('student', { t: 'sc-ink', op: 'add', ink: stroke('k', 'student') });
+    expect(t.score.ink.value.map((k) => k.id)).toEqual(['k']);
+    const { ver } = t.score.shared.value;
+    t.score.onControl('student', {
+      t: 'sc',
+      id: t.score.shared.value.id,
+      name: 'etude.pdf',
+      page: 2,
+      ver: ver + 1,
+      by: 'student',
+    });
+    expect(t.score.shared.value.page).toBe(2);
+  });
+});

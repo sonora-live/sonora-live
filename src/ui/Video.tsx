@@ -2,13 +2,14 @@
 // controls in the Track panel. The player's own controls are off: Play, seeking and speed are shared, and go
 // through the lesson's controls.
 
-import { computed, signal } from '@preact/signals';
+import { computed, effect, signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Pause, Play, TvMinimalPlay as Youtube, X } from 'lucide-preact';
 import { session } from '../app/session.ts';
 import { loadYouTube, YT_RATES, youtubeId, type YtPlayer } from '../app/youtube.ts';
 import { clockOf } from '../media/backing-core.ts';
 import { t } from '../app/i18n.ts';
+import { SeekBar } from './SeekBar.tsx';
 
 const video = session.video;
 
@@ -17,12 +18,17 @@ export const ytFormOpen = signal(false);
 
 /** hidden here by hand (until another video is shared) */
 export const videoHidden = signal(false);
-export const videoShown = computed(() => !!video.shared.value?.id && !videoHidden.value);
+export const videoShown = computed(() => !!video.shared.value.id && !videoHidden.value);
+
+const videoId = computed(() => video.shared.value.id);
+effect(() => {
+  if (videoId.value) videoHidden.value = false;
+});
 
 type YT = { Player: new (el: HTMLElement, o: Record<string, unknown>) => YtPlayer };
 
 export function YouTubeView({ small = false }: { small?: boolean }) {
-  const id = video.shared.value?.id ?? null;
+  const id = videoId.value;
   const host = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -72,7 +78,7 @@ export function VideoControls() {
   const can = video.canControl && !session.controlsHeld.value;
   const [link, setLink] = useState('');
   const [bad, setBad] = useState(false);
-  if (!s?.id) {
+  if (!s.id) {
     if (!can || !ytFormOpen.value) return null;
     return (
       <form
@@ -81,7 +87,6 @@ export function VideoControls() {
           e.preventDefault();
           if (video.open(link)) {
             setLink('');
-            videoHidden.value = false;
             ytFormOpen.value = false;
           } else setBad(true);
         }}
@@ -125,16 +130,15 @@ export function VideoControls() {
         {s.playing ? <Pause size={17} /> : <Play size={17} />}
       </button>
       <span class="yt-time">{clockOf(pos)}</span>
-      <input
-        type="range"
+      <SeekBar
         class="yt-seek"
-        min={0}
         max={Math.max(1, dur)}
         step={0.5}
         value={pos}
         disabled={!can || !dur}
-        aria-label={t('Position in the video')}
-        onChange={(e) => video.seek(Number((e.currentTarget as HTMLInputElement).value))}
+        label={t('Position in the video')}
+        onSeek={(p) => video.seek(p)}
+        testid="yt-seek"
       />
       <span class="yt-time">{dur ? clockOf(dur) : '–:––'}</span>
       <select

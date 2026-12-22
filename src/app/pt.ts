@@ -935,4 +935,10 @@ export const PT: Record<string, string> = {
     'Toque com o teclado do computador: as letras da fileira do meio são as teclas brancas, as de cima as pretas, as duas primeiras da fileira de baixo mudam a oitava e Espaço é o pedal',
   'Lower keys': 'Teclas mais graves',
   'Higher keys': 'Teclas mais agudas',
+  'This track is too long': 'Esta faixa é longa demais',
+  'It plays from memory: on this device, a track can be up to {n} minutes.':
+    'Ela toca da memória: neste aparelho, uma faixa pode ter até {n} minutos.',
+  'The score was closed, with what was written on it': 'A partitura foi fechada, com o que estava escrito nela',
+  'The score could not be saved': 'Não foi possível salvar a partitura',
+  'What was written is still here. Please try again.': 'O que foi escrito ainda está aqui. Tente de novo.',
 };

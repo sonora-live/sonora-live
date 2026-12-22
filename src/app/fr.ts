@@ -955,4 +955,10 @@ export const FR: Record<string, string> = spaced({
     'Jouer avec le clavier de l’ordinateur : les lettres de la rangée du milieu sont les touches blanches, celles au-dessus les noires, les deux premières de la rangée du bas changent d’octave et Espace est la pédale',
   'Lower keys': 'Touches plus graves',
   'Higher keys': 'Touches plus aiguës',
+  'This track is too long': 'Cette piste est trop longue',
+  'It plays from memory: on this device, a track can be up to {n} minutes.':
+    'Elle est lue depuis la mémoire : sur cet appareil, une piste peut durer jusqu’à {n} minutes.',
+  'The score was closed, with what was written on it': 'La partition a été fermée, avec ce qui y était écrit',
+  'The score could not be saved': 'La partition n’a pas pu être sauvegardée',
+  'What was written is still here. Please try again.': 'Ce qui a été écrit est toujours là. Veuillez réessayer.',
 });

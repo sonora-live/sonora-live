@@ -942,4 +942,10 @@ export const IT: Record<string, string> = {
     'Suona con la tastiera del computer: le lettere della fila centrale sono i tasti bianchi, quelle sopra i neri, le prime due della fila in basso cambiano ottava e Spazio è il pedale',
   'Lower keys': 'Tasti più gravi',
   'Higher keys': 'Tasti più acuti',
+  'This track is too long': 'Questa traccia è troppo lunga',
+  'It plays from memory: on this device, a track can be up to {n} minutes.':
+    'Viene riprodotta dalla memoria: su questo dispositivo una traccia può durare fino a {n} minuti.',
+  'The score was closed, with what was written on it': 'Lo spartito è stato chiuso, con quello che c’era scritto sopra',
+  'The score could not be saved': 'Impossibile salvare lo spartito',
+  'What was written is still here. Please try again.': 'Quello che è stato scritto è ancora qui. Riprova.',
 };

@@ -6,8 +6,8 @@
 
 import { signal } from '@preact/signals';
 import { localTarget, timelinePos, type Timeline } from '../media/backing-core.ts';
-import { oneWay, soundDelayFrom } from './sync.ts';
-import type { BackingHost } from './backing.ts';
+import { oneWay, SoundDelay } from './sync.ts';
+import { arriving, leaving, SharedState, type Stamp, type ToolHost } from './shared-state.ts';
 import { t } from './i18n.ts';
 
 /** The part of YouTube's IFrame player this uses (src: www.youtube.com/iframe_api). */
@@ -26,9 +26,10 @@ export interface YtPlayer {
 }
 
 /** YouTube's player states */
+const ENDED = 0;
 const PLAYING = 1;
 
-export interface VideoShared {
+interface Video {
   /** the YouTube id (null: none) */
   id: string | null;
   playing: boolean;
@@ -36,9 +37,10 @@ export interface VideoShared {
   anchor: number;
   rate: number;
   ref: string;
-  ver: number;
-  by: string;
 }
+export type VideoShared = Video & Stamp;
+
+const noVideo = (): Video => ({ id: null, playing: false, pos: 0, anchor: 0, rate: 1, ref: '' });
 
 /** The video id in a YouTube link (watch, youtu.be, shorts, embed, live), or a bare id. */
 export function youtubeId(text: string): string | null {
@@ -69,43 +71,56 @@ const LEAD_MS = 600;
 const TICK_MS = 250;
 /** further off than this, a seek (YouTube's speeds are too coarse to catch up smoothly) */
 const SEEK_ABOVE_S = 0.3;
+/** a report this close to where this side already is: the network's wobble, not a drift */
+const FOLLOW_S = 0.05;
 
 export class SharedVideo {
-  readonly shared = signal<VideoShared | null>(null);
+  private readonly state: SharedState<Video>;
+  readonly shared;
   /** where this side's player is (s), and how long the video is */
   readonly position = signal(0);
   readonly duration = signal(0);
   /** the player is ready here */
   readonly ready = signal(false);
   /** how far behind whoever pressed Play this side plays it (ms): their sound's way here */
-  readonly delay = signal(0);
+  readonly delay;
   private player: YtPlayer | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private startTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly later = new SoundDelay();
 
-  constructor(private host: BackingHost) {}
+  constructor(private host: ToolHost) {
+    this.state = new SharedState<Video>(host, {
+      name: 'yt',
+      nothing: noVideo,
+      write: (s) => ({ id: s.id, playing: s.playing, ...leaving(this.timeline(s)), rate: s.rate, ref: s.ref }),
+      read: (msg, from) => this.read(msg, from),
+    });
+    this.shared = this.state.now;
+    this.delay = this.later.ms;
+  }
 
   get canControl(): boolean {
-    return !this.host.observer() && this.host.mayControl(this.host.selfId());
+    return this.state.canControl;
   }
 
   /** Open a YouTube link for everyone (false: not a YouTube link). */
   open(link: string): boolean {
     const id = youtubeId(link);
     if (!id || !this.canControl) return false;
-    this.change({ id, playing: false, pos: 0, anchor: performance.now(), rate: 1, ref: this.host.selfId() });
+    this.change({ ...noVideo(), id, anchor: performance.now(), ref: this.host.selfId() });
     this.host.note(t('You shared a YouTube video'));
     return true;
   }
 
   close(): void {
-    if (!this.shared.peek()?.id) return;
+    if (!this.shared.peek().id) return;
     this.change({ id: null, playing: false, pos: 0 });
   }
 
   play(): void {
     const s = this.shared.peek();
-    if (!s?.id || s.playing) return;
+    if (!s.id || s.playing) return;
     const dur = this.duration.peek();
     const from = dur > 0 && s.pos >= dur - 0.5 ? 0 : s.pos;
     this.change({ playing: true, pos: from, anchor: performance.now() + LEAD_MS, ref: this.host.selfId() });
@@ -113,96 +128,90 @@ export class SharedVideo {
 
   pause(): void {
     const s = this.shared.peek();
-    if (!s?.playing) return;
+    if (!s.playing) return;
     const now = performance.now();
     this.change({ playing: false, pos: Math.max(0, timelinePos(this.timeline(s), now)), anchor: now });
   }
 
   seek(pos: number): void {
     const s = this.shared.peek();
-    if (!s?.id) return;
+    if (!s.id) return;
     this.change({ pos: Math.max(0, pos), anchor: performance.now() + (s.playing ? LEAD_MS : 0) });
   }
 
   setRate(rate: number): void {
     const s = this.shared.peek();
-    if (!s?.id || !YT_RATES.includes(rate)) return;
+    if (!s.id || !YT_RATES.includes(rate)) return;
     const now = performance.now();
+    // still to start: it starts when it was going to
+    if (s.playing && s.anchor > now) return this.change({ rate });
     this.change({ rate, pos: Math.max(0, timelinePos(this.timeline(s), now)), anchor: now });
   }
 
-  private change(patch: Partial<VideoShared>): void {
-    if (!this.canControl) return;
-    const s = this.shared.peek();
-    const next: VideoShared = {
-      id: null,
-      playing: false,
-      pos: 0,
-      anchor: performance.now(),
-      rate: 1,
-      ref: this.host.selfId(),
-      ...s,
-      ...patch,
-      ver: (s?.ver ?? 0) + 1,
-      by: this.host.selfId(),
-    };
-    this.shared.value = next;
-    this.host.send(this.message(next));
-    this.reconcile();
+  private change(patch: Partial<Video>): void {
+    const was = this.shared.peek().id;
+    if (this.state.change(patch)) this.follow(was);
   }
 
-  private message(s: VideoShared): Record<string, unknown> {
-    const now = performance.now();
+  private read(msg: Record<string, unknown>, from: string): Video | null {
+    const id = msg.id === null ? null : typeof msg.id === 'string' ? valid(msg.id) : undefined;
+    if (id === undefined) return null;
+    const pos = Number(msg.pos);
+    const rate = Number(msg.rate);
     return {
-      t: 'yt',
-      id: s.id,
-      playing: s.playing,
-      pos: s.pos,
-      // how far ahead the anchor is, here (the others add their own share of the way)
-      lead: Math.max(0, s.anchor - now),
-      rate: s.rate,
-      ref: s.ref,
-      ver: s.ver,
-      by: s.by,
+      id,
+      playing: msg.playing === true,
+      pos: Number.isFinite(pos) && pos >= 0 ? pos : 0,
+      anchor: arriving(msg.lead, oneWay(this.host.peers(), from)),
+      rate: YT_RATES.includes(rate) ? rate : 1,
+      ref: typeof msg.ref === 'string' ? msg.ref : String(msg.by),
     };
   }
 
   onControl(from: string, msg: Record<string, unknown>): void {
-    const peer = this.host.peers().find((p) => p.id === from);
-    if (!peer || peer.info.role === 'observer') return;
-    const ver = Number(msg.ver);
-    const by = typeof msg.by === 'string' ? msg.by : '';
-    if (!Number.isFinite(ver) || !by || !this.host.mayControl(by)) return;
-    const cur = this.shared.peek();
-    if (cur && (ver < cur.ver || (ver === cur.ver && by <= cur.by))) return;
-    const id = msg.id === null ? null : typeof msg.id === 'string' ? valid(msg.id) : undefined;
-    if (id === undefined) return;
-    const lead = Math.max(0, Math.min(5000, Number(msg.lead) || 0));
+    if (msg.t === 'yt-at') return this.onReport(from, msg);
+    const was = this.state.receive(from, msg);
+    if (!was) return;
+    const s = this.shared.peek();
+    if (s.id && s.id !== was.id && s.by !== this.host.selfId()) {
+      const name = this.state.nameOf(s.by) || this.state.nameOf(from);
+      this.host.note(t('{name} shared a YouTube video', { name }));
+    }
+    this.follow(was.id);
+  }
+
+  /** The one the others are in time with says where it is: the timeline follows (clocks drift, and the first guess of
+   * the network's delay may be off). */
+  private onReport(from: string, msg: Record<string, unknown>): void {
+    const s = this.shared.peek();
+    if (!s.playing || s.ref !== from || msg.id !== s.id || !this.state.isCurrent(msg)) return;
     const pos = Number(msg.pos);
-    const rate = Number(msg.rate);
-    const was = cur?.id ?? null;
-    this.shared.value = {
-      id,
-      playing: msg.playing === true,
-      pos: Number.isFinite(pos) && pos >= 0 ? pos : 0,
-      anchor: performance.now() + lead - oneWay(this.host.peers(), from),
-      rate: YT_RATES.includes(rate) ? rate : 1,
-      ref: typeof msg.ref === 'string' ? msg.ref : by,
-      ver,
-      by,
-    };
-    if (id && id !== was) this.host.note(t('{name} shared a YouTube video', { name: peer.info.name }));
-    this.reconcile();
+    if (!Number.isFinite(pos) || pos < 0) return;
+    const now = performance.now();
+    const next = { pos, anchor: now - oneWay(this.host.peers(), from) };
+    if (Math.abs(timelinePos(this.timeline({ ...s, ...next }), now) - timelinePos(this.timeline(s), now)) > FOLLOW_S)
+      this.state.settle(next);
   }
 
   onConnected(id: string): void {
-    const s = this.shared.peek();
-    if (s) this.host.send(this.message(s), id);
+    this.state.tell(id);
   }
 
   clear(): void {
-    this.shared.value = null;
-    this.detach();
+    const was = this.shared.peek().id;
+    this.state.clear();
+    this.follow(was);
+  }
+
+  /** The state changed (the video was `was`). */
+  private follow(was: string | null): void {
+    if (this.shared.peek().id !== was) {
+      // nothing is known of another video until the view gives its player
+      this.detach();
+      this.duration.value = 0;
+      this.position.value = 0;
+    }
+    this.reconcile();
   }
 
   // ------------------------------------------------------------------------------------------- the player
@@ -228,12 +237,14 @@ export class SharedVideo {
 
   private detach(): void {
     if (this.timer) clearInterval(this.timer);
+    if (this.startTimer) clearTimeout(this.startTimer);
     this.timer = null;
+    this.startTimer = null;
     this.player = null;
     this.ready.value = false;
   }
 
-  private timeline(s: VideoShared): Timeline {
+  private timeline(s: Video): Timeline {
     return {
       playing: s.playing,
       pos: s.pos,
@@ -248,28 +259,33 @@ export class SharedVideo {
   private reconcile(): void {
     const p = this.player;
     const s = this.shared.peek();
-    if (!p || !s?.id) return;
+    if (!p || !s.id) return;
     try {
       const dur = p.getDuration();
       if (dur > 0) this.duration.value = dur;
       const cur = p.getCurrentTime();
-      this.position.value = cur;
+      const at = p.getPlayerState();
+      const now = performance.now();
       // in time with whoever pressed Play, as they hear it (their sound reaches here later)
-      const delay = s.ref === this.host.selfId() ? 0 : soundDelayFrom(this.host.peers(), this.host.selfId(), s.ref);
-      this.delay.value = delay;
-      const target = localTarget(this.timeline(s), performance.now(), delay);
-      const playing = p.getPlayerState() === PLAYING;
+      const isRef = s.ref === this.host.selfId();
+      const delay = this.later.follow(this.host.peers(), this.host.selfId(), s.ref);
+      const target = localTarget(this.timeline(s), now, delay);
+      const playing = at === PLAYING;
       p.setPlaybackRate(s.rate);
-      if (!s.playing || target.ended) {
+      // (the player may reach its end a moment before the length it gives)
+      const ended = target.ended || (s.playing && at === ENDED && dur > 0 && target.pos > dur - 1);
+      if (!s.playing || ended || target.wait > 0) {
+        // paused; at its end; or the lead-in: ready at the start position
+        const pos = ended ? dur : target.pos;
+        this.position.value = pos;
         if (playing) p.pauseVideo();
-        if (Math.abs(cur - target.pos) > 0.05) p.seekTo(target.pos, true);
-        return;
-      }
-      if (target.wait > 0) {
-        // the lead-in: ready at the start position, paused, and started at its very end (not at the next tick)
-        if (playing) p.pauseVideo();
-        if (Math.abs(cur - target.pos) > 0.05) p.seekTo(target.pos, true);
-        if (target.wait < TICK_MS + 50) {
+        // (a seek starts a player that has reached its end)
+        const atEnd = at === ENDED && dur > 0 && pos > dur - 1;
+        if (!atEnd && Math.abs(cur - pos) > 0.05) p.seekTo(pos, true);
+        // at the end everyone stops by themselves, and the next Play starts it again
+        if (ended && s.playing) this.state.settle({ playing: false, pos, anchor: now });
+        // started at the lead-in's very end (not at the next tick)
+        if (s.playing && !ended && target.wait < TICK_MS + 50) {
           if (this.startTimer) clearTimeout(this.startTimer);
           this.startTimer = setTimeout(() => {
             this.startTimer = null;
@@ -278,11 +294,12 @@ export class SharedVideo {
         }
         return;
       }
-      if (!playing) {
-        // starting: exactly where the timeline is now
-        if (Math.abs(target.pos - cur) > 0.03) p.seekTo(target.pos, true);
-        p.playVideo();
-      } else if (Math.abs(target.pos - cur) > SEEK_ABOVE_S) p.seekTo(target.pos, true);
+      // starting: exactly where the timeline is now
+      const seek = Math.abs(target.pos - cur) > (playing ? SEEK_ABOVE_S : 0.03);
+      if (seek) p.seekTo(target.pos, true);
+      if (!playing) p.playVideo();
+      this.position.value = seek ? target.pos : cur;
+      if (isRef) this.state.report({ id: s.id, pos: timelinePos(this.timeline(s), now) });
     } catch {
       // the player is still loading
     }

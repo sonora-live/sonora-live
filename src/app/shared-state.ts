@@ -1,0 +1,154 @@
+// What the lesson agrees on: the track's transport, the metronome, the video, the page of the score. Each is one
+// small state that everyone keeps a copy of. The newest version wins, so in whatever order messages arrive, on
+// every side the last change is the one that counts.
+//
+//   nothing yet ──── change() here ────► mine: one version above any this side has heard of, told to everyone
+//    (version 0)                           ▲ │
+//        │                  change() here  │ │  receive(): a newer one, from someone who may
+//        │                                 │ ▼
+//        └──── receive(): any one ─────► theirs            receive(): older, or not theirs to change: ignored
+//
+// clear() goes back to nothing (leaving the lesson); settle() writes down what follows from the state by itself (a
+// track reaching its end), which everyone works out alone: same version, nobody is told.
+//
+// A state reaches someone in two ways: as a change, from whoever made it (`by` is the sender), or passed on to
+// someone who joined, reloaded or reconnected, by anyone who has it (`by` is someone else). A page that reloads knows
+// nothing: it takes what it is told, whoever set it, or it would be on another page, silent, and ignored after.
+
+import { signal, type Signal } from '@preact/signals';
+import { timelinePos, type Timeline } from '../media/backing-core.ts';
+import type { PeerView } from './participants.ts';
+
+/** What the shared tools need of the lesson (the session in the app). */
+export interface ToolHost {
+  selfId(): string;
+  /** this side only listens */
+  observer(): boolean;
+  peers(): PeerView[];
+  /** a control message to everyone, or to one person */
+  send(msg: Record<string, unknown>, to?: string): void;
+  /** a line in the chat */
+  note(text: string): void;
+  /** `id` may change the shared tools (not when the host holds them) */
+  mayControl(id: string): boolean;
+}
+
+export interface Stamp {
+  /** 0: nothing yet */
+  ver: number;
+  /** who changed it last */
+  by: string;
+}
+
+/** how often the one the others are in time with tells them where it is */
+const REPORT_MS = 2000;
+
+export class SharedState<T extends object> {
+  readonly now: Signal<T & Stamp>;
+  /** the highest version heard of, even in a message not taken: the next change must be above it to be followed */
+  private highest = 0;
+  private reportedAt = 0;
+
+  constructor(
+    private host: ToolHost,
+    private kind: {
+      /** the message's name (`t`); its reports are this with "-at" */
+      name: string;
+      nothing(): T;
+      /** the state as a message says it now, and back (null: not well formed) */
+      write(s: T & Stamp): Record<string, unknown>;
+      read(msg: Record<string, unknown>, from: string): T | null;
+    },
+  ) {
+    this.now = signal({ ...kind.nothing(), ver: 0, by: '' });
+  }
+
+  /** May this side change it (musicians; only the host while they hold the controls)? */
+  get canControl(): boolean {
+    return !this.host.observer() && this.host.mayControl(this.host.selfId());
+  }
+
+  /** Change it here, for everyone (false: not this side's to change). */
+  change(patch: Partial<T>): boolean {
+    if (!this.canControl) return false;
+    this.highest = Math.max(this.highest, this.now.peek().ver) + 1;
+    this.now.value = { ...this.now.peek(), ...patch, ver: this.highest, by: this.host.selfId() };
+    this.tell();
+    return true;
+  }
+
+  /** What follows from it by itself, the same on every side. */
+  settle(patch: Partial<T>): void {
+    this.now.value = { ...this.now.peek(), ...patch };
+  }
+
+  /** Tell everyone, or someone who joined or connected again. */
+  tell(to?: string): void {
+    const s = this.now.peek();
+    if (!s.by) return;
+    this.host.send({ t: this.kind.name, ...this.kind.write(s), ver: s.ver, by: s.by }, to);
+  }
+
+  /** A message from someone: what it replaced here, or null when it is not taken. */
+  receive(from: string, msg: Record<string, unknown>): (T & Stamp) | null {
+    const peer = this.host.peers().find((p) => p.id === from);
+    const by = typeof msg.by === 'string' ? msg.by : '';
+    const ver = Number(msg.ver);
+    if (!peer || !by || !Number.isSafeInteger(ver) || ver < 0) return null;
+    // an observer changes nothing, but passes on what the others set
+    if (by === from && peer.info.role === 'observer') return null;
+    const cur = this.now.peek();
+    const newer = ver > cur.ver || (ver === cur.ver && by > cur.by);
+    this.highest = Math.max(this.highest, ver);
+    // while the host holds the controls only their changes count, and what they pass on (someone else's, from before)
+    if (cur.by && !this.host.mayControl(by) && !this.host.mayControl(from)) {
+      // it crossed the host taking the controls: said again, or that side would stay on its own version
+      if (newer) this.change({});
+      return null;
+    }
+    if (!newer) return null;
+    const next = this.kind.read(msg, from);
+    if (!next) return null;
+    this.now.value = { ...next, ver, by };
+    return cur;
+  }
+
+  clear(): void {
+    this.highest = 0;
+    this.now.value = { ...this.kind.nothing(), ver: 0, by: '' };
+  }
+
+  /** The one the others are in time with: where it is, to everyone, every few seconds (clocks drift, and the first
+   * guess of the network's delay may be off). */
+  report(where: Record<string, unknown>): void {
+    const t = performance.now();
+    if (t - this.reportedAt < REPORT_MS) return;
+    this.reportedAt = t;
+    this.host.send({ t: `${this.kind.name}-at`, ver: this.now.peek().ver, ...where });
+  }
+
+  /** A report about the state as it is now (one that crossed a change on the way is about the state before). */
+  isCurrent(msg: Record<string, unknown>): boolean {
+    return Number(msg.ver) === this.now.peek().ver;
+  }
+
+  /** The name of someone here ('' : this side itself, or someone who left). */
+  nameOf(id: string): string {
+    return this.host.peers().find((p) => p.id === id)?.info.name ?? '';
+  }
+}
+
+/** A start may be this far ahead: the longest count-in there is (12 beats at 20 a minute), and its lead. */
+const MAX_LEAD_MS = 12 * 3000 + 2000;
+
+/** A timeline as a message says it: where it is as the message leaves, or how long until it starts. */
+export function leaving(tl: Timeline): { pos: number; lead: number } {
+  const now = performance.now();
+  const lead = tl.playing ? Math.max(0, tl.anchor - now) : 0;
+  return { pos: lead > 0 || !tl.playing ? tl.pos : timelinePos(tl, now), lead: Math.round(lead) };
+}
+
+/** The moment, on this side's clock, that a message with this `lead` speaks of (it took `oneWayMs` to arrive). */
+export function arriving(lead: unknown, oneWayMs: number): number {
+  return performance.now() + Math.max(0, Math.min(MAX_LEAD_MS, Number(lead) || 0)) - oneWayMs;
+}

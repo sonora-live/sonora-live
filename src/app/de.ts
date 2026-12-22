@@ -943,4 +943,10 @@ export const DE: Record<string, string> = {
     'Mit der Computertastatur spielen: Die Buchstaben der mittleren Reihe sind die weißen Tasten, die darüber die schwarzen, die ersten beiden der unteren Reihe wechseln die Oktave, und die Leertaste ist das Pedal',
   'Lower keys': 'Tiefere Tasten',
   'Higher keys': 'Höhere Tasten',
+  'This track is too long': 'Diese Spur ist zu lang',
+  'It plays from memory: on this device, a track can be up to {n} minutes.':
+    'Sie wird aus dem Arbeitsspeicher abgespielt: Auf diesem Gerät darf eine Spur bis zu {n} Minuten lang sein.',
+  'The score was closed, with what was written on it': 'Die Noten wurden geschlossen, mit allem, was darauf stand',
+  'The score could not be saved': 'Die Noten konnten nicht gespeichert werden',
+  'What was written is still here. Please try again.': 'Das Geschriebene ist noch da. Bitte versuch es nochmal.',
 };

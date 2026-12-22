@@ -85,7 +85,7 @@ export function handleKey(e: KeyboardEvent): boolean {
     return true;
   }
   if (score && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !usesArrows(on)) {
-    session.score.setPage((session.score.shared.peek()?.page ?? 0) + (e.key === 'ArrowLeft' ? -1 : 1));
+    session.score.setPage(session.score.shared.peek().page + (e.key === 'ArrowLeft' ? -1 : 1));
     return true;
   }
   if (score && e.key === 'Escape' && tool.peek() !== 'view') {
@@ -121,7 +121,7 @@ export function handleKey(e: KeyboardEvent): boolean {
       if ((on as HTMLElement | null)?.closest?.('button, a, [role=button], [role=switch]')) return false;
       const b = session.backing;
       if (!b.track.peek() || !b.canControl || session.controlsHeld.peek()) return false;
-      if (b.shared.peek()?.playing) b.pause();
+      if (b.shared.peek().playing) b.pause();
       else b.play();
       return true;
     }

@@ -9,6 +9,10 @@ import { localTarget, timelinePos, type Timeline } from './backing-core.ts';
 export const MIN_BPM = 20;
 export const MAX_BPM = 300;
 
+/** Years of clicking: a beat beyond this is not one (and past what a number counts exactly, a loop over the beats would
+ * never move on). */
+export const MAX_BEAT = 1e9;
+
 export interface MetronomeSetup {
   bpm: number;
   /** beats in a bar (1: no bar, every beat the same) */
@@ -45,7 +49,7 @@ export function beatTimeline(playing: boolean, beat: number, anchor: number, bpm
  * before its start.
  */
 export function clicksBetween(tl: Timeline, setup: MetronomeSetup, from: number, to: number, delayMs: number): Click[] {
-  if (!tl.playing || to <= from) return [];
+  if (!tl.playing || to <= from || !(Math.abs(tl.pos) < MAX_BEAT)) return [];
   const sub = setup.sub;
   const step = 1 / sub;
   const msPerBeat = 1000 / tl.rate;
@@ -111,7 +115,7 @@ export function followReport(
   now: number,
   oneWayMs: number,
 ): { pos: number; anchor: number } | null {
-  if (!tl.playing || !Number.isFinite(beat) || now < tl.anchor) return null;
+  if (!tl.playing || !(Math.abs(beat) < MAX_BEAT) || now < tl.anchor) return null;
   const next = { pos: beat, anchor: now - oneWayMs };
   const offMs = ((timelinePos({ ...tl, ...next }, now) - timelinePos(tl, now)) / tl.rate) * 1000;
   return Math.abs(offMs) > FOLLOW_MS ? next : null;

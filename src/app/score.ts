@@ -1,86 +1,111 @@
 // The shared score: one person opens a PDF or a picture, everyone sees it large, on the same page, and anyone can
-// write on it (pen, highlighter, text), each in their own colour. The file travels once over the file channel; the
-// page and the ink travel as small control messages, ink while it is being drawn (the others see the pen move).
-// Deleted ink is remembered by id so that someone reconnecting with an older copy cannot bring it back.
+// write on it (pen, highlighter, text), each in their own colour. The file travels once over the file channel (src/
+// app/shared-file.ts), which score is open and its page as one shared state (src/app/shared-state.ts); the ink as
+// small messages, while it is being drawn too (the others see the pen move). Deleted ink is remembered by id so that
+// someone reconnecting with an older copy cannot bring it back.
 
 import { signal } from '@preact/signals';
-import { validInk, type Ink, type Stroke } from '../media/ink-core.ts';
+import { inSlices, quantize, simplify, validInk, type Ink, type Stroke } from '../media/ink-core.ts';
 import { isImage, isPdf, openScore, type ScoreDoc } from '../media/pdf.ts';
 import { annotatedName, exportAnnotated } from '../media/pdf-export.ts';
 import { keep } from '../media/library.ts';
-import type { PeerView } from './participants.ts';
 import { newId } from './chat.ts';
 import { toast } from './notify.ts';
 import { t } from './i18n.ts';
 import { log } from './log.ts';
+import { SharedState } from './shared-state.ts';
+import { SharedFile, type FileHost, type FileMeta, type HeldFile } from './shared-file.ts';
 
 export const MAX_SCORE_BYTES = 60 * 1024 * 1024;
 
-export interface ScoreMeta {
-  id: string;
-  name: string;
-  size: number;
-  mime: string;
-}
+export type ScoreMeta = FileMeta;
+/** What the score needs of the lesson (the session in the app). */
+export type ScoreHost = FileHost;
 
-export interface ScoreHost {
-  selfId(): string;
-  observer(): boolean;
-  peers(): PeerView[];
-  send(msg: Record<string, unknown>, to?: string): void;
-  sendFile(meta: ScoreMeta, blob: Blob, to?: string): void;
-  note(text: string): void;
-  mayControl(id: string): boolean;
-}
-
-interface Shared {
+interface Open {
   /** the score shown (null: closed for everyone) */
   id: string | null;
   name: string;
   page: number;
-  ver: number;
-  by: string;
-}
-
-interface File extends ScoreMeta {
-  owner: string;
-  blob: Blob;
 }
 
 type Undo = { add: Ink } | { del: Ink[] };
 
 /** how often a stroke being drawn is sent (ms) */
 const LIVE_EVERY_MS = 50;
+/** and no more than this many characters a ms: it is sent whole each time, and a long one would take the connection
+ * from the sound (about 200 kbit/s to each person) */
+const LIVE_PER_MS = 25;
+/** a message holds at most this much ink, or this many ids (a browser refuses one over 256 KB) */
+const SLICE_CHARS = 48 * 1024;
+const SLICE_IDS = 2000;
+/** ink that came before the word about its score: this many messages are kept for it */
+const MAX_AHEAD = 400;
+/** closing a score everyone wrote on can be undone for this long */
+const UNDO_CLOSE_MS = 15_000;
 
 export class Score {
-  readonly shared = signal<Shared | null>(null);
-  readonly file = signal<File | null>(null);
-  readonly doc = signal<ScoreDoc | null>(null);
-  readonly failed = signal(false);
+  private readonly state: SharedState<Open>;
+  private readonly files: SharedFile<ScoreDoc>;
+  readonly shared;
+  /** the score's file here (still opening, or not readable here, too) */
+  readonly file;
+  readonly doc;
+  readonly failed;
   /** finished ink, in drawing order */
   readonly ink = signal<Ink[]>([]);
   /** strokes others are drawing right now */
   readonly live = signal<Stroke[]>([]);
-  readonly incoming = signal<{ name: string; progress: number; from: string } | null>(null);
+  readonly incoming;
   readonly canUndo = signal(false);
   readonly canRedo = signal(false);
 
   private gone = new Set<string>();
   private undos: Undo[] = [];
   private redos: Undo[] = [];
-  private liveSentAt = 0;
+  /** the stroke being drawn here, as last given to drawing() */
+  private stroke: Stroke | null = null;
+  private liveNextAt = 0;
   private liveTimer: ReturnType<typeof setTimeout> | null = null;
+  private ahead: { from: string; msg: Record<string, unknown> }[] = [];
 
-  constructor(private host: ScoreHost) {}
+  constructor(private host: ScoreHost) {
+    this.state = new SharedState<Open>(host, {
+      name: 'sc',
+      nothing: () => ({ id: null, name: '', page: 0 }),
+      // (whoever has not got the file asks someone who has)
+      write: ({ id, name, page }) => ({ id, name, page, has: this.files.has(id) }),
+      read: (msg) => {
+        const id = msg.id === null ? null : typeof msg.id === 'string' ? msg.id.slice(0, 40) : undefined;
+        if (id === undefined) return null;
+        const page = Math.max(0, Math.min(5000, Math.round(Number(msg.page) || 0)));
+        return { id, name: String(msg.name ?? '').slice(0, 120), page };
+      },
+    });
+    this.files = new SharedFile<ScoreDoc>(host, {
+      what: 'score',
+      open: (f) => openScore(f.blob, f.name),
+      free: (d) => d.close(),
+      arrived: (f, from) => this.arrived(f, from),
+      opened: () => {},
+      closed: () => {},
+      failed: (_f, e) => log('score could not open', e),
+    });
+    this.shared = this.state.now;
+    this.file = this.files.file;
+    this.doc = this.files.doc;
+    this.failed = this.files.failed;
+    this.incoming = this.files.incoming;
+  }
 
   /** May this side open, close or turn the pages (musicians; the host while holding the controls)? */
   get canControl(): boolean {
-    return !this.host.observer() && this.host.mayControl(this.host.selfId());
+    return this.state.canControl;
   }
 
   /** Anyone in the lesson may write on it (an observer too: a question, circled). */
   get canWrite(): boolean {
-    return !!this.shared.peek()?.id;
+    return !!this.shared.peek().id;
   }
 
   // ------------------------------------------------------------------------------------------- the file
@@ -96,74 +121,86 @@ export class Score {
       toast({ kind: 'warn', title: t('Not a score'), body: t('Choose a PDF, or a photo of the page.') });
       return false;
     }
-    const meta: ScoreMeta = { id: newId(), name: f.name.slice(0, 120), size: f.size, mime: f.type };
-    void keep('score', meta.name, f);
+    const file: HeldFile = { id: newId(), name: f.name.slice(0, 120), size: f.size, mime: f.type, blob: f };
+    void keep('score', file.name, f);
+    const before = this.written();
     this.resetInk();
-    this.setFile({ ...meta, owner: this.host.selfId(), blob: f });
-    this.change({ id: meta.id, name: meta.name, page: 0 });
-    this.host.sendFile(meta, f);
+    this.files.give(file);
+    this.state.change({ id: file.id, name: file.name, page: 0 });
+    this.files.share();
+    if (before) this.offerBack(before);
     return true;
   }
 
   /** Close it, for everyone. */
   close(): void {
-    if (!this.canControl || !this.shared.peek()?.id) return;
-    this.change({ id: null, name: '', page: 0 });
-    this.unload();
+    if (!this.shared.peek().id) return;
+    const before = this.written();
+    if (!this.state.change({ id: null, name: '', page: 0 })) return;
     this.resetInk();
+    this.files.want(null);
+    if (before) this.offerBack(before);
+  }
+
+  /** The score as it is, if anyone wrote on it. */
+  private written(): { score: Open; ink: Ink[] } | null {
+    const { id, name, page } = this.shared.peek();
+    const ink = this.ink.peek();
+    return id && ink.length && this.files.has(id) ? { score: { id, name, page }, ink } : null;
+  }
+
+  /** One tap closes it, and takes everyone's writing with it: whoever did it can take it back for a moment. */
+  private offerBack({ score, ink }: { score: Open; ink: Ink[] }): void {
+    const { ver } = this.shared.peek();
+    toast({
+      kind: 'info',
+      title: t('The score was closed, with what was written on it'),
+      timeout: UNDO_CLOSE_MS,
+      action: {
+        label: t('Undo'),
+        run: () => {
+          // something else was opened (or closed) since: that stays
+          if (this.shared.peek().ver !== ver || !this.canControl) return;
+          this.resetInk();
+          this.files.want(score.id);
+          this.state.change(score);
+          this.put(ink);
+          this.sendInk();
+        },
+      },
+    });
   }
 
   setPage(page: number): void {
     const s = this.shared.peek();
+    // (before it is open here, how many pages it has is not known)
     const doc = this.doc.peek();
-    if (!s?.id || !this.canControl) return;
-    const p = Math.max(0, Math.min((doc?.pages ?? 1) - 1, Math.round(page)));
-    if (p !== s.page) this.change({ page: p });
+    if (!s.id || !doc) return;
+    const p = Math.max(0, Math.min(doc.pages - 1, Math.round(page)));
+    if (p !== s.page) this.state.change({ page: p });
   }
 
-  private change(patch: Partial<Shared>): void {
-    const s = this.shared.peek();
-    const next: Shared = {
-      id: null,
-      name: '',
-      page: 0,
-      ...s,
-      ...patch,
-      ver: (s?.ver ?? 0) + 1,
-      by: this.host.selfId(),
-    };
-    this.shared.value = next;
-    this.host.send({ t: 'sc', ...next });
-  }
-
-  private setFile(f: File): void {
-    this.unload();
-    this.file.value = f;
-    this.failed.value = false;
-    openScore(f.blob, f.name).then(
-      (doc) => {
-        if (this.file.peek() !== f) return doc.close();
-        this.doc.value = doc;
-      },
-      (e) => {
-        log('score could not open', e);
-        if (this.file.peek() === f) this.failed.value = true;
-      },
-    );
-  }
-
-  private unload(): void {
-    this.doc.peek()?.close();
-    this.doc.value = null;
-    this.file.value = null;
-    this.failed.value = false;
+  /** It could not be opened here: again (what opens a PDF is loaded the first time, and that may have failed). */
+  retry(): void {
+    this.files.retry();
   }
 
   /** Save the score with everyone's ink, as a PDF on this device. */
   async save(): Promise<void> {
     const f = this.file.peek();
     if (!f) return;
-    const blob = await exportAnnotated(f.blob, f.name, this.ink.peek());
+    let blob: Blob;
+    try {
+      blob = await exportAnnotated(f.blob, f.name, this.ink.peek());
+    } catch (e) {
+      log('score could not be saved', e);
+      toast({
+        kind: 'warn',
+        title: t('The score could not be saved'),
+        body: t('What was written is still here. Please try again.'),
+      });
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -176,25 +213,50 @@ export class Score {
 
   // ------------------------------------------------------------------------------------------- ink
 
-  /** A stroke being drawn here: shown to the others as it grows (sent a few times a second). */
+  /** A stroke being drawn here (the same object, growing): shown to the others as it grows, a few times a second. */
   drawing(s: Stroke): void {
-    const send = () => {
-      this.liveSentAt = performance.now();
-      this.liveTimer = null;
-      this.host.send({ t: 'sc-ink', op: 'live', ink: s });
-    };
+    this.stroke = s;
     if (this.liveTimer) return;
-    const wait = LIVE_EVERY_MS - (performance.now() - this.liveSentAt);
-    if (wait <= 0) send();
-    else this.liveTimer = setTimeout(send, wait);
+    const wait = this.liveNextAt - performance.now();
+    if (wait <= 0) this.sendLive();
+    else this.liveTimer = setTimeout(() => this.sendLive(), wait);
+  }
+
+  /** The stroke as it is now (not as it was when it was last given), whole: the others have what they need of it
+   * whatever they missed. */
+  private sendLive(): void {
+    this.liveTimer = null;
+    const s = this.stroke;
+    if (!s) return;
+    const ink = { ...s, pts: quantize(simplify(s.pts, 0.0004)) };
+    this.liveNextAt = performance.now() + Math.max(LIVE_EVERY_MS, (ink.pts.length * 7) / LIVE_PER_MS);
+    this.tellInk({ op: 'live', ink });
+  }
+
+  private endLive(): void {
+    if (this.liveTimer) clearTimeout(this.liveTimer);
+    this.liveTimer = null;
+    this.stroke = null;
+  }
+
+  /** Ink goes with its score's id: what crosses a change of score on the way does not land on the next one. */
+  private tellInk(msg: Record<string, unknown>, to?: string): void {
+    this.host.send({ t: 'sc-ink', score: this.shared.peek().id, ...msg }, to);
+  }
+
+  /** All the ink there is, and what was taken away, in messages small enough for any browser. */
+  private sendInk(to?: string): void {
+    const gone = [...this.gone];
+    for (let i = 0; i < gone.length; i += SLICE_IDS)
+      this.tellInk({ op: 'all', list: [], gone: gone.slice(i, i + SLICE_IDS) }, to);
+    for (const list of inSlices(this.ink.peek(), SLICE_CHARS)) this.tellInk({ op: 'all', list, gone: [] }, to);
   }
 
   /** A stroke or a text finished here. */
   add(k: Ink): void {
-    if (this.liveTimer) clearTimeout(this.liveTimer);
-    this.liveTimer = null;
+    this.endLive();
     this.put([k]);
-    this.host.send({ t: 'sc-ink', op: 'add', ink: k });
+    this.tellInk({ op: 'add', ink: k });
     this.push({ add: k });
   }
 
@@ -203,7 +265,7 @@ export class Score {
     const taken = this.ink.peek().filter((k) => ids.includes(k.id));
     if (!taken.length) return;
     this.remove(taken.map((k) => k.id));
-    this.host.send({ t: 'sc-ink', op: 'del', ids: taken.map((k) => k.id) });
+    this.tellInk({ op: 'del', ids: taken.map((k) => k.id) });
     this.push({ del: taken });
   }
 
@@ -240,20 +302,29 @@ export class Score {
     if ('add' in u) {
       if (back) {
         this.remove([u.add.id]);
-        this.host.send({ t: 'sc-ink', op: 'del', ids: [u.add.id] });
+        this.tellInk({ op: 'del', ids: [u.add.id] });
       } else {
-        u.add = { ...u.add, id: newId() };
-        this.put([u.add]);
-        this.host.send({ t: 'sc-ink', op: 'add', ink: u.add });
+        this.put(this.again([u.add]));
+        this.tellInk({ op: 'add', ink: u.add });
       }
     } else if (back) {
-      u.del = u.del.map((k) => ({ ...k, id: newId() }));
-      this.put(u.del);
-      for (const k of u.del) this.host.send({ t: 'sc-ink', op: 'add', ink: k });
+      this.put(this.again(u.del));
+      for (const k of u.del) this.tellInk({ op: 'add', ink: k });
     } else {
       this.remove(u.del.map((k) => k.id));
-      this.host.send({ t: 'sc-ink', op: 'del', ids: u.del.map((k) => k.id) });
+      this.tellInk({ op: 'del', ids: u.del.map((k) => k.id) });
     }
+  }
+
+  /** Ink to bring back, under new ids: every step that speaks of it (this one too) speaks of the new ones. */
+  private again(list: Ink[]): Ink[] {
+    const next = new Map<string, Ink>(list.map((k) => [k.id, { ...k, id: newId() }]));
+    const swap = (k: Ink) => next.get(k.id) ?? k;
+    for (const u of [...this.undos, ...this.redos]) {
+      if ('add' in u) u.add = swap(u.add);
+      else u.del = u.del.map(swap);
+    }
+    return [...next.values()];
   }
 
   private push(u: Undo): void {
@@ -285,6 +356,7 @@ export class Score {
   }
 
   private resetInk(): void {
+    this.endLive();
     this.ink.value = [];
     this.live.value = [];
     this.gone.clear();
@@ -296,42 +368,36 @@ export class Score {
   // ------------------------------------------------------------------------------------------- messages
 
   onControl(from: string, msg: Record<string, unknown>): void {
-    const peer = this.host.peers().find((p) => p.id === from);
-    if (!peer) return;
-    if (msg.t === 'sc-ink') return this.onInk(from, msg);
-    if (peer.info.role === 'observer') return;
-    const ver = Number(msg.ver);
-    const by = typeof msg.by === 'string' ? msg.by : '';
-    if (!Number.isFinite(ver) || !by || !this.host.mayControl(by)) return;
-    const cur = this.shared.peek();
-    if (cur && (ver < cur.ver || (ver === cur.ver && by <= cur.by))) return;
-    const id = msg.id === null ? null : typeof msg.id === 'string' ? msg.id.slice(0, 40) : undefined;
-    if (id === undefined) return;
-    const next: Shared = {
-      id,
-      name: String(msg.name ?? '').slice(0, 120),
-      page: Math.max(0, Math.min(5000, Math.round(Number(msg.page) || 0))),
-      ver,
-      by,
-    };
-    const was = cur?.id ?? null;
-    this.shared.value = next;
-    if (id === null) {
-      if (was) {
-        this.unload();
-        this.resetInk();
-        this.host.note(t('{name} closed the score', { name: peer.info.name }));
-      }
+    if (msg.t === 'sc-ink') {
+      if (this.host.peers().some((p) => p.id === from)) this.onInk(from, msg);
       return;
     }
-    if (was !== id) {
+    const was = this.state.receive(from, msg);
+    const s = this.shared.peek();
+    if (was && was.id !== s.id) {
       // another score: the one here (and its ink) is over
-      if (this.file.peek()?.id !== id) this.unload();
-      if (was) this.resetInk();
+      const had = this.files.has(was.id);
+      this.resetInk();
+      this.files.want(s.id);
+      if (!s.id && had) {
+        const name = this.state.nameOf(s.by) || this.state.nameOf(from);
+        this.host.note(t('{name} closed the score', { name }));
+      }
+      for (const a of this.ahead.splice(0)) if (a.msg.score === s.id) this.onInk(a.from, a.msg);
     }
+    this.files.told(from, typeof msg.id === 'string' ? msg.id : null, msg.has === true);
   }
 
   private onInk(from: string, msg: Record<string, unknown>): void {
+    // (a page loaded before this one says no score's id)
+    const id = this.shared.peek().id;
+    if (typeof msg.score === 'string' && msg.score !== id) {
+      // for the score before; or for one that this side has not heard of yet, from someone who has
+      if (msg.op !== 'live') this.ahead.push({ from, msg });
+      if (this.ahead.length > MAX_AHEAD) this.ahead.shift();
+      return;
+    }
+    if (!id) return;
     switch (msg.op) {
       case 'live': {
         const k = validInk(msg.ink);
@@ -351,7 +417,7 @@ export class Score {
         break;
       case 'all': {
         // a newcomer's copy: what is deleted anywhere stays deleted
-        if (msg.score !== this.shared.peek()?.id) return;
+        if (msg.score !== id) return;
         if (Array.isArray(msg.gone))
           this.remove(msg.gone.filter((x): x is string => typeof x === 'string').slice(0, 20000));
         if (Array.isArray(msg.list)) this.put(msg.list.map(validInk).filter((k): k is Ink => !!k));
@@ -362,56 +428,45 @@ export class Score {
 
   /** Someone joined or connected again: the score, where it is, and the ink so far. */
   onConnected(id: string): void {
-    const s = this.shared.peek();
-    if (!s) return;
-    this.host.send({ t: 'sc', ...s }, id);
-    if (!s.id) return;
-    const f = this.file.peek();
-    if (f && f.id === s.id && this.sendsTo(f)) this.host.sendFile(f, f.blob, id);
-    this.host.send({ t: 'sc-ink', op: 'all', score: s.id, list: this.ink.peek(), gone: [...this.gone] }, id);
+    this.files.connected(id);
+    this.state.tell(id);
+    if (this.shared.peek().id) this.sendInk(id);
   }
 
-  /** One holder sends the file to newcomers: the one who opened it, or, when they are gone, the smallest id. */
-  private sendsTo(f: File): boolean {
-    const self = this.host.selfId();
-    if (f.owner === self) return true;
-    const present = this.host.peers().filter((p) => p.link === 'connected');
-    if (present.some((p) => p.id === f.owner)) return false;
-    return present.every((p) => p.id > self);
+  onNeed(from: string, id: string): void {
+    this.files.asked(from, id);
   }
 
   receiving(from: string, meta: ScoreMeta): void {
-    this.incoming.value = { name: meta.name, progress: 0, from };
+    this.files.receiving(from, meta);
   }
 
   progress(from: string, progress: number): void {
-    const cur = this.incoming.peek();
-    if (cur && cur.from === from) this.incoming.value = { ...cur, progress };
+    this.files.progress(from, progress);
   }
 
   received(from: string, meta: ScoreMeta, blob: Blob | null): void {
-    if (this.incoming.peek()?.from === from) this.incoming.value = null;
-    if (!blob) return;
-    const s = this.shared.peek();
-    if (s && s.id !== meta.id) return;
-    if (this.file.peek()?.id === meta.id) return;
-    this.setFile({ ...meta, owner: from, blob });
-    void keep('score', meta.name, blob);
-    if (!s) this.shared.value = { id: meta.id, name: meta.name, page: 0, ver: 0, by: from };
-    const name = this.host.peers().find((p) => p.id === from)?.info.name ?? t('Someone');
-    this.host.note(t('{name} shared a score: {file}', { name, file: meta.name }));
+    this.files.received(from, meta, blob);
+  }
+
+  private arrived(f: HeldFile, from: string): void {
+    void keep('score', f.name, f.blob);
+    // the others know that this side has it too
+    this.state.tell();
+    const name = this.state.nameOf(from) || t('Someone');
+    this.host.note(t('{name} shared a score: {file}', { name, file: f.name }));
   }
 
   peerGone(id: string): void {
-    if (this.incoming.peek()?.from === id) this.incoming.value = null;
+    this.files.peerGone(id);
     if (this.live.peek().some((s) => s.by === id)) this.live.value = this.live.peek().filter((s) => s.by !== id);
   }
 
   /** Leaving the lesson: nothing is kept. */
   clear(): void {
-    this.unload();
+    this.files.clear();
     this.resetInk();
-    this.shared.value = null;
-    this.incoming.value = null;
+    this.ahead = [];
+    this.state.clear();
   }
 }

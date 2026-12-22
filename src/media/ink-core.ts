@@ -149,6 +149,23 @@ export function drawText(g: CanvasRenderingContext2D, n: TextNote, w: number, h:
   g.restore();
 }
 
+/** A lesson's ink in lists of at most `max` characters each once written as JSON (one thing larger than that alone):
+ * the ink of a full score is more than a browser sends in one message. */
+export function inSlices(ink: Ink[], max: number): Ink[][] {
+  const out: Ink[][] = [];
+  let room = 0;
+  for (const k of ink) {
+    const size = JSON.stringify(k).length + 1;
+    if (!out.length || size > room) {
+      out.push([]);
+      room = max;
+    }
+    out[out.length - 1].push(k);
+    room -= size;
+  }
+  return out;
+}
+
 /** A stroke or note received from someone: well formed, or nothing. */
 export function validInk(x: unknown): Ink | null {
   const v = x as Record<string, unknown>;

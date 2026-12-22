@@ -14,22 +14,21 @@ import {
   clampBpm,
   clicksBetween,
   followReport,
+  MAX_BEAT,
   type ClickKind,
   type MetronomeSetup,
 } from '../media/metronome-core.ts';
-import type { BackingHost } from './backing.ts';
 import { settings, update } from './settings.ts';
-import { oneWay, soundDelayFrom } from './sync.ts';
+import { arriving, leaving, SharedState, type Stamp, type ToolHost } from './shared-state.ts';
+import { oneWay, SoundDelay } from './sync.ts';
 
 /** a start begins this long after it is given, so it begins everywhere together */
 const LEAD_MS = 200;
 /** clicks are scheduled this far ahead */
 const LOOKAHEAD_MS = 160;
 const TICK_MS = 25;
-/** how often the one it is in time with tells the others where it is */
-const REPORT_MS = 2000;
 
-export interface MetroShared extends MetronomeSetup {
+interface Metro extends MetronomeSetup {
   running: boolean;
   /** the beat at `anchor` */
   beat: number;
@@ -37,16 +36,33 @@ export interface MetroShared extends MetronomeSetup {
   anchor: number;
   /** who it is in time with */
   ref: string;
-  ver: number;
-  by: string;
+}
+export type MetroShared = Metro & Stamp;
+
+/** Until someone changes it: as this device left it. */
+function asSetHere(): Metro {
+  const m = settings.peek().metronome;
+  return {
+    running: false,
+    beat: 0,
+    anchor: 0,
+    bpm: clampBpm(m.bpm),
+    beats: m.beats,
+    sub: m.sub,
+    accent: m.accent,
+    ref: '',
+  };
 }
 
+const timeline = (s: Metro) => beatTimeline(s.running, s.beat, s.anchor, s.bpm);
+
 export class Metronome {
-  readonly shared = signal<MetroShared>(this.initial());
+  private readonly state: SharedState<Metro>;
+  readonly shared;
   /** the beat of the bar heard last (for the lights), and when */
   readonly lit = signal<{ beat: number; kind: ClickKind; at: number } | null>(null);
   /** this side hears it this much after the one it is in time with (ms) */
-  readonly delay = signal(0);
+  readonly delay;
 
   private voice: ClickVoice | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -54,29 +70,25 @@ export class Metronome {
   private until = 0;
   /** the last click scheduled (its number): never scheduled twice when the timeline moves a little */
   private lastIndex = -Infinity;
-  private lastReport = 0;
   private flashes: ReturnType<typeof setTimeout>[] = [];
+  private readonly later = new SoundDelay();
 
-  constructor(private host: BackingHost) {}
-
-  private initial(): MetroShared {
-    const m = settings.peek().metronome;
-    return {
-      running: false,
-      beat: 0,
-      anchor: 0,
-      bpm: clampBpm(m.bpm),
-      beats: m.beats,
-      sub: m.sub,
-      accent: m.accent,
-      ref: '',
-      ver: 0,
-      by: '',
-    };
+  constructor(private host: ToolHost) {
+    this.state = new SharedState<Metro>(host, {
+      name: 'mt',
+      nothing: asSetHere,
+      write: ({ running, beat, anchor, bpm, beats, sub, accent, ref }) => {
+        const at = leaving(beatTimeline(running, beat, anchor, bpm));
+        return { running, beat: at.pos, lead: at.lead, bpm, beats, sub, accent, ref };
+      },
+      read: (msg, from) => this.read(msg, from),
+    });
+    this.shared = this.state.now;
+    this.delay = this.later.ms;
   }
 
   get canControl(): boolean {
-    return !this.host.observer() && this.host.mayControl(this.host.selfId());
+    return this.state.canControl;
   }
 
   // ============================================================================================ commands
@@ -106,7 +118,7 @@ export class Metronome {
     if (!s.running) return this.change({ bpm: v });
     const now = performance.now();
     if (s.anchor > now) return this.change({ bpm: v });
-    this.change({ bpm: v, beat: timelinePos(beatTimeline(true, s.beat, s.anchor, s.bpm), now), anchor: now });
+    this.change({ bpm: v, beat: timelinePos(timeline(s), now), anchor: now });
   }
 
   setBeats(beats: number): void {
@@ -143,64 +155,32 @@ export class Metronome {
     update({ metronome: { ...settings.peek().metronome, ...patch } });
   }
 
-  private change(patch: Partial<MetroShared>): void {
-    if (!this.canControl) return;
-    const s = this.shared.peek();
-    this.apply({ ...s, ...patch, ver: s.ver + 1, by: this.host.selfId() });
-    this.broadcast();
+  private change(patch: Partial<Metro>): void {
+    const was = this.shared.peek();
+    if (this.state.change(patch)) this.follow(was);
   }
 
   // ============================================================================================ messages
 
-  private message(s: MetroShared): Record<string, unknown> {
-    const now = performance.now();
-    const lead = s.running ? Math.max(0, s.anchor - now) : 0;
-    const beat = s.running && lead === 0 ? timelinePos(beatTimeline(true, s.beat, s.anchor, s.bpm), now) : s.beat;
-    return {
-      t: 'mt',
-      running: s.running,
-      beat,
-      lead: Math.round(lead),
-      bpm: s.bpm,
-      beats: s.beats,
-      sub: s.sub,
-      accent: s.accent,
-      ref: s.ref,
-      ver: s.ver,
-      by: s.by,
-    };
-  }
-
-  private broadcast(to?: string): void {
-    this.host.send(this.message(this.shared.peek()), to);
-  }
-
-  onControl(from: string, msg: Record<string, unknown>): void {
-    const peer = this.host.peers().find((p) => p.id === from);
-    if (!peer || peer.info.role === 'observer') return;
-    if (msg.t === 'mt-at') return this.onReport(from, msg);
-    const ver = Number(msg.ver);
-    const by = typeof msg.by === 'string' ? msg.by : '';
-    if (!Number.isFinite(ver) || !by) return;
-    // the host holds the controls: a change by anyone else does not count
-    if (!this.host.mayControl(by)) return;
-    const cur = this.shared.peek();
-    if (ver < cur.ver || (ver === cur.ver && by <= cur.by)) return;
+  private read(msg: Record<string, unknown>, from: string): Metro {
     const sub = Number(msg.sub);
-    const lead = Math.max(0, Math.min(5000, Number(msg.lead) || 0));
     const beat = Number(msg.beat);
-    this.apply({
+    return {
       running: msg.running === true,
-      beat: Number.isFinite(beat) ? beat : 0,
-      anchor: performance.now() + lead - oneWay(this.host.peers(), from),
+      beat: Math.abs(beat) < MAX_BEAT ? beat : 0,
+      anchor: arriving(msg.lead, oneWay(this.host.peers(), from)),
       bpm: clampBpm(Number(msg.bpm)),
       beats: Math.max(1, Math.min(12, Math.round(Number(msg.beats)) || 4)),
       sub: sub === 2 || sub === 3 || sub === 4 ? sub : 1,
       accent: msg.accent !== false,
-      ref: typeof msg.ref === 'string' ? msg.ref : by,
-      ver,
-      by,
-    });
+      ref: typeof msg.ref === 'string' ? msg.ref : String(msg.by),
+    };
+  }
+
+  onControl(from: string, msg: Record<string, unknown>): void {
+    if (msg.t === 'mt-at') return this.onReport(from, msg);
+    const was = this.state.receive(from, msg);
+    if (was) this.follow(was);
   }
 
   /**
@@ -209,34 +189,30 @@ export class Metronome {
    */
   private onReport(from: string, msg: Record<string, unknown>): void {
     const s = this.shared.peek();
-    if (!s.running || s.ref !== from || Number(msg.ver) !== s.ver) return;
-    const now = performance.now();
-    const next = followReport(
-      beatTimeline(true, s.beat, s.anchor, s.bpm),
-      Number(msg.beat),
-      now,
-      oneWay(this.host.peers(), from),
-    );
-    if (next) this.shared.value = { ...s, beat: next.pos, anchor: next.anchor };
+    if (!s.running || s.ref !== from || !this.state.isCurrent(msg)) return;
+    const next = followReport(timeline(s), Number(msg.beat), performance.now(), oneWay(this.host.peers(), from));
+    if (next) this.state.settle({ beat: next.pos, anchor: next.anchor });
   }
 
   /** Someone joined or connected again: they get where it is. */
   onConnected(id: string): void {
-    if (this.shared.peek().ver > 0) this.broadcast(id);
+    this.state.tell(id);
   }
 
   /** Leaving the lesson. */
   clear(): void {
-    this.apply({ ...this.initial(), ver: 0 });
+    const was = this.shared.peek();
+    this.state.clear();
+    this.follow(was);
     this.voice?.dispose();
     this.voice = null;
   }
 
   // ============================================================================================ playing
 
-  private apply(next: MetroShared): void {
-    const before = this.shared.peek();
-    this.shared.value = next;
+  /** What sounds here follows the state, which was `before`. */
+  private follow(before: MetroShared): void {
+    const next = this.shared.peek();
     // anything about the beat changed: what was scheduled ahead is redone from now
     if (
       before.running !== next.running ||
@@ -254,6 +230,7 @@ export class Metronome {
       this.lastIndex = -Infinity;
     }
     if (next.running && !this.timer) {
+      engine.ensure();
       this.timer = setInterval(() => this.tick(), TICK_MS);
       this.tick();
     } else if (!next.running && this.timer) {
@@ -263,15 +240,9 @@ export class Metronome {
     }
   }
 
-  private delayNow(s: MetroShared): number {
-    const want = soundDelayFrom(this.host.peers(), this.host.selfId(), s.ref);
-    const cur = this.delay.peek();
-    if (want === 0 || Math.abs(want - cur) > 12) this.delay.value = Math.round(want);
-    return this.delay.peek();
-  }
-
   private ensureVoice(): ClickVoice | null {
-    const ctx = engine.ensure();
+    // (woken when it starts, not at every tick: a browser waiting for a tap would be asked 40 times a second)
+    const ctx = engine.ctx ?? engine.ensure();
     if (!ctx || !engine.trackBus) return null;
     if (!this.voice) {
       this.voice = new ClickVoice(ctx, engine.trackBus);
@@ -291,13 +262,16 @@ export class Metronome {
     const now = performance.now();
     const from = Math.max(this.until, now);
     const to = now + LOOKAHEAD_MS;
-    const delay = this.delayNow(s);
-    const clicks = clicksBetween(beatTimeline(true, s.beat, s.anchor, s.bpm), s, from, to, delay);
+    const delay = this.later.follow(this.host.peers(), this.host.selfId(), s.ref);
+    const clicks = clicksBetween(timeline(s), s, from, to, delay);
+    // sound asleep (no tap on this page yet, a phone call): the lights go on, but a click given to it now would
+    // wait there, and all of them would sound at once when it wakes
+    const awake = ctx.state === 'running';
     for (const c of clicks) {
       // already scheduled (the timeline or the delay moved it a little later)
       if (c.index <= this.lastIndex) continue;
       this.lastIndex = c.index;
-      voice.play(c.kind, ctxTimeAt(ctx, c.at));
+      if (awake) voice.play(c.kind, ctxTimeAt(ctx, c.at));
       if (c.kind !== 'sub') {
         this.flashes.push(
           setTimeout(() => (this.lit.value = { beat: c.beat, kind: c.kind, at: c.at }), Math.max(0, c.at - now)),
@@ -309,24 +283,19 @@ export class Metronome {
     this.report(s, now);
   }
 
-  /** The one it is in time with: where it is, to everyone (every few seconds). */
+  /** The one it is in time with: where it is, to everyone. */
   private report(s: MetroShared, now: number): void {
-    if (s.ref !== this.host.selfId() || now < s.anchor || now - this.lastReport < REPORT_MS) return;
-    this.lastReport = now;
-    const beat = timelinePos(beatTimeline(true, s.beat, s.anchor, s.bpm), now);
-    this.host.send({ t: 'mt-at', ver: s.ver, beat: Math.round(beat * 1e6) / 1e6 });
+    if (s.ref !== this.host.selfId() || now < s.anchor) return;
+    this.state.report({ beat: Math.round(timelinePos(timeline(s), now) * 1e6) / 1e6 });
   }
 
   /** For tests: the clicks this side will hear between two moments of the shared wall clock (ms since 1970). */
   heardBetween(fromEpoch: number, toEpoch: number): { at: number; kind: ClickKind }[] {
     const s = this.shared.peek();
     const o = performance.timeOrigin;
-    return clicksBetween(
-      beatTimeline(s.running, s.beat, s.anchor, s.bpm),
-      s,
-      fromEpoch - o,
-      toEpoch - o,
-      this.delay.peek(),
-    ).map((c) => ({ at: c.at + o, kind: c.kind }));
+    return clicksBetween(timeline(s), s, fromEpoch - o, toEpoch - o, this.delay.peek()).map((c) => ({
+      at: c.at + o,
+      kind: c.kind,
+    }));
   }
 }

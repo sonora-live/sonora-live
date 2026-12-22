@@ -103,7 +103,7 @@ function initialPolicy(selfId: string): Policy {
 }
 
 /** messages of the music tools and the recording: not for a phone used as a camera */
-const TOOL_MESSAGES = new Set(['bt', 'bt-at', 'mt', 'mt-at', 'yt', 'sc', 'sc-ink', 'need', 'rec']);
+const TOOL_MESSAGES = new Set(['bt', 'bt-at', 'mt', 'mt-at', 'yt', 'yt-at', 'sc', 'sc-ink', 'need', 'rec']);
 /** a knock is shown until this long after the last one (someone waiting outside knocks every few seconds) */
 const KNOCK_KEPT_MS = 20_000;
 /** someone left outside is not asked about again for this long */
@@ -139,6 +139,12 @@ export class Session {
       for (const l of this.parts.links()) if (!to || l.id === to) l.sendControl(msg);
     },
     sendFile: (meta, blob, to) => this.sendShared('track', meta, blob, to),
+    askFile: (to, what, id) => {
+      const l = this.parts.link(to);
+      if (!l?.healthy()) return false;
+      l.sendControl({ t: 'need', what, id });
+      return true;
+    },
     note: (text) => this.chat.system(text),
     mayControl: (id) => this.mayControl(id),
   };
@@ -1181,7 +1187,7 @@ export class Session {
           // never over music: the sweeps would be heard over it (and disturb the track's echo canceller)
           !this.backing.sounding.value &&
           !this.metronome.shared.value.running &&
-          !this.video.shared.value?.playing;
+          !this.video.shared.value.playing;
         void calibration.value;
         void this.media.outputLabel.value;
         if (pending) clearTimeout(pending);
@@ -1515,11 +1521,17 @@ export class Session {
         if (this.camOf.peek()?.owner === id) this.leaveCamera(true);
         break;
       case 'yt':
+      case 'yt-at':
         this.video.onControl(id, msg);
         break;
       case 'sc':
       case 'sc-ink':
         this.score.onControl(id, msg);
+        break;
+      case 'need':
+        if (typeof msg.id !== 'string') break;
+        if (msg.what === 'track') this.backing.onNeed(id, msg.id);
+        else if (msg.what === 'score') this.score.onNeed(id, msg.id);
         break;
     }
   }

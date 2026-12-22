@@ -45,8 +45,8 @@ export const trackInPlay = computed(
   () =>
     !!session.backing.track.value ||
     !!session.backing.incoming.value ||
-    !!session.backing.shared.value?.id ||
-    !!session.video.shared.value?.id,
+    !!session.backing.shared.value.id ||
+    !!session.video.shared.value.id,
 );
 
 /** What each tool shows now: opened by hand, or by itself while it is in use (unless hidden by hand). */
@@ -90,7 +90,7 @@ function setKeys(on: boolean): void {
 export function MusicStrip() {
   const s = shown.value;
   // a new track, or the metronome starting or stopping: they show by themselves again
-  const trackId = session.backing.shared.value?.id ?? null;
+  const trackId = session.backing.shared.value.id;
   const running = session.metronome.shared.value.running;
   useEffect(() => {
     trackOpen.value = null;
@@ -113,7 +113,7 @@ export function MusicStrip() {
       label: t('Track'),
       icon: ListMusic,
       on: s.track,
-      busy: !!bt?.id && bt.playing,
+      busy: bt.playing,
       toggle: () => (trackOpen.value = !s.track),
     },
     {
@@ -138,11 +138,11 @@ export function MusicStrip() {
       id: 'score',
       label: t('Score'),
       icon: FileText,
-      on: scoreShown.value || (scorePickOpen.value && !session.score.shared.value?.id),
-      busy: !!session.score.shared.value?.id,
+      on: scoreShown.value || (scorePickOpen.value && !session.score.shared.value.id),
+      busy: !!session.score.shared.value.id,
       // show and hide the one open, or the panel to open one (a file, or one used before)
       toggle: () => {
-        if (session.score.shared.peek()?.id) scoreHidden.value = !scoreHidden.peek();
+        if (session.score.shared.peek().id) scoreHidden.value = !scoreHidden.peek();
         else scorePickOpen.value = !scorePickOpen.peek();
       },
     },
@@ -180,7 +180,7 @@ export function MusicStrip() {
       {s.track && <BackingPlayer />}
       {s.metronome && <MetronomePanel />}
       {s.tuner && <TunerPanel />}
-      {scorePickOpen.value && !session.score.shared.value?.id && <ScorePicker />}
+      {scorePickOpen.value && !session.score.shared.value.id && <ScorePicker />}
       {s.keys && <PianoKeys onClose={() => setKeys(false)} />}
     </section>
   );
