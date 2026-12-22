@@ -3,28 +3,14 @@
 // a lesson, pure sound on speakers: the microphone is captured untouched and cancelled by the engine, which only
 // listens to the others' sound: that plays from its own element, whatever the canceller costs.
 
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { media, closeAll } from './media.ts';
+import { codeOf, enter, person, Q } from './people.ts';
 
 test.afterEach(closeAll);
 
-const Q = '?relay=local&debug';
-
-async function person(browser: Browser, name: string, hash = ''): Promise<Page> {
-  const ctx = await browser.newContext({ permissions: media() });
-  const page = await ctx.newPage();
-  await page.goto(`/${Q}${hash ? `#${hash}` : ''}`);
-  await page.getByPlaceholder('e.g. Clara').fill(name);
-  return page;
-}
-
-async function enter(page: Page): Promise<void> {
-  await page.locator('.join-card .btn-primary').click();
-  await expect(page.getByTestId('room')).toBeVisible();
-}
-
 test('the echo of what the speakers play is taken out of the microphone', async ({ browser }) => {
-  const a = await person(browser, 'Clara');
+  const a = await person(browser, 'Clara', 'teacher');
   const errors: string[] = [];
   a.on('pageerror', (e) => errors.push(e.message));
   await enter(a);
@@ -122,12 +108,12 @@ test('the echo of what the speakers play is taken out of the microphone', async 
 test('in a lesson on speakers: the browser’s echo cancelling by default, the music-safe one by choice', async ({
   browser,
 }) => {
-  const a = await person(browser, 'Clara');
+  const a = await person(browser, 'Clara', 'teacher');
   const errors: string[] = [];
   a.on('pageerror', (e) => errors.push(e.message));
   await enter(a);
-  const code = await a.evaluate(() => location.hash.slice(1));
-  const b = await person(browser, 'Leo', code);
+  const code = await codeOf(a);
+  const b = await person(browser, 'Leo', 'student', code);
   await enter(b);
   type S = {
     sonora: {
@@ -229,7 +215,7 @@ test('the music-safe canceller never touches what is heard of the others: their 
   await a.goto(`/${Q}`);
   await a.getByPlaceholder('e.g. Clara').fill('Clara');
   await enter(a);
-  const b = await person(browser, 'Leo', await a.evaluate(() => location.hash.slice(1)));
+  const b = await person(browser, 'Leo', 'student', await codeOf(a));
   await enter(b);
   type E = {
     sonora: {
@@ -292,12 +278,12 @@ test('on a phone the music-safe canceller is the default: the telephone processi
 test('mute silences what is sent; joining muted then unmuting brings the sound back (processed microphone)', async ({
   browser,
 }) => {
-  const a = await person(browser, 'Clara');
+  const a = await person(browser, 'Clara', 'teacher');
   // muted in the lobby, before the processing starts
   await a.getByRole('button', { name: 'Mute microphone' }).click();
   await enter(a);
-  const code = await a.evaluate(() => location.hash.slice(1));
-  const b = await person(browser, 'Leo', code);
+  const code = await codeOf(a);
+  const b = await person(browser, 'Leo', 'student', code);
   await enter(b);
   // the loudest the student hears from the teacher over two seconds (the fake microphone beeps)
   const heard = () =>
