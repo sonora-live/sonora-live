@@ -85,12 +85,12 @@ test('sound the system paused: a button brings it back, and so does a tap anywhe
   await expect(button).toBeVisible();
   await press(button);
   await expect(button).toBeHidden();
-  expect(await plays(a)).toBe(true);
+  await expect.poll(() => plays(a)).toBe(true);
   await pause();
   await expect(button).toBeVisible();
   await press(a.locator('.stage'));
   await expect(button).toBeHidden();
-  expect(await plays(a)).toBe(true);
+  await expect.poll(() => plays(a)).toBe(true);
 });
 
 test('the microphone is lost to another app: the room says so, and Unmute asks for it again', async ({ browser }) => {
@@ -101,6 +101,12 @@ test('the microphone is lost to another app: the room says so, and Unmute asks f
       (window as unknown as { __taken?: boolean }).__taken
         ? Promise.reject(new DOMException('Could not start audio source', 'NotReadableError'))
         : real(c);
+    // Firefox tells the listeners of a track only what it says itself, unless this fourth argument asks for more: the
+    // test could not say that the microphone ended
+    const add = EventTarget.prototype.addEventListener as (...a: unknown[]) => void;
+    MediaStreamTrack.prototype.addEventListener = function (this: MediaStreamTrack, ...a: unknown[]) {
+      add.call(this, a[0], a[1], a[2] ?? false, true);
+    };
   });
   type M = { sonora: { media: { audio: { value: MediaStreamTrack | null } } }; __taken?: boolean };
   await expect(a.getByTestId('btn-mic')).toHaveText('Mute');
@@ -108,9 +114,8 @@ test('the microphone is lost to another app: the room says so, and Unmute asks f
     const w = window as unknown as M;
     w.__taken = true;
     const track = w.sonora.media.audio.value!;
-    // (in this order: Firefox gives a track that was stopped no events)
-    track.dispatchEvent(new Event('ended'));
     track.stop();
+    track.dispatchEvent(new Event('ended'));
   });
   const trouble = a.getByTestId('mic-trouble');
   await expect(trouble).toContainText('The others do not hear you');
