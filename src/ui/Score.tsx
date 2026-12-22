@@ -178,6 +178,9 @@ export function ScoreView() {
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [, setMeasured] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  /** the page that could not be drawn, and how often drawing was asked for again */
+  const [undrawn, setUndrawn] = useState<{ doc: unknown; page: number } | null>(null);
+  const [again, setAgain] = useState(0);
   const paint = useRef({ ink: () => {}, stroke: () => {} });
   const hand = useMemo(
     () =>
@@ -235,15 +238,23 @@ export function ScoreView() {
     const c = pageCanvas.current;
     if (!doc || !c) return;
     let on = true;
-    doc.render(page, c, width).then(drawnAgain, (e) => {
-      log('score: page could not be drawn', page + 1, e);
-      // not the page before under this one's number
-      if (on) c.width = c.height = 0;
-    });
+    doc.render(page, c, width).then(
+      () => {
+        if (on) setUndrawn(null);
+        drawnAgain();
+      },
+      (e) => {
+        log('score: page could not be drawn', page + 1, e);
+        if (!on) return;
+        // not the page before under this one's number
+        c.width = c.height = 0;
+        setUndrawn({ doc, page });
+      },
+    );
     return () => {
       on = false;
     };
-  }, [doc, page, width]);
+  }, [doc, page, width, again]);
 
   // two layers of ink: the finished one, drawn again when it changes; and above it what is being drawn now, by anyone,
   // many times a second (on a score full of ink, drawing all of it for each move made the pen lag)
@@ -492,6 +503,16 @@ export function ScoreView() {
                 </button>
               </p>
             )}
+          </div>
+        )}
+        {undrawn && undrawn.doc === doc && undrawn.page === page && (
+          <div class="score-wait score-undrawn" role="alert">
+            {t('This page could not be shown.')}
+            <p>
+              <button class="btn btn-sm" onClick={() => setAgain(again + 1)} data-testid="score-redraw">
+                {t('Try again')}
+              </button>
+            </p>
           </div>
         )}
         <div class="score-page-box" style={doc ? `width:${width}px;height:${height}px` : 'display:none'}>

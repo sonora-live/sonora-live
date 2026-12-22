@@ -827,6 +827,7 @@ export const FR: Record<string, string> = spaced({
   'Close the score for everyone': 'Fermer la partition pour tout le monde',
   'Hide the score': 'Masquer la partition',
   'This file could not be opened.': 'Ce fichier n’a pas pu être ouvert.',
+  'This page could not be shown.': 'Cette page n’a pas pu être affichée.',
   'Receiving {name}… {pct}%': 'Réception de {name}… {pct} %',
   'Opening {name}…': 'Ouverture de {name}…',
   'Type, then Enter': 'Tapez, puis Entrée',

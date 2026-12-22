@@ -94,7 +94,7 @@ describe('the page on the screen', () => {
 
   it('a book opens after its first page is read, however many it has', async () => {
     const { pdf, asked } = book([[100, 140], ...Array.from({ length: 400 }, () => [140, 100] as [number, number])]);
-    const doc = await pdfDoc(pdf, () => {});
+    const doc = await pdfDoc(async () => ({ pages: pdf, lacks: () => undefined, close: () => {} }));
     expect(asked).toEqual([1]);
     expect(doc.pages).toBe(401);
     // as the first one, until it is known
@@ -108,7 +108,7 @@ describe('the page on the screen', () => {
       [100, 140],
       [100, 140],
     ]);
-    const doc = await pdfDoc(pdf, () => {});
+    const doc = await pdfDoc(async () => ({ pages: pdf, lacks: () => undefined, close: () => {} }));
     const c = canvas();
     const slow = doc.render(0, c, 300);
     await later();
@@ -124,6 +124,32 @@ describe('the page on the screen', () => {
     expect(await slow).toBe(false);
     expect(c.drawn).toEqual(['200']);
     expect(c.width).toBe(200);
+  });
+
+  it('drawn without what it needed (the internet was away) is not shown white: it fails, and is read anew next time', async () => {
+    const { pdf, draws } = book([[100, 140]]);
+    const told: string[] = [];
+    let away = true;
+    const doc = await pdfDoc(async () => {
+      told.push('open');
+      const without = away ? 'jbig2.wasm' : undefined;
+      return { pages: pdf, lacks: () => without, close: () => void told.push('close') };
+    });
+    const c = canvas();
+    const first = doc.render(0, c, 300);
+    await later();
+    draws[0].end();
+    await expect(first).rejects.toThrow('jbig2.wasm');
+    expect([c.drawn, told]).toEqual([[], ['open', 'close']]);
+    away = false;
+    const again = doc.render(0, c, 300);
+    await later();
+    draws[1].end();
+    expect(await again).toBe(true);
+    expect([c.drawn, told]).toEqual([['300'], ['open', 'close', 'open']]);
+    doc.close();
+    await later();
+    expect(told.at(-1)).toBe('close');
   });
 
   it('is as sharp as the screen, until that is more than a browser draws', () => {

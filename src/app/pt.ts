@@ -809,6 +809,7 @@ export const PT: Record<string, string> = {
   'Close the score for everyone': 'Fechar a partitura para todos',
   'Hide the score': 'Ocultar a partitura',
   'This file could not be opened.': 'Não foi possível abrir este arquivo.',
+  'This page could not be shown.': 'Não foi possível mostrar esta página.',
   'Receiving {name}… {pct}%': 'Recebendo {name}… {pct}%',
   'Opening {name}…': 'Abrindo {name}…',
   'Type, then Enter': 'Digite e tecle Enter',

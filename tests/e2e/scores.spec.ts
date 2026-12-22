@@ -1,0 +1,92 @@
+// Scores as people have them: scans in the formats of the scanning programs, a browser that is some years old, and the
+// internet gone at the wrong moment. A page that cannot be shown says so; it is never just white.
+
+import { readFileSync } from 'node:fs';
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { closeAll, media } from './media.ts';
+import { enter, Q } from './people.ts';
+
+test.afterEach(closeAll);
+
+// three pages, each a scan of the same staves: CCITT (fax, as IMSLP asks for), JBIG2, JPEG 2000
+const scans = readFileSync(new URL('files/scanned-score.pdf', import.meta.url));
+
+async function alone(browser: Browser, prepare: (ctx: BrowserContext) => Promise<unknown> = async () => {}) {
+  // (what the service worker fetches passes by Playwright's routes)
+  const ctx = await browser.newContext({ permissions: media(), serviceWorkers: 'block' });
+  await prepare(ctx);
+  const page = await ctx.newPage();
+  await page.goto(`/${Q}`);
+  await enter(page);
+  return page;
+}
+
+async function open(p: Page): Promise<void> {
+  await p.getByTestId('btn-music').click();
+  await p.getByTestId('chip-score').click();
+  const chooser = p.waitForEvent('filechooser');
+  await p.getByTestId('score-open').click();
+  await (await chooser).setFiles({ name: 'Scan.pdf', mimeType: 'application/pdf', buffer: scans });
+  await expect(p.getByTestId('score-page')).toHaveText('1 of 3', { timeout: 20_000 });
+}
+
+/** The file itself (in development, a module of the same name says where it is). */
+const file = (name: RegExp) => (url: URL) => name.test(url.pathname) && !/[?&](url|import)\b/.test(url.search);
+
+/** How much of the page shown is ink, in percent. */
+const dark = (p: Page) =>
+  p.evaluate(() => {
+    const c = document.querySelector<HTMLCanvasElement>('.score-page-box canvas')!;
+    if (!c.width || !c.height) return 0;
+    const { data } = c.getContext('2d')!.getImageData(0, 0, c.width, c.height);
+    let n = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i] < 160) n++;
+    return (400 * n) / data.length;
+  });
+
+async function everyPageHasNotes(p: Page): Promise<void> {
+  for (const page of [1, 2, 3]) {
+    await expect(p.getByTestId('score-page')).toHaveText(`${page} of 3`);
+    await expect.poll(() => dark(p), { message: `page ${page}`, timeout: 15_000 }).toBeGreaterThan(1);
+    if (page < 3) await p.getByRole('button', { name: 'Next page' }).click();
+  }
+}
+
+test('a scanned score shows its notes, whatever the scanner made of it', async ({ browser }) => {
+  const p = await alone(browser);
+  await open(p);
+  await everyPageHasNotes(p);
+});
+
+test('in a browser some years old too, as on an iPad that stays on the system it came with', async ({ browser }) => {
+  const older = `for (const [o, k] of [[Promise, 'try'], [Promise, 'withResolvers'], [Map.prototype, 'getOrInsertComputed'],
+    [Map.prototype, 'getOrInsert'], [WeakMap.prototype, 'getOrInsertComputed'], [Uint8Array, 'fromBase64'],
+    [Uint8Array.prototype, 'toHex'], [Math, 'sumPrecise'], [URL, 'parse'], [Set.prototype, 'union'],
+    [ArrayBuffer.prototype, 'transfer'], [ArrayBuffer.prototype, 'transferToFixedLength'], [AbortSignal, 'any'],
+    [Response.prototype, 'bytes'], [Blob.prototype, 'bytes'], [self, 'Iterator']]) delete o[k];\n`;
+  const p = await alone(browser, async (ctx) => {
+    await ctx.addInitScript(older);
+    // (the worker too: what runs first in it is one file in development, and part of the whole in the build)
+    await ctx.route(file(/pdf-older[^/]*\.ts$|pdf-worker-[^/]*\.js$/), async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: older + (await response.text()) });
+    });
+  });
+  await open(p);
+  await everyPageHasNotes(p);
+});
+
+test('the internet is gone when a scan is opened: the page says so, and is there at the next try', async ({
+  browser,
+}) => {
+  let gone = true;
+  const p = await alone(browser, (ctx) =>
+    ctx.route(file(/jbig2[^/]*\.wasm$/), (route) => (gone ? route.abort() : route.continue())),
+  );
+  await open(p);
+  await expect(p.getByText('This page could not be shown.')).toBeVisible({ timeout: 15_000 });
+  gone = false;
+  await p.getByTestId('score-redraw').click();
+  await expect(p.getByText('This page could not be shown.')).toHaveCount(0);
+  await everyPageHasNotes(p);
+});

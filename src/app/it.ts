@@ -814,6 +814,7 @@ export const IT: Record<string, string> = {
   'Close the score for everyone': 'Chiudi lo spartito per tutti',
   'Hide the score': 'Nascondi lo spartito',
   'This file could not be opened.': 'Impossibile aprire questo file.',
+  'This page could not be shown.': 'Impossibile mostrare questa pagina.',
   'Receiving {name}… {pct}%': 'Ricezione di {name}… {pct}%',
   'Opening {name}…': 'Apertura di {name}…',
   'Type, then Enter': 'Scrivi, poi Invio',

@@ -16,10 +16,12 @@ export interface ScoreDoc {
   close(): void;
 }
 
+// (the "legacy" build: the other one needs a browser of this very year, and an iPad that stays on the iOS it came with
+// opened no PDF at all)
 const loadPdfJs = lazy(async () => {
-  const [lib, worker] = await Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')]);
-  lib.GlobalWorkerOptions.workerSrc = (worker as { default: string }).default;
-  return lib;
+  await import('./pdf-older.ts');
+  const [lib, parts] = await Promise.all([import('pdfjs-dist/legacy/build/pdf.mjs'), import('./pdf-parts.ts')]);
+  return { lib, partsFor: parts.partsFor };
 });
 
 export const isPdf = (mime: string, name: string) => mime === 'application/pdf' || /\.pdf$/i.test(name);
@@ -27,15 +29,38 @@ export const isImage = (mime: string, name: string) =>
   /^image\/(png|jpeg|webp|gif|avif)$/.test(mime) || /\.(png|jpe?g|webp|gif|avif)$/i.test(name);
 
 export async function openScore(blob: Blob, name: string): Promise<ScoreDoc> {
-  if (isPdf(blob.type, name)) return openPdf(blob);
+  if (isPdf(blob.type, name)) return pdfDoc(() => openPdf(blob));
   return openImage(blob);
 }
 
-async function openPdf(blob: Blob): Promise<ScoreDoc> {
-  const lib = await loadPdfJs();
-  const loading = lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) });
-  const doc = await loading.promise;
-  return pdfDoc(doc, () => void loading.destroy());
+/** A PDF opened by pdf.js, in a worker of its own. */
+async function openPdf(blob: Blob): Promise<OpenPdf> {
+  const { lib, partsFor } = await loadPdfJs();
+  const { Parts, missing } = partsFor();
+  const data = new Uint8Array(await blob.arrayBuffer());
+  const port = new Worker(new URL('./pdf-worker.ts', import.meta.url), { type: 'module', name: 'pdf' });
+  const worker = lib.PDFWorker.create({ port });
+  const loading = lib.getDocument({ data, worker, BinaryDataFactory: Parts, useWorkerFetch: false });
+  const close = () =>
+    void loading
+      .destroy()
+      .catch(() => {})
+      .then(() => {
+        worker.destroy();
+        port.terminate();
+      });
+  // (a worker that could not be loaded says so here only, and pdf.js would wait for it for ever)
+  const broken = new Promise<never>((_, reject) => {
+    port.onerror = (e) => reject(new Error(`the PDF worker: ${e.message || 'could not be loaded'}`));
+  });
+  try {
+    // (white where a scan should be, without its decoder: pdf.js finds nothing wrong with that, and never asks again)
+    const lacks = () => [...missing].find((name) => name.endsWith('.wasm'));
+    return { pages: await Promise.race([loading.promise, broken]), lacks, close };
+  } catch (e) {
+    close();
+    throw e;
+  }
 }
 
 /** What each canvas is to show: the latest that was asked. */
@@ -58,26 +83,51 @@ export interface PdfPages {
   }>;
 }
 
-export async function pdfDoc(doc: PdfPages, close: () => void): Promise<ScoreDoc> {
-  const aspects = new Map<number, number>();
-  const page = async (i: number) => {
-    const p = await doc.getPage(i + 1);
-    const v = p.getViewport({ scale: 1 });
-    aspects.set(i, v.height / v.width);
+export interface OpenPdf {
+  pages: PdfPages;
+  /** what it had to go on without (the internet was away): its pages are not to be trusted */
+  lacks(): string | undefined;
+  close(): void;
+}
+
+export async function pdfDoc(open: () => Promise<OpenPdf>): Promise<ScoreDoc> {
+  // the PDF as it is open now; null: to be opened anew when it is needed next
+  let pdf: Promise<OpenPdf> | null = null;
+  let closed = false;
+  const opened = () => {
+    if (pdf) return pdf;
+    const p = open();
+    pdf = p;
+    p.then(
+      (o) => closed && o.close(),
+      () => pdf === p && (pdf = null),
+    );
     return p;
   };
+  const aspects = new Map<number, number>();
+  const page = async (i: number) => {
+    const from = await opened();
+    const p = await from.pages.getPage(i + 1);
+    const v = p.getViewport({ scale: 1 });
+    aspects.set(i, v.height / v.width);
+    return { p, from };
+  };
+  const { numPages } = (await opened()).pages;
   // the first page only: measuring all those of a large book before showing one takes seconds
-  await page(0);
+  await page(0).catch(async (e) => {
+    (await opened()).close();
+    throw e;
+  });
   const aspect = (i: number) => aspects.get(i) ?? aspects.get(0)!;
   return {
-    pages: doc.numPages,
+    pages: numPages,
     aspect,
     async measure(i) {
       await page(i);
     },
     async render(i, canvas, width, ratio) {
       const { mine, current } = claim(canvas);
-      const p = await page(i);
+      const { p, from } = await page(i);
       if (!current()) return false;
       const { width: w, height: h } = p.getViewport({ scale: 1 });
       const vp = p.getViewport({ scale: (width * (ratio ?? pixelRatio(width, (width * h) / w))) / w });
@@ -94,12 +144,24 @@ export async function pdfDoc(doc: PdfPages, close: () => void): Promise<ScoreDoc
         throw e;
       }
       if (!current()) return false;
+      const lacks = from.lacks();
+      if (lacks) {
+        if ((await opened()) === from) pdf = null;
+        from.close();
+        throw new Error(`drawn without ${lacks}`);
+      }
       canvas.width = off.width;
       canvas.height = off.height;
       canvas.getContext('2d')!.drawImage(off, 0, 0);
       return true;
     },
-    close,
+    close() {
+      closed = true;
+      void pdf?.then(
+        (o) => o.close(),
+        () => {},
+      );
+    },
   };
 }
 

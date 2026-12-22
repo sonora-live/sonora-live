@@ -3736,6 +3736,20 @@ emoji-picker {
   text-align: center;
 }
 
+/* over the empty page: what others write on it is still seen, and one can write */
+.score-undrawn {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-content: center;
+  pointer-events: none;
+}
+
+.score-undrawn button {
+  pointer-events: auto;
+}
+
 .score .held-note {
   padding: 0 4px;
 }

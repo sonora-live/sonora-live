@@ -814,6 +814,7 @@ export const DE: Record<string, string> = {
   'Close the score for everyone': 'Noten für alle schließen',
   'Hide the score': 'Noten ausblenden',
   'This file could not be opened.': 'Diese Datei konnte nicht geöffnet werden.',
+  'This page could not be shown.': 'Diese Seite konnte nicht angezeigt werden.',
   'Receiving {name}… {pct}%': 'Empfange {name}… {pct} %',
   'Opening {name}…': 'Öffne {name}…',
   'Type, then Enter': 'Tippen, dann Enter',

@@ -125,7 +125,15 @@ export default defineConfig({
         // the app's code is precached for offline use; pages are not (they come from the network first, below)
         globPatterns: ['**/*.{js,css,svg,woff2,webmanifest,wasm}', 'icons/*.png'],
         // the background blur's segmentation (11 MB): fetched the first time blur is turned on, then kept (below)
-        globIgnores: ['piano/**', 'social/**', 'emoji/**', 'assets/selfie_segmentation*'],
+        // the decoders and tables of pdf.js (3 MB, 180 files): fetched when a PDF needs one, then kept (below)
+        globIgnores: [
+          'piano/**',
+          'social/**',
+          'emoji/**',
+          'assets/selfie_segmentation*',
+          'assets/{jbig2,openjpeg}-*.wasm',
+          'assets/pdf-worker-*',
+        ],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallback: null,
         // a new version takes over at once (the running page decides when to reload: src/app/update.ts)
@@ -138,6 +146,13 @@ export default defineConfig({
             urlPattern: ({ url }) => url.pathname.includes('/assets/selfie_segmentation'),
             handler: 'CacheFirst',
             options: { cacheName: 'sonora-blur-v1', expiration: { maxEntries: 12 } },
+          },
+          {
+            // what pdf.js loads for a score: its worker (1.3 MB), decoders, fonts (hashed names, as above)
+            urlPattern: ({ url }) =>
+              /\/assets\/(pdf-worker|jbig2|openjpeg|Foxit|LiberationSans)|\/assets\/[^/]*\.bcmap$/.test(url.pathname),
+            handler: 'CacheFirst',
+            options: { cacheName: 'sonora-pdf-v1', expiration: { maxEntries: 40 } },
           },
           {
             // the page: always the newest one online; the last one seen when offline
@@ -171,6 +186,8 @@ export default defineConfig({
       devOptions: { enabled: false },
     }),
   ],
+  // (the development server finds out about a worker's imports only when it runs, and would reload the page then)
+  optimizeDeps: { exclude: ['pdfjs-dist/legacy/build/pdf.worker.min.mjs'] },
   server: {
     host: true,
     port: 5173,
