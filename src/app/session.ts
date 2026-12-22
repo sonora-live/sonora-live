@@ -323,8 +323,9 @@ export class Session {
   /** everyone else in the lesson: one state machine each, with their connection (src/app/participants.ts) */
   private parts: Participants<PeerLink>;
   private since = Date.now();
-  /** what a lesson that this side hosts counts from: the same, or the end of an absence so long that it was over */
-  private hostSince = this.since;
+  /** what a lesson that this side hosts counts from: the same, or the end of an absence so long that it was over (null:
+   * just back from one, and nobody has said yet what holds here: the rules may have changed meanwhile) */
+  private hostSince: number | null = this.since;
   /** when we last heard from someone in the lesson (they say something every half minute): how long we have been out of
    * it. Not a state: it is looked at when we come back */
   private inTouch = 0;
@@ -773,24 +774,23 @@ export class Session {
 
   /**
    * In touch with someone in the lesson. After a long absence (a page that slept since yesterday) the lesson we knew is
-   * over, and the one that goes on here is another: whoever hosted ours has opened nothing before today's host. (True: it
-   * was so long.)
+   * over, and the one that goes on here is another: whoever hosted ours has opened nothing before today's host, and says
+   * nothing until one of the others has said what holds here.
    */
-  private heard(): boolean {
+  private heard(): void {
     const rules = this.policy.peek();
     const over = !!rules.opened && this.away() >= LESSON_KEPT_MS;
     this.inTouch = Date.now();
     if (over) {
       this.policy.value = { ...rules, opened: undefined };
-      this.hostSince = Date.now();
+      this.hostSince = null;
     }
-    return over;
   }
 
   /** With someone here, the lesson of a host has begun. (A phone lent as a camera opens none.) */
   private openLesson(): void {
     const rules = this.policy.peek();
-    if (!this.isHost.peek() || rules.opened || this.camOf.peek()) return;
+    if (!this.isHost.peek() || rules.opened || this.hostSince === null || this.camOf.peek()) return;
     this.policy.value = { ...rules, opened: this.hostSince };
     this.markInLesson(true);
   }
@@ -992,10 +992,8 @@ export class Session {
   private onConnected(link: PeerLink): void {
     // (told to this one alone: the next broadcast must not be taken for a repetition)
     this.stateSent = '';
-    const over = !this.parts.knownInfo(link.id)?.of && this.heard();
-    // (after a long absence the others may know better what holds here: the rules may have changed meanwhile. So not before
-    // they have said what they have)
-    if (!over) this.openLesson();
+    if (!this.parts.knownInfo(link.id)?.of) this.heard();
+    this.openLesson();
     link.sendControl(this.stateMessage());
     link.sendControl({ t: 'policy', policy: this.policy.peek() });
     // (in parts: a message larger than the browsers' limit would close the channel)
@@ -1575,6 +1573,7 @@ export class Session {
         const next = agree(cur, p, { mine: hostHere, theirs: p.host === id });
         if (next !== cur && typeof msg.guest === 'string' && next.by === id) this.expect(msg.guest);
         this.policy.value = next;
+        if (!this.parts.knownInfo(id)?.of) this.hostSince ??= Date.now();
         this.openLesson();
         if (next === cur) return;
         if (next.controls !== cur.controls) {

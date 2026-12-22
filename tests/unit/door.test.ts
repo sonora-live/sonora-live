@@ -475,6 +475,30 @@ describe('the host', () => {
     }
   });
 
+  it('whoever was let in during such an absence is still in the lesson after a dropout of their own', async () => {
+    for (const seed of [1, 2, 3]) {
+      const app = new App(seed);
+      const small = { roomLimit: 3 };
+      const ana = await app.enter('Ana', '', small);
+      const ben = await app.enter('Ben', ana.code, small);
+      await app.enter('Cleo', ana.code, small);
+      await app.until(() => app.whole(), 30_000);
+      await pass(60_000);
+      const nap = ana.sleep(25 * 60_000);
+      await pass(120_000);
+      ben.do((s) => s.setPolicy({ locked: true, limit: 4 }));
+      const dan = await app.enter('Dan', ana.code, small);
+      await nap;
+      await app.until(() => app.whole(), 60_000);
+      await pass(20_000);
+      await dan.sleep(120_000);
+      await app.until(() => app.whole(), 120_000);
+      expect(inside(dan), app.describe()).toBe(true);
+      expect(ana.session.policy.peek()).toMatchObject({ limit: 4, host: ana.session.selfId });
+      App.over();
+    }
+  });
+
   it('knows the limit someone set while they were out of reach, even when that person has left since', async () => {
     const app = new App();
     const [ana, ben] = await pair(app, { roomLimit: 3 });
