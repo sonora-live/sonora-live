@@ -3845,6 +3845,7 @@ emoji-picker {
 }
 
 .cam-status.stopped i,
+.cam-status.taken i,
 .cam-status.failed i {
   background: var(--faint);
 }

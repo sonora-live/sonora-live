@@ -617,6 +617,7 @@ export class LocalMedia {
    * through the microphone.
    */
   async shareScreen(): Promise<boolean> {
+    const era = this.era;
     try {
       const s = await navigator.mediaDevices.getDisplayMedia({
         video: { frameRate: { ideal: 15, max: 30 } },
@@ -630,6 +631,11 @@ export class LocalMedia {
         // offered first: a tab with its sound (a video, a recording)
         ...({ preferCurrentTab: false, systemAudio: 'include', selfBrowserSurface: 'exclude' } as object),
       } as DisplayMediaStreamOptions);
+      if (era !== this.era) {
+        // the lesson was left while the browser was asking which screen
+        for (const x of s.getTracks()) x.stop();
+        return false;
+      }
       const t = s.getVideoTracks()[0];
       t.contentHint = 'detail';
       this.setExtra(t, 'screen');
@@ -750,9 +756,14 @@ export class LocalMedia {
 
   /** A second camera (e.g. a webcam above the keyboard) on the extra video slot. */
   async addCamera(deviceId: string): Promise<boolean> {
+    const era = this.era;
     try {
       const s = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(this.quality, deviceId) });
       const t = s.getVideoTracks()[0];
+      if (era !== this.era) {
+        t.stop();
+        return false;
+      }
       t.contentHint = 'motion';
       this.setExtra(t, 'camera');
       return true;

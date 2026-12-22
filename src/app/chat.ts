@@ -10,11 +10,12 @@ export interface ChatFile {
   name: string;
   size: number;
   mime: string;
-  /** object URL once complete */
-  url: string | null;
-  /** 0..1 */
+  /** waiting: chosen here while alone, sent to whoever comes first */
+  state: 'waiting' | 'moving' | 'done' | 'failed';
+  /** 0 to 0.99 while it moves */
   progress: number;
-  failed?: boolean;
+  /** object URL, once here whole */
+  url: string | null;
 }
 
 export interface ChatMessage {
@@ -30,6 +31,9 @@ export interface ChatMessage {
 }
 
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
+
+/** (a message over 64 KB is more than some browsers take, over 256 KB more than any) */
+const HISTORY_PART_BYTES = 48 * 1024;
 
 export function newId(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -72,13 +76,24 @@ export class Chat {
     this.unread.value = 0;
   }
 
-  /** Text messages for someone who joins later (files stay with the people who were there). */
-  history(): Omit<ChatMessage, 'mine'>[] {
-    return this.messages
+  /** Text messages for someone who joins later (files stay with the people who were there), in parts of a size
+   * that every browser takes as one message. */
+  history(): Omit<ChatMessage, 'mine'>[][] {
+    const parts: Omit<ChatMessage, 'mine'>[][] = [];
+    let room = 0;
+    for (const { mine: _mine, ...m } of this.messages
       .peek()
-      .filter((m) => m.kind === 'text')
-      .slice(-150)
-      .map(({ mine: _mine, ...rest }) => rest);
+      .filter((x) => x.kind === 'text')
+      .slice(-150)) {
+      const size = 200 + 3 * (m.text?.length ?? 0);
+      if (size > room) {
+        parts.push([]);
+        room = HISTORY_PART_BYTES;
+      }
+      parts.at(-1)!.push(m);
+      room -= size;
+    }
+    return parts;
   }
 
   merge(list: unknown, selfId: string): void {

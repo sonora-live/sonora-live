@@ -32,7 +32,7 @@ function Linkified({ text }: { text: string }) {
 
 function FileBubble({ m }: { m: ChatMessage }) {
   const f = m.file!;
-  const done = f.progress >= 1 && !!f.url;
+  const done = f.state === 'done';
   if (done && f.mime.startsWith('image/')) {
     return (
       <a href={f.url!} target="_blank" rel="noopener">
@@ -51,25 +51,32 @@ function FileBubble({ m }: { m: ChatMessage }) {
         <div class="fname">{f.name}</div>
         <div class="fsub">
           {formatBytes(f.size)}
-          {done
-            ? ` · ${m.mine ? t('sent') : t('tap to open')}`
-            : f.failed
-              ? ` · ${t('incomplete')}`
-              : ` · ${Math.round(f.progress * 100)}%`}
+          {' · '}
+          {f.state === 'waiting'
+            ? t('sent as soon as someone joins')
+            : f.state === 'moving'
+              ? `${Math.round(f.progress * 100)}%`
+              : f.state === 'failed'
+                ? m.mine
+                  ? t('not sent')
+                  : t('incomplete')
+                : m.mine
+                  ? t('sent')
+                  : t('tap to open')}
         </div>
-        {!done && (
+        {f.state === 'moving' && (
           <div class="progress">
             <i style={{ width: `${Math.round(f.progress * 100)}%` }} />
           </div>
         )}
       </span>
-      {done && <Download size={18} color="var(--muted)" />}
+      {f.url && <Download size={18} color="var(--muted)" />}
     </>
   );
-  return done ? (
+  return f.url ? (
     <a
       class="file-card"
-      href={f.url!}
+      href={f.url}
       target="_blank"
       rel="noopener"
       download={f.mime === 'application/pdf' ? undefined : f.name}

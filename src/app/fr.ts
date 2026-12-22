@@ -947,4 +947,7 @@ export const FR: Record<string, string> = spaced({
     'Par défaut sur téléphone et tablette : leur propre annulation d’écho est faite pour les appels et peut faire disparaître un piano.',
   'On phones and tablets it is made for telephone calls, and can take a piano out altogether: Music-safe keeps it.':
     'Sur téléphone et tablette, elle est faite pour les appels et peut faire disparaître un piano : « Préserve la musique » le garde.',
+  'sent as soon as someone joins': 'envoyé dès que quelqu’un arrive',
+  'not sent': 'non envoyé',
+  'This camera is stopped': 'Cette caméra est arrêtée',
 });

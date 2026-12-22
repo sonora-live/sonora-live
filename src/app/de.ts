@@ -935,4 +935,7 @@ export const DE: Record<string, string> = {
     'Auf Handys und Tablets ist das die Voreinstellung: Deren eigene Echounterdrückung ist für Telefonate gemacht und kann ein Klavier ganz verschwinden lassen.',
   'On phones and tablets it is made for telephone calls, and can take a piano out altogether: Music-safe keeps it.':
     'Auf Handys und Tablets ist sie für Telefonate gemacht und kann ein Klavier ganz verschwinden lassen: „Musikschonend“ erhält es.',
+  'sent as soon as someone joins': 'wird gesendet, sobald jemand kommt',
+  'not sent': 'nicht gesendet',
+  'This camera is stopped': 'Diese Kamera ist angehalten',
 };

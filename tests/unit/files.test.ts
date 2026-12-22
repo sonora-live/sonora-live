@@ -1,0 +1,203 @@
+// Files between the browsers (src/app/files.ts): what a person sees of them must be true. Whole or said to be
+// incomplete, on both sides, whatever happens to the connection or to the file meanwhile.
+
+import { describe, expect, it, vi } from 'vitest';
+import { FileReceiver, FileSender, safeMime, type FileHead, type FileLink } from '../../src/app/files.ts';
+
+/** A data channel: what is sent stays in its buffer until `drain`. */
+class Channel extends EventTarget {
+  readyState: RTCDataChannelState = 'open';
+  bufferedAmount = 0;
+  bufferedAmountLowThreshold = 64 * 1024;
+  /** keep what is sent in the buffer (a slow network) */
+  slow = false;
+  onsend: (d: ArrayBuffer | string) => void = () => {};
+  send(d: string | Uint8Array<ArrayBuffer>): void {
+    if (this.readyState !== 'open') throw new DOMException('closed', 'InvalidStateError');
+    if (this.slow) this.bufferedAmount += d.length;
+    this.onsend(typeof d === 'string' ? d : d.slice().buffer);
+  }
+  open(): void {
+    this.readyState = 'open';
+    this.dispatchEvent(new Event('open'));
+  }
+  drain(): void {
+    this.bufferedAmount = 0;
+    this.dispatchEvent(new Event('bufferedamountlow'));
+  }
+}
+
+const link = (ch: Channel, id = 'leo'): FileLink => ({
+  id,
+  file: ch as unknown as RTCDataChannel,
+  pc: { sctp: { maxMessageSize: 262144 } },
+});
+const head = (size: number, t: FileHead['t'] = 'file', id = 'f1'): FileHead => ({
+  t,
+  id,
+  name: 'etude.pdf',
+  size,
+  mime: 'application/pdf',
+});
+const MB = 1024 * 1024;
+const bytes = (n: number) => new Uint8Array(n).map((_, i) => (i * 31) & 255);
+
+/** A receiver on the other end of `ch`, with what it tells the app. */
+function other(ch: Channel, max = { file: 50 * MB, track: 100 * MB, score: 60 * MB }) {
+  const told: string[] = [];
+  let blob: Blob | null | undefined;
+  const r = new FileReceiver(max, {
+    start: (_, h) => told.push(`start ${h.id}`),
+    progress: () => told.push('progress'),
+    end: (_, h, b) => {
+      told.push(`end ${h.id} ${b ? 'whole' : 'incomplete'}`);
+      blob = b;
+    },
+  });
+  ch.onsend = (d) => r.data('clara', d);
+  return { r, told, blob: () => blob };
+}
+const sent = (links: FileLink[], h: FileHead, b: Blob, s = new FileSender()) => {
+  const progress = vi.fn();
+  let cancel = () => {};
+  const arrived = new Promise<number>((r) => (cancel = s.send(links, h, b, progress, r)));
+  return { arrived, progress, cancel };
+};
+
+describe('a file sent', () => {
+  it('arrives byte for byte, with its type, and tells its progress once per percent', async () => {
+    const ch = new Channel();
+    const { told, blob } = other(ch);
+    const data = bytes(3 * MB + 77);
+    const { arrived, progress } = sent([link(ch)], head(data.length), new Blob([data]));
+    expect(await arrived).toBe(1);
+    expect(Buffer.from(await blob()!.arrayBuffer()).equals(data)).toBe(true);
+    expect(blob()!.type).toBe('application/pdf');
+    expect(progress.mock.calls.length).toBeLessThanOrEqual(99);
+    expect(told.filter((x) => x === 'progress').length).toBeLessThanOrEqual(99);
+  });
+
+  it('an empty file arrives too', async () => {
+    const ch = new Channel();
+    const { told } = other(ch);
+    expect(await sent([link(ch)], head(0), new Blob([])).arrived).toBe(1);
+    expect(told).toEqual(['start f1', 'end f1 whole']);
+  });
+
+  it('waits for the channel to open: someone who just joined gets it (the control channel opens first)', async () => {
+    const ch = new Channel();
+    ch.readyState = 'connecting';
+    const { told } = other(ch);
+    const { arrived } = sent([link(ch)], head(10), new Blob([bytes(10)]));
+    await Promise.resolve();
+    expect(told).toEqual([]);
+    ch.open();
+    expect(await arrived).toBe(1);
+    expect(told.at(-1)).toBe('end f1 whole');
+  });
+
+  it('a stalled person keeps nobody else waiting', async () => {
+    const stuck = new Channel();
+    stuck.slow = true;
+    const fine = new Channel();
+    const { blob } = other(fine);
+    const b = new Blob([bytes(MB)]);
+    sent([link(stuck, 'mia'), link(fine)], head(MB), b);
+    await vi.waitFor(() => expect(blob()?.size).toBe(MB));
+    expect(stuck.bufferedAmount).toBeLessThan(400 * 1024);
+  });
+
+  it('two files to one person never mix: the second waits for the first', async () => {
+    const ch = new Channel();
+    const { told } = other(ch);
+    const s = new FileSender();
+    const one = sent([link(ch)], head(2 * MB, 'track', 'one'), new Blob([bytes(2 * MB)]), s);
+    const two = sent([link(ch)], head(20, 'file', 'two'), new Blob([bytes(20)]), s);
+    expect(await Promise.all([one.arrived, two.arrived])).toEqual([1, 1]);
+    expect(told.filter((x) => x !== 'progress')).toEqual(['start one', 'end one whole', 'start two', 'end two whole']);
+  });
+
+  it('given up half way (another track was chosen): it stops, and the other side is told', async () => {
+    const ch = new Channel();
+    ch.slow = true;
+    const { told } = other(ch);
+    const s = new FileSender();
+    const { arrived, cancel } = sent([link(ch)], head(5 * MB, 'track'), new Blob([bytes(5 * MB)]), s);
+    await vi.waitFor(() => expect(ch.bufferedAmount).toBeGreaterThan(256 * 1024));
+    cancel();
+    ch.slow = false;
+    ch.drain();
+    expect(await arrived).toBe(0);
+    expect(told.at(-1)).toBe('end f1 incomplete');
+    // and what comes next is not held up
+    expect(await sent([link(ch)], head(5, 'file', 'next'), new Blob([bytes(5)]), s).arrived).toBe(1);
+  });
+
+  it('a file that cannot be read any more is not said to be sent, and the other side is told', async () => {
+    const ch = new Channel();
+    const { told } = other(ch);
+    const gone = {
+      size: 100,
+      slice: () => ({ arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotFoundError')) }),
+    } as unknown as Blob;
+    expect(await sent([link(ch)], head(100), gone).arrived).toBe(0);
+    expect(told).toEqual(['start f1', 'end f1 incomplete']);
+  });
+
+  it('a link that closes (also by this side, without an event) ends it: not sent', async () => {
+    const ch = new Channel();
+    ch.slow = true;
+    other(ch);
+    const { arrived } = sent([link(ch)], head(5 * MB), new Blob([bytes(5 * MB)]));
+    await vi.waitFor(() => expect(ch.bufferedAmount).toBeGreaterThan(256 * 1024));
+    ch.readyState = 'closed';
+    expect(await arrived).toBe(0);
+  });
+});
+
+describe('a file received', () => {
+  it('is incomplete when their link is lost, and when they start another before its end', () => {
+    const ch = new Channel();
+    const { r, told } = other(ch);
+    r.data('clara', JSON.stringify(head(100)));
+    r.gone('clara');
+    r.data('clara', JSON.stringify(head(100, 'file', 'f2')));
+    r.data('clara', JSON.stringify(head(3, 'score', 's1')));
+    r.data('clara', new Uint8Array([1, 2, 3]).buffer);
+    r.data('clara', JSON.stringify({ t: 'end', id: 's1' }));
+    expect(told.filter((x) => x !== 'progress')).toEqual([
+      'start f1',
+      'end f1 incomplete',
+      'start f2',
+      'end f2 incomplete',
+      'start s1',
+      'end s1 whole',
+    ]);
+  });
+
+  it('never keeps more than it said, nor more than the app allows', () => {
+    const ch = new Channel();
+    const { r, told, blob } = other(ch, { file: 1000, track: 1000, score: 1000 });
+    r.data('clara', JSON.stringify(head(10)));
+    for (let i = 0; i < 5; i++) r.data('clara', new ArrayBuffer(8));
+    r.data('clara', JSON.stringify({ t: 'end', id: 'f1' }));
+    expect(blob()).toBe(null);
+    r.data('clara', JSON.stringify(head(1001, 'file', 'big')));
+    r.data('clara', new ArrayBuffer(1001));
+    expect(told.at(-1)).toBe('end big incomplete');
+  });
+
+  it('nonsense is ignored', () => {
+    const { r, told } = other(new Channel());
+    for (const x of ['', '{', 'null', '3', '{"t":"file"}', '{"t":"end","id":"x"}', '{"t":"other","id":"x"}'])
+      r.data('clara', x);
+    r.data('clara', new ArrayBuffer(3));
+    expect(told).toEqual([]);
+  });
+
+  it('opens only types that cannot run a script here', () => {
+    expect(safeMime('image/PNG')).toBe('image/png');
+    expect(safeMime('text/html')).toBe('application/octet-stream');
+    expect(safeMime('image/svg+xml')).toBe('application/octet-stream');
+  });
+});

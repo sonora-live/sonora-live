@@ -928,4 +928,7 @@ export const ES: Record<string, string> = {
     'Es la opción por defecto en móviles y tabletas: su propia cancelación de eco está hecha para llamadas y puede eliminar un piano por completo.',
   'On phones and tablets it is made for telephone calls, and can take a piano out altogether: Music-safe keeps it.':
     'En móviles y tabletas está hecha para llamadas y puede eliminar un piano por completo: «Respeta la música» lo conserva.',
+  'sent as soon as someone joins': 'se envía en cuanto alguien entre',
+  'not sent': 'no enviado',
+  'This camera is stopped': 'Esta cámara está detenida',
 };

@@ -84,15 +84,17 @@ export function CameraMode() {
           <i />
           {st === 'live'
             ? t('Live: a camera of {name}', { name: of.name })
-            : st === 'stopped'
+            : st === 'taken'
               ? t('{name} took this camera away', { name: of.name })
-              : st === 'failed'
-                ? t('The camera could not be opened')
-                : t('Connecting to {name}’s lesson…', { name: of.name })}
+              : st === 'stopped'
+                ? t('This camera is stopped')
+                : st === 'failed'
+                  ? t('The camera could not be opened')
+                  : t('Connecting to {name}’s lesson…', { name: of.name })}
         </span>
       </div>
       <div class="cam-bottom">
-        {st !== 'stopped' && (
+        {st !== 'stopped' && st !== 'taken' && (
           <>
             <button class="ctl" onClick={() => void session.media.flipCamera()} aria-label={t('Switch camera')}>
               <RefreshCw />

@@ -5,6 +5,7 @@ import { computed, effect, signal } from '@preact/signals';
 import { AUDIO_QUALITY, VIDEO_QUALITY, type SoundMode } from '../media/constraints.ts';
 import { chosenSpeaker, LocalMedia } from '../media/local.ts';
 import { engine } from '../media/engine.ts';
+import { FileReceiver, FileSender, type FileHead } from './files.ts';
 import { musicSafe } from '../media/mic-plan.ts';
 import { isMobile } from './platform.ts';
 import { Meter, resumeMeters } from '../media/meter.ts';
@@ -34,7 +35,7 @@ import { SharedVideo } from './youtube.ts';
 import { MAX_SCORE_BYTES, Score, type ScoreMeta } from './score.ts';
 import { runSoundCheck, type CheckResult } from '../media/soundcheck.ts';
 import { bumpTitle, buzz, chime, setTitleRoom, systemNotify, toast, unlockChimes } from './notify.ts';
-import { settings, tabId, update, updateMidi, type EchoSetting, type SoundSetting } from './settings.ts';
+import { settings, tabId, update, updateMidi, type EchoSetting, type Settings, type SoundSetting } from './settings.ts';
 import type { PlayOn } from '../midi/hub.ts';
 
 /** what one musician may change of another's sound settings */
@@ -101,11 +102,28 @@ function initialPolicy(selfId: string): Policy {
   };
 }
 
+/** messages of the music tools and the recording: not for a phone used as a camera */
+const TOOL_MESSAGES = new Set(['bt', 'bt-at', 'mt', 'mt-at', 'yt', 'sc', 'sc-ink', 'need', 'rec']);
+/** a knock is shown until this long after the last one (someone waiting outside knocks every few seconds) */
+const KNOCK_KEPT_MS = 20_000;
+/** someone left outside is not asked about again for this long */
+const IGNORE_KNOCK_MS = 5 * 60_000;
+/** changes of what the others are told are gathered for this long */
+const STATE_SOON_MS = 60;
+
+interface Visit {
+  /** when the lesson was entered; 0 while still entering */
+  enteredAt: number;
+  stats: ReturnType<typeof setInterval> | null;
+}
+
 export class Session {
   /** this tab's id (kept across reloads; a duplicated tab gets its own, see uniqueTab) */
   private readonly id = signal(tabId(newPeerId));
   private tabs: BroadcastChannel | null = null;
-  private enteredAt = 0;
+  /** this stay in a lesson, from entering (its first moment) to leaving; null before and after. Entering waits for
+   * several things: whoever waited looks here whether this is still their visit. */
+  private visit: Visit | null = null;
   readonly media = new LocalMedia();
   /** the audio engine (src/media/engine.ts), for tests and diagnostics */
   readonly engine = engine;
@@ -120,7 +138,7 @@ export class Session {
     send: (msg, to) => {
       for (const l of this.parts.links()) if (!to || l.id === to) l.sendControl(msg);
     },
-    sendFile: (meta, blob, to) => this.sendTrackFile(meta, blob, to),
+    sendFile: (meta, blob, to) => this.sendShared('track', meta, blob, to),
     note: (text) => this.chat.system(text),
     mayControl: (id) => this.mayControl(id),
   };
@@ -131,7 +149,7 @@ export class Session {
   /** the shared score with everyone's ink (src/app/score.ts) */
   readonly score = new Score({
     ...this.toolHost,
-    sendFile: (meta, blob, to) => this.sendScoreFile(meta, blob, to),
+    sendFile: (meta, blob, to) => this.sendShared('score', meta, blob, to),
   });
   /** a YouTube video watched together (src/app/youtube.ts) */
   readonly video = new SharedVideo(this.toolHost);
@@ -182,8 +200,17 @@ export class Session {
   readonly observerPlays = signal(false);
   /** this page is a phone used as someone's camera: whose */
   readonly camOf = signal(cameraOf());
-  /** the phone camera's state, as it shows it */
-  readonly camState = signal<'connecting' | 'live' | 'stopped' | 'failed'>('connecting');
+  /** what this phone does as a camera: opening the camera, then in its owner's lesson, until stopped here or taken
+   * away by its owner (or the camera could not be opened) */
+  private readonly cam = signal<'opening' | 'joined' | 'stopped' | 'taken' | 'failed'>('opening');
+  /** the same, as it shows it: live once connected to its owner */
+  readonly camState = computed<'connecting' | 'live' | 'stopped' | 'taken' | 'failed'>(() => {
+    const st = this.cam.value;
+    if (st !== 'opening' && st !== 'joined') return st;
+    const owner = this.camOf.value?.owner;
+    const up = st === 'joined' && this.peers.value.some((p) => p.id === owner && p.link === 'connected');
+    return up ? 'live' : 'connecting';
+  });
   readonly self = computed<MemberInfo>(() => {
     const cam = this.camOf.value;
     if (cam) return { id: this.id.value, name: cam.name, role: 'observer', since: this.since, of: cam.owner };
@@ -241,25 +268,29 @@ export class Session {
   /** everyone else in the lesson: one state machine each, with their connection (src/app/participants.ts) */
   private parts: Participants<PeerLink>;
   private since = Date.now();
-  private statsTimer: ReturnType<typeof setInterval> | null = null;
   private audioEls = new Map<string, HTMLAudioElement>();
   private audioHost: HTMLElement | null = null;
   private wakeLock: { release(): Promise<void> } | null = null;
   private reactionId = 1;
-  /** what each person is sending over the file channel now: a chat file or the backing track */
-  private fileIn = new Map<
-    string,
+  /** files to and from the others (src/app/files.ts) */
+  private readonly filesOut = new FileSender();
+  private readonly filesIn = new FileReceiver(
+    { file: MAX_FILE_BYTES, track: MAX_TRACK_BYTES, score: MAX_SCORE_BYTES },
     {
-      kind: 'chat' | 'track' | 'score';
-      id: string;
-      chunks: BlobPart[];
-      got: number;
-      size: number;
-      mime: string;
-      name: string;
-    }
-  >();
-  private fileOutQueue = Promise.resolve();
+      start: (from, head) => this.fileStarts(from, head),
+      progress: (from, head, p) => {
+        if (head.t === 'file') this.chat.updateFile(head.id, { progress: p });
+        else this.sharedFile(head).progress(from, p);
+      },
+      end: (from, head, blob) => {
+        if (head.t !== 'file') this.sharedFile(head).received(from, head, blob);
+        else if (blob) this.chat.updateFile(head.id, { state: 'done', url: URL.createObjectURL(blob) });
+        else this.chat.updateFile(head.id, { state: 'failed' });
+      },
+    },
+  );
+  /** chat files chosen while nobody was here, for whoever comes first */
+  private waitingFiles: { head: FileHead; file: File }[] = [];
   private iceCache: RTCIceServer[] | null = null;
   private disposers: (() => void)[] = [];
   private typingSentAt = 0;
@@ -383,7 +414,8 @@ export class Session {
     });
     window.addEventListener('pagehide', () => this.sayBye());
     document.addEventListener('visibilitychange', () => {
-      this.broadcastState();
+      // at once: a page that goes to the background may not get to it later
+      this.tellState();
       if (!document.hidden && this.phase.peek() === 'room') void this.lockScreen();
     });
     void this.warmIce();
@@ -520,6 +552,12 @@ export class Session {
 
   /** Enter the lesson (from the lobby's button: this click also unlocks sound). */
   async enter(): Promise<void> {
+    // pressed twice, or Enter held down
+    if (this.visit) return;
+    const visit: Visit = { enteredAt: 0, stats: null };
+    this.visit = visit;
+    /** left meanwhile (the button is there from the first moment) */
+    const over = () => this.visit !== visit;
     this.markInLesson(true);
     unlockChimes();
     resumeMeters();
@@ -528,60 +566,64 @@ export class Session {
     // the audio engine, started from this click (echo cancelling, noise reduction: it needs one)
     engine.ensure();
     await this.uniqueTab();
+    if (over()) return;
     this.since = Date.now();
     this.room.setSelf(this.self.peek());
     this.policy.value = initialPolicy(this.selfId);
     this.denied.value = null;
+    // a code made here is new, unless it was shared already: then someone may be waiting inside
+    const fresh = this.fresh.peek();
+    this.roomPhase.value = fresh ? 'in' : 'joining';
     this.phase.value = 'room';
     // the built-in piano, ready before anyone plays (after the call has had a few seconds to connect)
     setTimeout(() => {
-      if (this.phase.peek() === 'room') this.midi.piano.preload();
+      if (!over()) this.midi.piano.preload();
     }, 3000);
-    // a code made here is new, unless it was shared already: then someone may be waiting inside
-    const fresh = this.fresh.peek();
-    if (!this.relay.up) {
-      try {
-        await Promise.race([
-          new Promise<void>((resolve) => {
-            const t = setInterval(() => {
-              if (this.relay.up) {
-                clearInterval(t);
-                resolve();
-              }
-            }, 100);
-          }),
-          new Promise<void>((_, reject) => setTimeout(() => reject(new Error('timeout')), 12_000)),
-        ]);
-      } catch {
-        this.relayFailed.value = true;
-      }
-    }
-    this.roomPhase.value = fresh ? 'in' : 'joining';
-    this.enteredAt = Date.now();
+    void this.lockScreen();
+    if (!(await this.relayReady(12_000))) this.relayFailed.value = true;
+    if (over()) return;
+    visit.enteredAt = Date.now();
     trackEvent(fresh ? 'room_created' : 'room_joined', {
       role: this.self.peek().role,
       has_video: this.media.camOn.peek(),
       has_audio: this.media.micOn.peek(),
     });
     await this.room.enter(this.code.peek(), fresh, this.since);
+    if (over()) return;
     this.roomPhase.value = this.room.phase;
     this.fresh.value = false;
-    if (!this.statsTimer) {
-      let tick = 0;
-      this.statsTimer = setInterval(() => {
-        void this.pollStats();
-        if (++tick % 6 === 0) this.sendRoster();
-      }, STATS_EVERY_MS);
-    }
-    void this.lockScreen();
+    let tick = 0;
+    visit.stats = setInterval(() => {
+      void this.pollStats();
+      if (++tick % 6 === 0) this.sendRoster();
+    }, STATS_EVERY_MS);
+  }
+
+  /** A broker is reachable (true), or none is within `ms` (false). */
+  private relayReady(ms: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      let stop = () => {};
+      const done = (ok: boolean) => {
+        clearTimeout(timer);
+        stop();
+        resolve(ok);
+      };
+      const timer = setTimeout(() => done(false), ms);
+      // (looked at in a task of its own: an effect must not end itself while it is being set up)
+      stop = effect(() => {
+        if (this.relayUp.value > 0) queueMicrotask(() => done(true));
+      });
+    });
   }
 
   /** Leave the lesson (camera and microphone are released). */
   leave(): void {
-    if (this.enteredAt > 0) {
-      const durationSec = Math.round((Date.now() - this.enteredAt) / 1000);
+    const visit = this.visit;
+    this.visit = null;
+    if (visit?.stats) clearInterval(visit.stats);
+    if (visit?.enteredAt) {
+      const durationSec = Math.round((Date.now() - visit.enteredAt) / 1000);
       trackEvent('lesson_ended', { role: this.self.peek().role }, durationSec);
-      this.enteredAt = 0;
     }
     this.noteLesson();
     this.markInLesson(false);
@@ -594,14 +636,16 @@ export class Session {
     this.phase.value = 'left';
     this.media.stopAll();
     this.meter.detach();
+    this.waitingFiles = [];
     this.chat.clear();
     this.backing.clear();
     this.score.clear();
     this.video.clear();
     this.metronome.clear();
     this.knocks.value = [];
-    if (this.statsTimer) clearInterval(this.statsTimer);
-    this.statsTimer = null;
+    this.ignored.clear();
+    this.reactions.value = [];
+    this.needsTap.value = false;
     void this.wakeLock?.release().catch(() => {});
     this.wakeLock = null;
     this.setAudioSession('auto');
@@ -634,8 +678,21 @@ export class Session {
     }
   }
 
+  /** when each knock is forgotten unless they knock again (they do every few seconds, as long as they wait) */
+  private knockTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** who was told to wait outside, and until when that holds */
+  private ignored = new Map<string, number>();
+
   private onKnock(info: MemberInfo): void {
-    if (this.knocks.peek().some((k) => k.id === info.id)) return;
+    // while the host holds the shared controls, the door is theirs
+    if (!this.mayControl(this.selfId) || (this.ignored.get(info.id) ?? 0) > Date.now()) return;
+    const known = this.knocks.peek().some((k) => k.id === info.id);
+    clearTimeout(this.knockTimers.get(info.id));
+    this.knockTimers.set(
+      info.id,
+      setTimeout(() => this.endKnock(info.id), KNOCK_KEPT_MS),
+    );
+    if (known) return;
     this.knocks.value = [...this.knocks.peek(), info];
     chime('knock');
     buzz([60, 80, 60]);
@@ -645,21 +702,25 @@ export class Session {
       'knock',
     );
     bumpTitle();
-    setTimeout(() => {
-      this.knocks.value = this.knocks.peek().filter((k) => k.id !== info.id);
-    }, 30_000);
   }
 
-  /** Let a knocking person in: the room grows by one. */
+  private endKnock(id: string): void {
+    clearTimeout(this.knockTimers.get(id));
+    this.knockTimers.delete(id);
+    if (this.knocks.peek().some((k) => k.id === id)) this.knocks.value = this.knocks.peek().filter((k) => k.id !== id);
+  }
+
+  /** Let a knocking person in: the room grows by one (phones used as cameras take no place). */
   letIn(info: MemberInfo): void {
     const p = this.policy.peek();
-    const count = this.memberList().length;
-    this.setPolicy({ locked: p.locked, limit: Math.max(p.limit, count + 1) });
-    this.knocks.value = this.knocks.peek().filter((k) => k.id !== info.id);
+    const count = this.memberList().filter((m) => !m.of).length;
+    if (this.setPolicy({ locked: p.locked, limit: Math.max(p.limit, count + 1) })) this.endKnock(info.id);
   }
 
+  /** Leave them outside: not asked again for a while. */
   dismissKnock(info: MemberInfo): void {
-    this.knocks.value = this.knocks.peek().filter((k) => k.id !== info.id);
+    this.ignored.set(info.id, Date.now() + IGNORE_KNOCK_MS);
+    this.endKnock(info.id);
   }
 
   /** Who opened the room: the one who may hold the shared controls. */
@@ -687,10 +748,11 @@ export class Session {
     return !hostHere;
   }
 
-  setPolicy(p: { locked: boolean; limit: number; controls?: boolean }): void {
+  /** Change the room's rules; false: not from here (the host holds the shared controls). */
+  setPolicy(p: { locked: boolean; limit: number; controls?: boolean }): boolean {
     const cur = this.policy.peek();
     // the room's rules are the host's while they hold the controls; holding them is theirs alone
-    if (!this.mayControl(this.selfId)) return;
+    if (!this.mayControl(this.selfId)) return false;
     const controls = this.isHost.peek() && p.controls !== undefined ? p.controls : cur.controls;
     const next: Policy = {
       locked: p.locked,
@@ -702,6 +764,7 @@ export class Session {
     };
     this.policy.value = next;
     for (const l of this.parts.links()) l.sendControl({ t: 'policy', policy: next });
+    return true;
   }
 
   // =========================================================================================== links
@@ -747,7 +810,7 @@ export class Session {
       if (current()) this.midi.fromPeer(info.id, data);
     };
     link.onFile = (data) => {
-      if (current()) this.onFileData(info.id, data);
+      if (current()) this.filesIn.data(info.id, data);
     };
     link.onLost = () => this.parts.lost(link);
     link.onMidiOpen = () => link.sendMidi(this.midi.helloPacket());
@@ -765,13 +828,17 @@ export class Session {
   /** A link just opened: introduce ourselves on it. */
   private onConnected(link: PeerLink): void {
     this.room.connected(link.id);
+    // (told to this one alone: the next broadcast must not be taken for a repetition)
+    this.stateSent = '';
     link.sendControl(this.stateMessage());
     link.sendControl({ t: 'policy', policy: this.policy.peek() });
-    const hist = this.chat.history();
-    if (hist.length) link.sendControl({ t: 'history', messages: hist });
+    // (in parts: a message larger than the browsers' limit would close the channel)
+    for (const messages of this.chat.history()) link.sendControl({ t: 'history', messages });
     link.setParams(this.sendParams());
     this.sendRoster();
-    this.knocks.value = this.knocks.peek().filter((k) => k.id !== link.id);
+    this.endKnock(link.id);
+    const waiting = this.parts.knownInfo(link.id)?.of ? [] : this.waitingFiles.splice(0);
+    for (const f of waiting) this.sendChatFile([link], f.head, f.file);
     this.backing.onConnected(link.id);
     this.score.onConnected(link.id);
     this.video.onConnected(link.id);
@@ -817,9 +884,7 @@ export class Session {
   private releasePeer(id: string): void {
     this.midi.peerGone(id);
     // a file they were sending will not finish
-    const f = this.fileIn.get(id);
-    if (f?.kind === 'chat') this.chat.updateFile(f.id, { progress: 1, failed: true });
-    this.fileIn.delete(id);
+    this.filesIn.gone(id);
     this.backing.peerGone(id);
     this.score.peerGone(id);
     this.recorder.peerGone(id);
@@ -903,21 +968,15 @@ export class Session {
   /** The phone joins as its owner's camera: the back camera, no microphone, nothing played. */
   async enterAsCamera(): Promise<void> {
     const ok = await this.media.startCameraOnly(settings.peek().videoQuality);
-    if (!ok) {
-      this.camState.value = 'failed';
-      return;
-    }
-    await this.enter();
-    const live = effect(() => {
-      if (this.camState.value === 'stopped') return live();
-      const owner = this.camOf.peek()?.owner;
-      const up = this.peers.value.some((p) => p.id === owner && p.link === 'connected');
-      this.camState.value = up ? 'live' : 'connecting';
-    });
+    // stopped while the browser was asking
+    if (this.cam.peek() !== 'opening') return;
+    this.cam.value = ok ? 'joined' : 'failed';
+    if (ok) await this.enter();
   }
 
-  leaveCamera(): void {
-    this.camState.value = 'stopped';
+  /** Stopped on the phone, or (`taken`) by its owner. */
+  leaveCamera(taken = false): void {
+    this.cam.value = taken ? 'taken' : 'stopped';
     this.leave();
   }
 
@@ -952,7 +1011,10 @@ export class Session {
       void (el as HTMLAudioElement & { setSinkId(id: string): Promise<void> }).setSinkId(sink).catch(() => {});
     el.play().then(
       () => (this.needsTap.value = false),
-      () => (this.needsTap.value = true),
+      // (interrupted by a new stream, or by leaving, is no refusal)
+      (e: unknown) => {
+        if ((e as { name?: string })?.name === 'NotAllowedError' && this.visit) this.needsTap.value = true;
+      },
     );
   }
 
@@ -988,7 +1050,8 @@ export class Session {
   }
 
   private async lockScreen(): Promise<void> {
-    if (this.wakeLock || document.hidden) return;
+    const visit = this.visit;
+    if (this.wakeLock || !visit || document.hidden) return;
     try {
       const wl = (
         navigator as Navigator & {
@@ -1001,6 +1064,8 @@ export class Session {
       ).wakeLock;
       if (!wl) return;
       const lock = await wl.request('screen');
+      // left while the browser was asked, or asked twice
+      if (this.visit !== visit || this.wakeLock) return void lock.release().catch(() => {});
       this.wakeLock = lock;
       lock.addEventListener('release', () => {
         if (this.wakeLock === lock) this.wakeLock = null;
@@ -1059,14 +1124,45 @@ export class Session {
     return Math.round(ms);
   }
 
+  private stateTimer: ReturnType<typeof setTimeout> | null = null;
+  private stateSent = '';
+
+  /**
+   * Tell everyone what this side shows of itself: soon (a slider moves many times a second: one message for all of
+   * it), and only when it differs from what they were told.
+   */
   broadcastState(): void {
+    this.stateTimer ??= setTimeout(() => this.tellState(), STATE_SOON_MS);
+  }
+
+  private tellState(): void {
+    if (this.stateTimer) clearTimeout(this.stateTimer);
+    this.stateTimer = null;
     const links = this.parts.links();
     if (!links.length) return;
     const msg = this.stateMessage();
+    const text = JSON.stringify(msg);
+    if (text === this.stateSent) return;
+    this.stateSent = text;
     for (const l of links) l.sendControl(msg);
   }
 
   private startEffects(): void {
+    // (one field of the settings: any other change of them, and a slider makes many a second, does not concern it)
+    const field = <T>(read: (s: Settings) => T) => computed(() => read(settings.value));
+    const echo = field((s) => s.echo);
+    const sound = field((s) => s.sound);
+    const autoLevel = field((s) => s.autoLevel);
+    const midi = field((s) => s.midi);
+    const calibration = field((s) => s.calibration);
+    const cleanNoise = field((s) => s.cleanNoise);
+    const midiSync = field((s) => s.midiSync);
+    const canceller = field((s) => s.canceller);
+    const audioQuality = field((s) => s.audioQuality);
+    const videoQuality = field((s) => s.videoQuality);
+    const blur = field((s) => s.blur);
+    /** who is here and by what name (`peers` changes every second, with their statistics) */
+    const names = computed(() => this.peers.value.map((p) => `${p.id} ${p.info.name}`).join('\n'));
     // on speakers, a round trip never measured for this output and microphone: measured once, by itself, a few
     // seconds into the lesson (two short sweeps). Whoever the others play in time with must be measured: what the
     // browser reports misses much of it on some devices (Safari reports little of its output's and microphone's
@@ -1086,7 +1182,7 @@ export class Session {
           !this.backing.sounding.value &&
           !this.metronome.shared.value.running &&
           !this.video.shared.value?.playing;
-        void settings.value.calibration;
+        void calibration.value;
         void this.media.outputLabel.value;
         if (pending) clearTimeout(pending);
         pending = null;
@@ -1111,13 +1207,13 @@ export class Session {
         void this.media.mode.value;
         void this.media.echo.value;
         void this.media.headphones.value;
-        void settings.value.sound;
-        void settings.value.echo;
+        void sound.value;
+        void echo.value;
         void this.musicSafe.value;
-        void settings.value.autoLevel;
-        void settings.value.midi;
+        void autoLevel.value;
+        void midi.value;
         void engine.path.value;
-        void settings.value.calibration;
+        void calibration.value;
         void this.media.outputLabel.value;
         void this.midi.devices.connected.value;
         void this.midi.devices.currentName.value;
@@ -1180,23 +1276,23 @@ export class Session {
       effect(() => {
         void engine.running.value;
         void engine.loaded.value;
-        void settings.value.cleanNoise;
-        void this.peers.value;
+        void cleanNoise.value;
+        void names.value;
         for (const id of this.audioEls.keys()) this.routeAudio(id);
       }),
     );
     // the others' MIDI in time with their sound, at once when switched
     this.disposers.push(
       effect(() => {
-        void settings.value.midiSync;
+        void midiSync.value;
         this.syncMidi();
       }),
     );
     // which echo canceller, and the automatic level, follow their settings
-    this.disposers.push(effect(() => void this.media.setCanceller(settings.value.canceller)));
+    this.disposers.push(effect(() => void this.media.setCanceller(canceller.value)));
     // the automatic level runs on speakers only: with headphones, nothing is processed
     this.disposers.push(
-      effect(() => void this.media.setAutoLevel(settings.value.autoLevel && this.listening.value === 'speakers')),
+      effect(() => void this.media.setAutoLevel(autoLevel.value && this.listening.value === 'speakers')),
     );
     // a backing track loaded here, or the metronome running: on speakers, its echo is cancelled
     this.disposers.push(
@@ -1240,8 +1336,8 @@ export class Session {
     // quality changes apply at once
     this.disposers.push(
       effect(() => {
-        void settings.value.audioQuality;
-        void settings.value.videoQuality;
+        void audioQuality.value;
+        void videoQuality.value;
         const p = this.sendParams();
         for (const l of this.parts.links()) l.setParams(p);
       }),
@@ -1249,7 +1345,7 @@ export class Session {
     // MIDI preferences
     this.disposers.push(
       effect(() => {
-        const m = settings.value.midi;
+        const m = midi.value;
         this.midi.playOn.value = m.playOn;
         this.midi.setOutChannel(m.outChannel);
         this.midi.piano.setVolume(m.pianoVolume);
@@ -1260,7 +1356,7 @@ export class Session {
     // the background blur follows its setting (a phone used as a camera never blurs)
     this.disposers.push(
       effect(() => {
-        this.media.setBlur(settings.value.blur && !this.camOf.peek());
+        this.media.setBlur(blur.value && !this.camOf.peek());
       }),
     );
     // turned off by itself (the device could not keep up): the setting says so too, and it is not tried again
@@ -1278,7 +1374,7 @@ export class Session {
     this.disposers.push(
       effect(() => {
         // an observer does not send what it plays unless it says so (its own switch, not the saved one)
-        const send = watching() ? this.observerPlays.value : settings.value.midi.send;
+        const send = watching() ? this.observerPlays.value : midi.value.send;
         if (send !== this.midi.sending.peek()) this.midi.setSending(send);
       }),
     );
@@ -1310,6 +1406,8 @@ export class Session {
 
   private onControl(link: PeerLink, msg: Record<string, unknown>): void {
     const id = link.id;
+    // a phone used as a camera plays nothing and shows nothing: the music tools are not for it
+    if (this.camOf.peek() && TOOL_MESSAGES.has(String(msg.t))) return;
     switch (msg.t) {
       case 'state': {
         const info = msg.info;
@@ -1414,10 +1512,7 @@ export class Session {
         break;
       case 'cam-stop':
         // the owner took this phone away
-        if (this.camOf.peek()?.owner === id) {
-          this.camState.value = 'stopped';
-          this.leave();
-        }
+        if (this.camOf.peek()?.owner === id) this.leaveCamera(true);
         break;
       case 'yt':
         this.video.onControl(id, msg);
@@ -1641,171 +1736,96 @@ export class Session {
     }, 3200);
   }
 
-  /** Share a file with everyone (sent directly, in chunks, over the file channel). */
+  /** Share a file with everyone; alone, it waits for whoever comes first. */
   sendFile(file: File): void {
     if (file.size > MAX_FILE_BYTES) {
       toast({ kind: 'warn', title: t('File too large'), body: t('Files up to 50 MB can be shared in the chat.') });
       return;
     }
     const me = this.self.peek();
-    const fid = newId();
+    const id = newId();
+    const mime = file.type || 'application/octet-stream';
+    const head: FileHead = { t: 'file', id, name: file.name, size: file.size, mime };
     const url = URL.createObjectURL(file);
     this.chat.add({
-      id: fid,
+      id,
       from: this.selfId,
       name: me.name,
       role: me.role,
       ts: Date.now(),
       kind: 'file',
-      file: {
-        id: fid,
-        name: file.name,
-        size: file.size,
-        mime: file.type || 'application/octet-stream',
-        url,
-        progress: 0,
-      },
+      file: { id, name: file.name, size: file.size, mime, url, state: 'waiting', progress: 0 },
       mine: true,
     });
-    const links = this.parts.links().filter((l) => l.file.readyState === 'open');
-    if (!links.length) {
-      this.chat.updateFile(fid, { progress: 1 });
-      return;
-    }
-    const meta = { t: 'file', id: fid, name: file.name, size: file.size, mime: file.type, ts: Date.now() };
-    this.pushFile(links, meta, file, (p) => this.chat.updateFile(fid, { progress: p }));
+    const links = this.fileLinks();
+    if (links.length) this.sendChatFile(links, head, file);
+    else this.waitingFiles.push({ head, file });
   }
 
-  /** The backing track's file, to everyone or to one person. */
-  private sendScoreFile(meta: ScoreMeta, blob: Blob, to?: string): void {
-    const links = this.parts.links().filter((l) => l.file.readyState === 'open' && (!to || l.id === to));
-    if (!links.length) return;
-    this.pushFile(links, { t: 'score', ...meta }, blob, () => {});
+  private sendChatFile(links: PeerLink[], head: FileHead, file: File): void {
+    this.chat.updateFile(head.id, { state: 'moving', progress: 0 });
+    this.filesOut.send(
+      links,
+      head,
+      file,
+      (progress) => this.chat.updateFile(head.id, { progress }),
+      (arrived) => this.chat.updateFile(head.id, { state: arrived ? 'done' : 'failed' }),
+    );
   }
 
-  private sendTrackFile(meta: TrackMeta, blob: Blob, to?: string): void {
-    const links = this.parts.links().filter((l) => l.file.readyState === 'open' && (!to || l.id === to));
-    if (!links.length) return;
-    this.pushFile(links, { t: 'track', ...meta }, blob, () => {});
+  /** Who files are sent to: everyone connected (or one of them), but no phone used as a camera. */
+  private fileLinks(to?: string): PeerLink[] {
+    return this.parts.links().filter((l) => (!to || l.id === to) && !this.parts.knownInfo(l.id)?.of);
   }
 
-  /**
-   * Send `blob` over the file channel of `links`, one after the other and after what is already being sent:
-   * the description (`meta`), the chunks, then the end.
-   */
-  private pushFile(links: PeerLink[], meta: Record<string, unknown>, blob: Blob, progress: (p: number) => void): void {
-    this.fileOutQueue = this.fileOutQueue.then(async () => {
-      const head = JSON.stringify(meta);
-      // small chunks: a chunk being sent cannot be overtaken, and MIDI shares the connection
-      const chunk = 16 * 1024;
-      let sent = 0;
-      const total = blob.size * links.length;
-      for (const l of links) {
-        const ch = l.file;
-        const max = (l.pc.sctp?.maxMessageSize ?? 65536) || 65536;
-        const size = Math.min(chunk, max);
-        try {
-          ch.send(head);
-          for (let off = 0; off < blob.size; off += size) {
-            const buf = await blob.slice(off, off + size).arrayBuffer();
-            if (ch.bufferedAmount > 256 * 1024) await drained(ch);
-            if (ch.readyState !== 'open') break;
-            ch.send(buf);
-            sent += buf.byteLength;
-            progress(Math.min(0.99, sent / total));
-          }
-          ch.send(JSON.stringify({ t: 'end', id: meta.id }));
-        } catch {
-          // this peer left mid-way
-        }
-      }
-      progress(1);
-    });
+  /** The backing track's or the score's file, to everyone or to one person; returns what gives it up. */
+  private sendShared(t: 'track' | 'score', meta: TrackMeta | ScoreMeta, blob: Blob, to?: string): () => void {
+    const { id, name, size, mime } = meta;
+    return this.filesOut.send(this.fileLinks(to), { t, id, name, size, mime }, blob);
   }
 
-  private onFileData(from: string, data: ArrayBuffer | string): void {
-    if (typeof data === 'string') {
-      let m: Record<string, unknown>;
-      try {
-        m = JSON.parse(data);
-      } catch {
-        return;
-      }
-      if (m.t === 'file' && typeof m.id === 'string') {
-        const size = Math.min(MAX_FILE_BYTES, Number(m.size) || 0);
-        const name = String(m.name ?? 'file').slice(0, 120);
-        const mime = safeMime(String(m.mime || ''));
-        this.fileIn.set(from, { kind: 'chat', id: m.id, chunks: [], got: 0, size, mime, name });
-        const peer = this.peers.peek().find((p) => p.id === from);
-        const msg: ChatMessage = {
-          id: m.id,
-          from,
-          name: peer?.info.name ?? t('Guest'),
-          role: peer?.info.role ?? null,
-          ts: Number(m.ts) || Date.now(),
-          kind: 'file',
-          file: { id: m.id, name, size, mime, url: null, progress: 0 },
-          mine: false,
-        };
-        this.chat.add(msg);
-        this.onIncomingChat(msg);
-      } else if (m.t === 'track' && typeof m.id === 'string') {
-        const meta: TrackMeta = {
-          id: m.id.slice(0, 40),
-          name: String(m.name ?? 'track').slice(0, 120),
-          size: Math.min(MAX_TRACK_BYTES, Number(m.size) || 0),
-          mime: safeMime(String(m.mime || '')),
-        };
-        this.fileIn.set(from, { kind: 'track', ...meta, chunks: [], got: 0 });
-        this.backing.receiving(from, meta);
-      } else if (m.t === 'score' && typeof m.id === 'string') {
-        const meta: ScoreMeta = {
-          id: m.id.slice(0, 40),
-          name: String(m.name ?? 'score').slice(0, 120),
-          size: Math.min(MAX_SCORE_BYTES, Number(m.size) || 0),
-          mime: safeMime(String(m.mime || '')),
-        };
-        this.fileIn.set(from, { kind: 'score', ...meta, chunks: [], got: 0 });
-        this.score.receiving(from, meta);
-      } else if (m.t === 'end') {
-        const f = this.fileIn.get(from);
-        if (!f || f.id !== m.id) return;
-        this.fileIn.delete(from);
-        const ok = f.got >= f.size;
-        const blob = new Blob(f.chunks, { type: f.mime });
-        if (f.kind === 'score') {
-          this.score.received(from, { id: f.id, name: f.name, size: f.size, mime: f.mime }, ok ? blob : null);
-          return;
-        }
-        if (f.kind === 'track') {
-          this.backing.received(from, { id: f.id, name: f.name, size: f.size, mime: f.mime }, ok ? blob : null);
-          return;
-        }
-        this.chat.updateFile(f.id, { url: URL.createObjectURL(blob), progress: 1, failed: !ok });
-      }
-      return;
-    }
-    const f = this.fileIn.get(from);
-    if (!f) return;
-    const max = f.kind === 'track' ? MAX_TRACK_BYTES : f.kind === 'score' ? MAX_SCORE_BYTES : MAX_FILE_BYTES;
-    if (f.got + data.byteLength > max) return;
-    f.chunks.push(data);
-    f.got += data.byteLength;
-    const p = f.size ? Math.min(0.99, f.got / f.size) : 0;
-    if (f.kind === 'track') this.backing.progress(from, p);
-    else if (f.kind === 'score') this.score.progress(from, p);
-    else if (f.size) this.chat.updateFile(f.id, { progress: p });
+  private sharedFile(head: FileHead): BackingTrack | Score {
+    return head.t === 'track' ? this.backing : this.score;
+  }
+
+  /** Someone starts sending a file. */
+  private fileStarts(from: string, head: FileHead): void {
+    if (head.t !== 'file') return this.sharedFile(head).receiving(from, head);
+    const info = this.peers.peek().find((p) => p.id === from)?.info;
+    const { id, name, size, mime } = head;
+    const m: ChatMessage = {
+      id,
+      from,
+      name: info?.name ?? t('Guest'),
+      role: info?.role ?? null,
+      // in the order it arrives here (their clock may be minutes off ours)
+      ts: Date.now(),
+      kind: 'file',
+      file: { id, name, size, mime, url: null, state: 'moving', progress: 0 },
+      mine: false,
+    };
+    this.chat.add(m);
+    this.onIncomingChat(m);
   }
 
   // =========================================================================================== stats
 
+  private polling = false;
+
   private async pollStats(): Promise<void> {
-    if (document.hidden && this.peers.peek().length === 0) return;
-    const updates = await Promise.all(
-      this.parts.links().map(async (l) => [l.id, await l.stats()] as [string, Awaited<ReturnType<PeerLink['stats']>>]),
-    );
-    this.parts.patchStats(updates);
-    this.syncMidi();
+    const links = this.parts.links();
+    // (a browser busy with something else may take longer than the interval)
+    if (!links.length || this.polling) return;
+    this.polling = true;
+    try {
+      const updates = await Promise.all(
+        links.map(async (l) => [l.id, await l.stats()] as [string, Awaited<ReturnType<PeerLink['stats']>>]),
+      );
+      this.parts.patchStats(updates);
+      this.syncMidi();
+    } finally {
+      this.polling = false;
+    }
   }
 
   /**
@@ -1832,38 +1852,6 @@ export class Session {
   get isLeader(): boolean {
     return this.room.isLeader;
   }
-}
-
-/**
- * Until a data channel's send buffer has drained (or the channel is closed: a channel closed by our own side
- * fires no event, so its state is checked too).
- */
-function drained(ch: RTCDataChannel): Promise<void> {
-  return new Promise<void>((resolve) => {
-    const done = () => {
-      clearInterval(poll);
-      ch.removeEventListener('bufferedamountlow', done);
-      ch.removeEventListener('close', done);
-      resolve();
-    };
-    const poll = setInterval(() => {
-      if (ch.readyState !== 'open' || ch.bufferedAmount <= ch.bufferedAmountLowThreshold) done();
-    }, 250);
-    ch.addEventListener('bufferedamountlow', done);
-    ch.addEventListener('close', done);
-  });
-}
-
-/**
- * Files from others open from a blob: URL of this site, so only types that cannot run script keep their type
- * (HTML or SVG would run in our origin); anything else is downloaded instead of opened.
- */
-export function safeMime(mime: string): string {
-  const m = mime.toLowerCase().trim();
-  if (/^image\/(png|jpe?g|gif|webp|avif|bmp)$/.test(m)) return m;
-  if (/^audio\/[a-z0-9.+-]+$/.test(m) || /^video\/(mp4|webm|ogg)$/.test(m)) return m;
-  if (m === 'application/pdf' || m === 'text/plain') return m;
-  return 'application/octet-stream';
 }
 
 export const session = new Session();

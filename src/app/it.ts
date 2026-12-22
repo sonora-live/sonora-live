@@ -934,4 +934,7 @@ export const IT: Record<string, string> = {
     'È l’opzione predefinita su telefoni e tablet: la loro cancellazione dell’eco è fatta per le telefonate e può far sparire del tutto un pianoforte.',
   'On phones and tablets it is made for telephone calls, and can take a piano out altogether: Music-safe keeps it.':
     'Su telefoni e tablet è fatta per le telefonate e può far sparire del tutto un pianoforte: «Adatta alla musica» lo conserva.',
+  'sent as soon as someone joins': 'inviato appena entra qualcuno',
+  'not sent': 'non inviato',
+  'This camera is stopped': 'Questa fotocamera è ferma',
 };

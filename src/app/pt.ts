@@ -927,4 +927,7 @@ export const PT: Record<string, string> = {
     'É o padrão em celulares e tablets: o cancelamento de eco deles é feito para ligações e pode fazer um piano desaparecer por completo.',
   'On phones and tablets it is made for telephone calls, and can take a piano out altogether: Music-safe keeps it.':
     'Em celulares e tablets, ele é feito para ligações e pode fazer um piano desaparecer por completo: “Para música” o preserva.',
+  'sent as soon as someone joins': 'enviado assim que alguém entrar',
+  'not sent': 'não enviado',
+  'This camera is stopped': 'Esta câmera está parada',
 };
