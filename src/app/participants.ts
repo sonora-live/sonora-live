@@ -42,6 +42,8 @@ const ATTEMPT_MS = 15_000;
 const EXPECT_BACK_MS = 15_000;
 /** a member others are connected to and we are not: how long before we connect to them ourselves */
 const MISSING_GRACE_MS = 8000;
+/** how long someone counts as in the room after another member said they are (each says it every few seconds) */
+const VOUCHED_MS = 15_000;
 
 /** What a peer tells us about itself. */
 export interface RemoteState {
@@ -71,6 +73,8 @@ export interface RemoteState {
   midiPlayOn?: PlayOn;
   midiSend?: boolean;
   midi: { device: string; sending: boolean; receiving: boolean; sound?: InstrumentSound };
+  /** their page asks for a shared file it misses (older versions wait for someone to send it) */
+  asks?: boolean;
   away: boolean;
 }
 
@@ -130,6 +134,8 @@ export interface ParticipantsHost<L extends LinkLike> {
   onLeft(info: MemberInfo, how: Departure): void;
   /** release what this side held for them (their sound, notes they were holding) */
   onGone(id: string): void;
+  /** the connection to a member was lost for good (they did not say goodbye) */
+  onLost(): void;
   /** the list the interface shows changed */
   publish(views: PeerView[]): void;
   now(): number;
@@ -171,8 +177,8 @@ export class Participants<L extends LinkLike> {
   private known = new Map<string, MemberInfo>();
   /** departures not announced yet */
   private leaving = new Map<string, Timer>();
-  /** members others are connected to and we are not: first noticed */
-  private missing = new Map<string, number>();
+  /** members others are connected to and we are not: first noticed, and last heard of */
+  private missing = new Map<string, { since: number; said: number }>();
   /** back from the background: the look at every connection to come, and when the page went away (one at a time: a
    * phone waking up a page says so twice, and each used to replace the other's new connections) */
   private checking: { timer: Timer; wentAt: number } | null = null;
@@ -208,9 +214,15 @@ export class Participants<L extends LinkLike> {
     return out;
   }
 
-  /** A first connection is being set up (the room holds back its beacons meanwhile). */
+  /** A first connection is being set up (the room holds back its beacons meanwhile), to its end: they have said who
+   * they are. (Until then they are no member, and a lesson of two would look empty for that moment.) */
   busy(): boolean {
-    for (const p of this.people.values()) if (p.state === 'connecting' && (p.link || p.creating)) return true;
+    const now = this.host.now();
+    for (const p of this.people.values()) {
+      if (p.state === 'connecting' && (p.link || p.creating)) return true;
+      // (one who never says it does not keep the room waiting)
+      if (p.state === 'connected' && !p.introduced && now - p.linkAt < 2 * ATTEMPT_MS) return true;
+    }
     return false;
   }
 
@@ -517,6 +529,7 @@ export class Participants<L extends LinkLike> {
     this.people.delete(p.id);
     this.host.onGone(p.id);
     this.publish();
+    if (how === 'lost') this.host.onLost();
     if (how && p.introduced && !p.quiet) {
       const info = p.info;
       const prev = this.leaving.get(p.id);
@@ -571,20 +584,29 @@ export class Participants<L extends LinkLike> {
     this.checking = { timer, wentAt };
   }
 
+  /** Another member is connected to them right now: they are in the room, however full it is, and may connect to us. */
+  vouchedFor(id: string): boolean {
+    const m = this.missing.get(id);
+    return !!m && this.host.now() - m.said < VOUCHED_MS;
+  }
+
   /** Someone else's list of who they are connected to: connect to members we miss (the smaller id starts). */
-  roster(list: MemberInfo[]): void {
+  roster(list: MemberInfo[], grace = MISSING_GRACE_MS): void {
     const now = this.host.now();
     for (const m of list.slice(0, 16)) {
       if (m.id === this.selfId()) continue;
+      // someone we never heard of (they came in while the relays were out of our reach): a phone used as a camera
+      // must be known as one when it calls, it takes no place in the room
+      if (!this.known.has(m.id)) this.remember(m);
       const p = this.people.get(m.id);
       if (p && (p.link || p.creating)) {
         this.missing.delete(m.id);
         continue;
       }
       // a newcomer connects to everyone itself: only step in when that clearly did not happen
-      const since = this.missing.get(m.id) ?? now;
-      this.missing.set(m.id, since);
-      if (now - since < MISSING_GRACE_MS || this.selfId() > m.id) continue;
+      const since = this.missing.get(m.id)?.since ?? now;
+      this.missing.set(m.id, { since, said: now });
+      if (now - since < grace || this.selfId() > m.id) continue;
       this.missing.delete(m.id);
       void this.open(m, true, { quiet: !p });
     }

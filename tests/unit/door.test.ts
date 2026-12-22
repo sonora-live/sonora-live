@@ -1,0 +1,218 @@
+// Who is in the room, who is at its door, and that nobody stays in a half of it: whole lessons (support/app.ts) in
+// which people drop out, come back, reload and knock at the worst moments.
+
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Settings } from '../../src/app/settings.ts';
+import { App, type Visitor } from './support/app.ts';
+import { pass, seeded } from './support/pages.ts';
+
+afterEach(() => App.over());
+
+/** Someone presses Enter, whatever comes of it. */
+async function comes(app: App, name: string, code: string, settings: Partial<Settings> = {}): Promise<Visitor> {
+  const v = await app.open(name, code, settings);
+  void v.do((s) => s.enter());
+  return v;
+}
+
+async function pair(app: App, settings: Partial<Settings> = {}): Promise<[Visitor, Visitor]> {
+  const ana = await app.enter('Ana', '', settings);
+  await pass(1000);
+  const ben = await app.enter('Ben', ana.code, settings);
+  await app.until(() => app.whole());
+  return [ana, ben];
+}
+
+const inside = (v: Visitor) => v.session.phase.peek() === 'room' && v.session.roomPhase.peek() === 'in';
+/** the room as each of them sees it: everyone inside is connected to everyone inside, and to nobody else */
+const oneRoom = (all: Visitor[]) => {
+  const names = all.filter(inside).map((v) => v.name);
+  return all.every((v) => (inside(v) ? v.sees(...names.filter((n) => n !== v.name)) : v.sees()));
+};
+
+describe('a room for two', () => {
+  it('has no place for a third who comes while the second is connecting', async () => {
+    for (let after = 0; after < 900; after += 60) {
+      const app = new App();
+      app.brokers.latency = 40;
+      app.paths.latency = 80;
+      const ana = await app.enter('Ana');
+      await pass(1000);
+      const ben = await comes(app, 'Ben', ana.code);
+      await pass(after);
+      const cleo = await comes(app, 'Cleo', ana.code);
+      await pass(6000);
+      expect(inside(cleo), `${after} ms after\n${app.describe()}`).toBe(false);
+      expect(ana.sees('Ben') && ben.sees('Ana'), app.describe()).toBe(true);
+      App.over();
+    }
+  });
+
+  it('nor for someone at its door when the teacher reloads the page', async () => {
+    for (let phase = 1000; phase < 1800; phase += 20) {
+      const app = new App();
+      app.brokers.latency = 100;
+      app.paths.latency = 60;
+      const [ana] = await pair(app);
+      const cleo = await comes(app, 'Cleo', ana.code);
+      await pass(6000 + phase);
+      expect(cleo.session.roomPhase.peek()).toBe('knocking');
+      await ana.reload();
+      await pass(8000);
+      expect(cleo.screen, `${phase} ms\n${app.describe()}`).toBe('room, knocking: nobody');
+      App.over();
+    }
+  });
+
+  it('someone who slept through it is at its door too, and lets nobody else in as if it were theirs', async () => {
+    for (let phase = 0; phase < 3000; phase += 250) {
+      const app = new App();
+      const [ana, ben] = await pair(app);
+      // the first student closes the laptop; the next one comes, and one more waits at the door
+      const nap = ben.sleep(5 * 60_000);
+      await pass(65_000);
+      const cleo = await comes(app, 'Cleo', ana.code);
+      await pass(100_000 + phase);
+      expect(ana.sees('Cleo')).toBe(true);
+      const dan = await comes(app, 'Dan', ana.code);
+      await nap;
+      await pass(60_000);
+      expect(ana.sees('Cleo') && cleo.sees('Ana'), app.describe()).toBe(true);
+      expect([ben.screen, dan.screen], app.describe()).toEqual(['room, knocking: nobody', 'room, knocking: nobody']);
+      App.over();
+    }
+  });
+
+  it('is open at once to the next student when the last one said goodbye', async () => {
+    const app = new App();
+    const [ana, ben] = await pair(app);
+    ben.do((s) => s.leave());
+    app.people.delete('Ben');
+    await pass(300);
+    const cleo = await comes(app, 'Cleo', ana.code);
+    expect(await app.until(() => ana.sees('Cleo') && cleo.sees('Ana'))).toBeLessThan(1500);
+  });
+});
+
+describe('a room in two halves', () => {
+  /** Two at a school, two elsewhere, and the school’s internet is gone for two minutes: each half goes on. */
+  async function split(app: App, limit: number): Promise<Visitor[]> {
+    const ana = await app.enter('Ana', '', { roomLimit: limit });
+    const all = [ana];
+    for (const name of ['Ben', 'Cleo', 'Dan']) all.push(await app.enter(name, ana.code, { roomLimit: limit }));
+    await app.until(() => app.whole());
+    const school = all.slice(2);
+    for (const v of school) {
+      v.page.lan = 'school';
+      v.page.online = false;
+    }
+    await pass(120_000);
+    expect(all.map((v) => v.sees({ Ana: 'Ben', Ben: 'Ana', Cleo: 'Dan', Dan: 'Cleo' }[v.name]!))).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    for (const v of school) {
+      v.page.online = true;
+      v.tell('window', 'online');
+    }
+    return all;
+  }
+
+  it('is one again soon after the internet is back', async () => {
+    const app = new App();
+    await split(app, 4);
+    expect(await app.until(() => app.whole(), 60_000)).toBeLessThan(40_000);
+  });
+
+  it('that has no place for all of them any more: the host’s half stays, the others are at the door', async () => {
+    const app = new App();
+    const all = await split(app, 4);
+    all[0].do((s) => s.setPolicy({ locked: true, limit: 2 }));
+    await pass(40_000);
+    expect(all.map(inside), app.describe()).toEqual([true, true, false, false]);
+    expect(oneRoom(all), app.describe()).toBe(true);
+    // and they come in when it is opened
+    all[0].do((s) => s.setPolicy({ locked: false, limit: 12 }));
+    await app.until(() => app.whole(), 10_000);
+  });
+
+  it('two who do not see each other while a third sees both: connected, even where the limit was lowered since', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana', '', { roomLimit: 3 });
+    const ben = await app.enter('Ben', ana.code);
+    const cleo = await app.enter('Cleo', ana.code);
+    await app.until(() => app.whole());
+    ana.do((s) => s.setPolicy({ locked: true, limit: 2 }));
+    await pass(2000);
+    // (their connection is given up on both sides)
+    ben.do((s) => s['parts'].lost(s['parts'].link(cleo.session.selfId)!));
+    cleo.do((s) => s['parts'].lost(s['parts'].link(ben.session.selfId)!));
+    await app.until(() => app.whole(), 40_000);
+  });
+});
+
+describe('anything, in any order, with someone at the door', () => {
+  const sequences = Number(process.env.SEQUENCES ?? 12);
+  const from = Number(process.env.FROM ?? 1);
+  for (let seed = from; seed < from + sequences; seed++)
+    it(`sequence ${seed}`, { timeout: 60_000 }, async () => {
+      const app = new App(seed);
+      const random = seeded(seed * 31_337);
+      const upTo = (n: number) => Math.floor(random() * n);
+      const pick = <T>(a: T[]) => a[upTo(a.length)];
+      app.brokers.latency = 20 + upTo(150);
+      app.paths.latency = 10 + upTo(100);
+      const all = [await app.enter('Ana')];
+      for (const name of ['Ben', 'Cleo', 'Dan'].slice(0, 2 + upTo(2))) {
+        await pass(upTo(3000));
+        all.push(await comes(app, name, all[0].code));
+      }
+      const limit = (n: number) => (v: Visitor) =>
+        inside(v) && v.do((s) => s.setPolicy({ ...s.policy.peek(), locked: true, limit: n }));
+      const things: [string, (v: Visitor) => unknown][] = [
+        ['reloads', (v) => v.reload()],
+        ['crashes and reloads', (v) => v.reload(true)],
+        [
+          'leaves and comes back',
+          async (v) => {
+            v.do((s) => s.leave());
+            await pass(upTo(5000));
+            v.comeBack();
+          },
+        ],
+        ['sleeps', (v) => v.sleep(3000 + upTo(60_000))],
+        [
+          'is offline',
+          async (v) => {
+            v.page.online = false;
+            await pass(upTo(30_000));
+            v.page.online = true;
+            v.tell('window', 'online');
+          },
+        ],
+        ['lets in', (v) => v.do((s) => s.knocks.peek().length && s.letIn(pick(s.knocks.peek())))],
+        ['makes it a room for two', limit(2)],
+        ['makes it a room for three', limit(3)],
+      ];
+      for (let i = 0; i < 12; i++) {
+        const [what, happens] = pick(things);
+        const v = pick(all);
+        app.log('***', v.name, what);
+        await happens(v);
+        await pass(upTo(3) ? upTo(6000) : upTo(200));
+      }
+      app.log('*** quiet');
+      // (reloaded before they were in: they press Enter again)
+      for (const v of all) if (v.session.phase.peek() === 'lobby') void v.do((s) => s.enter());
+      await pass(60_000);
+      await app.until(() => oneRoom(all), 90_000);
+      // the door opens: everyone comes in
+      const doorman = all.find(inside)!;
+      doorman.do((s) => s.setPolicy({ locked: false, limit: 12 }));
+      await app.until(() => app.whole(), 40_000);
+      await pass(12_000);
+      expect(new Set(all.map((v) => JSON.stringify(v.session.policy.peek()))).size, app.describe()).toBe(1);
+    });
+});

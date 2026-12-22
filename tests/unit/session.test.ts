@@ -132,6 +132,42 @@ describe('a lesson', () => {
     expect(ben.chat.slice(-3)).toEqual(['Ana: Are you there? 0', 'Ana: Are you there? 1', 'Ana: Are you there? 2']);
   });
 
+  for (const gone of [4000, 25_000])
+    it(`the last words of someone who leaves reach a person who was out of touch for ${gone / 1000} s`, async () => {
+      const app = new App();
+      const ana = await app.enter('Ana', '', { roomLimit: 3 });
+      const ben = await app.enter('Ben', ana.code);
+      await app.enter('Cleo', ana.code);
+      await app.until(() => app.whole());
+      await pass(5000);
+      ana.page.online = false;
+      await pass(gone / 2);
+      ben.do((s) => s.sendChat('Next week we start at five, not six'));
+      await pass(1000);
+      ben.do((s) => s.leave());
+      app.people.delete('Ben');
+      await pass(gone / 2);
+      ana.page.online = true;
+      ana.tell('window', 'online');
+      await app.until(() => ana.sees('Cleo'), 90_000);
+      await pass(5000);
+      expect(ana.chat.filter((l) => l.startsWith('Ben:'))).toEqual(['Ben: Next week we start at five, not six']);
+      // it is news, as if it had come at once
+      expect(ana.session.chat.unread.peek()).toBe(1);
+    });
+
+  it('what was said before someone came is there to be read, and is no news', async () => {
+    const app = new App();
+    const { ana, ben } = await pair(app);
+    ben.do((s) => s.sendChat('Good morning'));
+    await pass(2000);
+    await ana.reload();
+    await app.until(() => app.whole());
+    await pass(1000);
+    expect(ana.chat).toContain('Ben: Good morning');
+    expect(ana.session.chat.unread.peek()).toBe(0);
+  });
+
   it('a full room: someone knocks, and is let in', async () => {
     const app = new App();
     const { ana } = await pair(app);
@@ -217,6 +253,20 @@ describe('a phone used as a second camera', () => {
     await app.until(() => pictures(ben) === 2, 5000);
     expect(pictures(ana)).toBe(2);
     // (two people and a phone: the room is for two)
+    expect(ana.session.policy.peek()).toMatchObject({ locked: true, limit: 2 });
+  });
+
+  it('that came while the student’s network was gone for a moment: seen by them, once it is back', async () => {
+    const app = new App();
+    const { ana, ben } = await pair(app);
+    await pass(10_000);
+    ben.page.online = false;
+    await pass(300);
+    await app.phone('Ana’s phone', ana);
+    await pass(8000);
+    ben.page.online = true;
+    ben.tell('window', 'online');
+    await app.until(() => pictures(ben) === 2, 40_000);
     expect(ana.session.policy.peek()).toMatchObject({ locked: true, limit: 2 });
   });
 
@@ -325,6 +375,29 @@ describe('what everyone shares stays the same for everyone', () => {
       expect(metronome(cleo).running).toBe(true);
       expect(metronome(ben)).toEqual(metronome(cleo));
     });
+
+  it('when the host leaves while out of touch and comes back: both agree on who holds the controls', async () => {
+    for (const back of [2500, 3000, 3500]) {
+      const app = new App();
+      app.brokers.latency = 80;
+      app.paths.latency = 60;
+      const { ana, ben } = await pair(app);
+      ana.do((s) => s.setPolicy({ locked: true, limit: 2, controls: true }));
+      await pass(3000);
+      ana.page.online = false;
+      await pass(5000);
+      ana.do((s) => s.leave());
+      await pass(300);
+      ana.comeBack();
+      await pass(back);
+      ana.page.online = true;
+      ana.tell('window', 'online');
+      await pass(60_000);
+      expect(app.whole(), app.describe()).toBe(true);
+      expect(ben.session.policy.peek().controls, `${back}`).toBe(ana.session.policy.peek().controls);
+      App.over();
+    }
+  });
 
   it('when the host takes the controls as someone else changes the size of the room', async () => {
     // (which of the two changes counts is decided by who has the larger id: both ways)

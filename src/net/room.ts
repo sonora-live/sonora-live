@@ -14,6 +14,8 @@
 //                                    among them who may not be there (let in a moment ago and not connected yet, or
 //                                    out of touch right now): connect to them too, without showing them until it works
 //   deny    {to, reason, policy}     leader -> newcomer: 'full' (the room is locked) or 'version'
+//   here    {members, policy}        leader -> everyone, four times a minute while with others: who is in the room. Two
+//                                    halves of a room that went on without each other find out this way (onHere)
 //   sig     {to, data}               WebRTC offer / answer / ICE candidate for one peer
 //   bye     {}                       leaving
 //
@@ -27,6 +29,10 @@
 //    │                   │                      └────────────────────────────────────────┘
 //    │                   └──a code made just now: the room is ours──► in
 //    └── leave(), from anywhere
+//
+// `in` says whether we know the room (`settling`). Not yet: just let in, connected to nobody so far. Not any more: every
+// connection was lost, so we ask again before we answer anyone. And back to `joining` when the room turns out to go on
+// elsewhere, with no place for us (onHere).
 //
 // Whatever a state repeats or waits for (hellos, knocks, the wait for an answer) ends with it.
 
@@ -73,8 +79,9 @@ export type RoomState =
   | { at: 'joining' }
   /** refused; `full`: knocking until someone inside lets us in */
   | { at: 'knocking'; reason: DenyReason }
-  /** inside. `settling`: let in a moment ago and connected to nobody yet, so we do not know the room */
-  | { at: 'in'; settling: boolean };
+  /** inside. `settling`: we do not know the room, so we let nobody in. `connecting`: let in a moment ago and connected
+   * to nobody yet. `asking`: every connection was lost, and the others may well go on without us */
+  | { at: 'in'; settling: 'connecting' | 'asking' | null };
 
 export type RoomPhase = RoomState['at'];
 
@@ -94,6 +101,10 @@ export interface RoomHooks {
   onAdmitted(info: MemberInfo, again: boolean): void;
   /** someone was refused because the room is full (shown as a knock on the door) */
   onKnock(info: MemberInfo): void;
+  /** these are in the room as well, without us: connect to those we miss */
+  onOthers(members: MemberInfo[]): void;
+  /** the room is full without us: drop every connection (we are at its door from now on) */
+  onGiveWay(): void;
   onSignal(from: string, data: unknown): void;
   onBye(from: string): void;
 }
@@ -103,6 +114,8 @@ const KNOCK_EVERY_MS = 2500;
 /** knocks in a row without an answer: nobody is inside any more */
 const KNOCKS_UNANSWERED = 3;
 const BEACON_EVERY_MS = 3000;
+/** with others: how many beacons between two words on who is here */
+const HERE_EVERY = 5;
 /** how long a newcomer waits for an answer before founding the room itself */
 export const JOIN_WAIT_MS = 3200;
 /** an admitted newcomer counts toward the limit for this long, until it is connected */
@@ -241,16 +254,44 @@ export class Room {
   }
 
   private found(): void {
-    this.inside(false);
+    this.inside(null);
     this.hello();
   }
 
   /** In the room; while alone there, say so now and then. */
-  private inside(settling: boolean): void {
+  private inside(settling: 'connecting' | null): void {
     this.become({ at: 'in', settling });
-    this.every(BEACON_EVERY_MS, () => {
-      if (this.alone() && !this.hooks.busy()) this.hello();
-    });
+    this.every(BEACON_EVERY_MS, () => this.beacon());
+  }
+
+  private beacons = 0;
+
+  /** Alone: hello. With others: every quarter of a minute, the one who answers newcomers says who is here. */
+  private beacon(): void {
+    if (this.alone()) {
+      if (!this.hooks.busy()) this.hello();
+    } else if (++this.beacons % HERE_EVERY === 0 && this.isLeader) {
+      const members = this.hooks.members().filter((m) => m.id === this.self.id || this.hooks.reaches(m.id));
+      this.post({ t: 'here', members, policy: this.hooks.policy() });
+    }
+  }
+
+  /**
+   * A connection was lost for good. When it was the last one, the lesson may be over, or go on without us (we slept,
+   * and they gave up on us; our place may even be taken). So we ask, before we answer anyone as if the room were
+   * ours: someone waiting at its door would come in to us, and wait here for a teacher who is in the other half.
+   */
+  lost(): void {
+    if (this.phase !== 'in' || !this.alone()) return;
+    this.become({ at: 'in', settling: 'asking' });
+    this.beacon();
+    this.every(HELLO_EVERY_MS, () => this.beacon());
+    this.unanswered();
+  }
+
+  /** Nobody answered in time: the room is ours. (Unless nobody could hear us ask.) */
+  private unanswered(): void {
+    this.after(JOIN_WAIT_MS, () => (this.relay.up && !this.hooks.busy() ? this.inside(null) : this.unanswered()));
   }
 
   /** Refused. The members see us knock, and can let us in. */
@@ -265,18 +306,18 @@ export class Room {
     });
   }
 
-  /** Let in a moment ago and still connecting: we do not know the room yet. */
+  /** We do not know the room yet, or not any more. */
   private settling(): boolean {
     const s = this.current.peek();
     if (s.at !== 'in' || !s.settling) return false;
-    if (this.alone() && this.hooks.busy()) return true;
+    if (this.alone() && (s.settling === 'asking' || this.hooks.busy())) return true;
     this.settled(); // no attempt left under way
     return false;
   }
 
   private settled(): void {
     const s = this.current.peek();
-    if (s.at === 'in' && s.settling) this.inside(false);
+    if (s.at === 'in' && s.settling) this.inside(null);
   }
 
   private alone(): boolean {
@@ -303,10 +344,12 @@ export class Room {
     this.post({ t: 'sig', to, data }, mid);
   }
 
-  /** `id` is now connected to us (it no longer counts as pending). */
-  connected(id: string): void {
+  /** `id` is one of the members from now on. (Until they are, they count as on their way in: a room for two is full.) */
+  joined(id: string): void {
     this.pending.delete(id);
-    this.settled();
+    // (someone refused by one half of the room, and connected to someone of the other: they are in)
+    if (this.phase === 'knocking' || this.phase === 'joining') this.inside(null);
+    else this.settled();
   }
 
   /** Leave the room (the others are told when `sayBye`). The relay connection stays open. */
@@ -375,15 +418,23 @@ export class Room {
           // (several may answer, and several hellos: only the first welcome counts)
           if (this.waiting()) {
             const unsure = new Set(Array.isArray(m.unsure) ? m.unsure.map(String) : []);
-            this.inside(true);
+            this.inside('connecting');
             this.hooks.onWelcome(members, policy, unsure);
           }
         } else if (to) {
           // another newcomer was let in: count it, and accept its connection
           const info = members.find((x) => x.id === to) ?? null;
-          this.pending.set(to, { info, at: Date.now() });
+          // (by one of us: another half of the room lets people in too, and they are not in here)
+          if (this.alone() || this.hooks.members().some((x) => x.id === from))
+            this.pending.set(to, { info, at: Date.now() });
           if (info && this.phase === 'in') this.hooks.onAdmitted(info, this.reloaded(info));
         }
+        break;
+      }
+      case 'here': {
+        const members = Array.isArray(m.members) ? (m.members as MemberInfo[]).filter(validInfo) : [];
+        const policy = validPolicy(m.policy);
+        if (policy && members.some((x) => x.id === from)) this.onHere(from, members, policy);
         break;
       }
       case 'deny':
@@ -461,6 +512,34 @@ export class Room {
       ...(unsure.length ? { unsure: unsure.map((x) => x.id) } : {}),
     });
     this.hooks.onAdmitted(info, reloaded);
+  }
+
+  /**
+   * Others are in this room, with someone we are not connected to at the head: it is in two halves. (Two play at one
+   * school and two at another, and the internet between them was gone for a minute: each pair went on by itself, and
+   * nobody is alone and says hello.) They become one again. Where the room has no place for both, one half goes to
+   * the door: not the host's, or else not the one of who came first.
+   */
+  private onHere(from: string, theirs: MemberInfo[], policy: Policy): void {
+    if (this.phase !== 'in' || this.settling()) return;
+    const ours = this.hooks.members();
+    if (ours.some((m) => m.id === from)) return;
+    if (this.alone()) {
+      if (!this.hooks.busy()) this.hello();
+      return;
+    }
+    const has = (list: MemberInfo[], id: string) => list.some((m) => m.id === id);
+    const rules = newerPolicy(this.hooks.policy(), policy);
+    const all = new Set([...ours, ...theirs].filter((m) => !m.of).map((m) => m.id));
+    // (someone is in both halves: only a few connections are missing)
+    if (theirs.some((m) => has(ours, m.id)) || !rules.locked || all.size <= rules.limit) {
+      this.hooks.onOthers(theirs);
+      return;
+    }
+    const hosted = has(ours, rules.host);
+    if (hosted !== has(theirs, rules.host) ? hosted : earlier(leaderOf(ours)!, leaderOf(theirs)!)) return;
+    this.hooks.onGiveWay();
+    this.join();
   }
 
   /** `info` is a member that entered again (its page reloaded: same tab id, a later arrival time). */

@@ -4,6 +4,7 @@
 //   sleep()   a laptop's lid, a phone in a pocket: timers and network stand still until wake()
 //   slow      hidden for five minutes: its timers run once a minute (Chrome)
 //   online    false: nothing gets out of it or into it, and nothing tells it so
+//   lan       the network of a house or a school: those on the same one reach each other without the internet
 //
 // Code run inside page.run() belongs to that page, with everything it starts later (AsyncLocalStorage follows it
 // through promises; timers and network events are put back into their page here).
@@ -17,6 +18,7 @@ export class Page {
   state: 'running' | 'asleep' | 'closed' = 'running';
   slow = false;
   online = true;
+  lan = '';
   /** what came due while asleep: it runs at wake-up */
   readonly due = new Map<unknown, () => void>();
   private sleptAt = 0;

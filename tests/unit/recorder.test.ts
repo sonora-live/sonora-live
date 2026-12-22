@@ -779,6 +779,16 @@ describe('who else records', () => {
     expect(chat).toEqual(['Leo started recording.', 'Leo stopped recording.', 'Leo started recording.']);
   });
 
+  it('is said again in the next lesson’s chat, to someone who left and came back', async () => {
+    const { rec, peers, chat } = await tab();
+    peers.value = [person('leo', 'Leo')];
+    rec.onControl('leo', on(1000));
+    void rec.end();
+    rec.peerGone('leo');
+    rec.onControl('leo', on(1000));
+    expect(chat).toEqual(['Leo started recording.', 'Leo started recording.']);
+  });
+
   it('that they stopped while the connection was down is said when it is back', async () => {
     const { rec, peers, chat } = await tab();
     peers.value = [person('leo', 'Leo')];

@@ -467,6 +467,11 @@ export class Score {
     if (this.shared.peek().id) this.sendInk(id);
   }
 
+  /** They said who they are, on a new connection. */
+  introduced(id: string): void {
+    this.files.introduced(id);
+  }
+
   /** Said again, to everyone (see shared-state.ts). */
   tell(): void {
     this.state.tell();

@@ -248,6 +248,8 @@ export class FakeConnection {
     const far = this.far;
     if (!far || far.closed || this.wayLost || this.net.blocked) return false;
     if (far.connectionState === 'failed') return false; // it does not answer any more
+    if (this.page.lan && this.page.lan === far.page.lan)
+      return this.page.state === 'running' && far.page.state === 'running';
     return this.page.reachable && far.page.reachable;
   }
 

@@ -111,6 +111,8 @@ const KNOCK_KEPT_MS = 20_000;
 const IGNORE_KNOCK_MS = 5 * 60_000;
 /** changes of what the others are told are gathered for this long */
 const STATE_SOON_MS = 60;
+/** what someone wrote this long before they were gone is passed on (it takes most of a minute to give up on someone) */
+const LAST_WORDS_MS = 2 * 60_000;
 
 /**
  * Where this page is.
@@ -331,6 +333,8 @@ export class Session {
   );
   /** chat files chosen while nobody was here, for whoever comes first */
   private waitingFiles: { head: FileHead; file: File }[] = [];
+  /** the connections on which the other side has said who they are */
+  private heardOn = new WeakSet<PeerLink>();
   private disposers: (() => void)[] = [];
   private typingSentAt = 0;
 
@@ -345,6 +349,8 @@ export class Session {
       {
         createLink: (info, initiator) => this.connect(info, initiator),
         acceptOffer: (from) => {
+          // in for one of us is in for all
+          if (this.parts.vouchedFor(from)) return true;
           const p = this.policy.peek();
           const all = this.memberList();
           // someone's phone used as a camera takes no place in the room
@@ -359,6 +365,7 @@ export class Session {
         onJoined: (view) => this.announceJoin(view),
         onLeft: (info, how) => this.announceLeave(info, how),
         onGone: (id) => this.releasePeer(id),
+        onLost: () => this.room.lost(),
         publish: (views) => (this.peers.value = views),
         now: () => Date.now(),
         setTimer: (fn, ms) => setTimeout(fn, ms),
@@ -384,6 +391,8 @@ export class Session {
         if (again) this.parts.expectBack(info.id);
       },
       onKnock: (info) => this.onKnock(info),
+      onOthers: (members) => this.parts.roster(members, 0),
+      onGiveWay: () => this.parts.clear(),
       onSignal: (from, data) => void this.parts.signal(from, data as SignalData),
       onBye: (from) => this.parts.bye(from),
     });
@@ -881,7 +890,6 @@ export class Session {
 
   /** A link just opened: introduce ourselves on it. */
   private onConnected(link: PeerLink): void {
-    this.room.connected(link.id);
     // (told to this one alone: the next broadcast must not be taken for a repetition)
     this.stateSent = '';
     link.sendControl(this.stateMessage());
@@ -936,6 +944,7 @@ export class Session {
 
   /** Release what this side held for someone whose connection is gone (their sound, their notes, a file). */
   private releasePeer(id: string): void {
+    this.passOnLastWords(id);
     this.midi.peerGone(id);
     // a file they were sending will not finish
     this.filesIn.gone(id);
@@ -1107,6 +1116,7 @@ export class Session {
         receiving: this.midi.playOn.peek() !== 'off',
         sound: settings.peek().midi.sound,
       },
+      asks: true,
       away: document.hidden,
     };
     return { t: 'state', info: { ...this.self.peek(), since: this.since }, state };
@@ -1430,6 +1440,11 @@ export class Session {
         if (!validInfo(info) || info.id !== id || !st) return;
         const name = info.name.slice(0, 40) || t('Guest');
         const { first, before } = this.parts.introduced(link, { ...info, name }, st);
+        if (!this.heardOn.has(link)) {
+          this.heardOn.add(link);
+          this.room.joined(id);
+          for (const tool of [this.backing, this.score]) tool.introduced(id);
+        }
         const prevMidi = before?.midi;
         if (!first && prevMidi && !prevMidi.sending && st.midi?.sending) {
           toast({
@@ -1474,6 +1489,10 @@ export class Session {
           });
         }
         this.policy.value = next;
+        // the host's word is the one that counts: when they learn from someone what they had set themselves (they left
+        // and came back), the others may have heard something else from them a moment ago
+        if (next.controls !== cur.controls && this.isHost.peek())
+          for (const l of this.parts.links()) l.sendControl({ t: 'policy', policy: next });
         break;
       }
       case 'chat': {
@@ -1490,8 +1509,7 @@ export class Session {
           text: msg.text.slice(0, 4000),
           mine: false,
         };
-        this.chat.add(m);
-        this.onIncomingChat(m);
+        if (this.chat.add(m)) this.onIncomingChat(m);
         break;
       }
       case 'typing': {
@@ -1499,9 +1517,11 @@ export class Session {
         if (peer) this.chat.setTyping(id, peer.info.name);
         break;
       }
-      case 'history':
-        this.chat.merge(msg.messages, this.selfId);
+      case 'history': {
+        const news = this.chat.merge(msg.messages, this.selfId, this.visit?.enteredAt || Infinity);
+        if (news.length) this.onIncomingChat(news.at(-1)!);
         break;
+      }
       case 'react':
         if (typeof msg.emoji === 'string' && msg.emoji.length <= 16) this.addReaction(id, msg.emoji);
         break;
@@ -1722,6 +1742,17 @@ export class Session {
   }
 
   // =========================================================================================== chat
+
+  /**
+   * Someone's connection is gone: what they wrote just before may have missed one of the others, who was out of reach
+   * for a few seconds. Everyone passes it on (it waits in the connection for whoever is still out of reach).
+   */
+  private passOnLastWords(id: string): void {
+    if (!this.visit) return;
+    const since = Date.now() - LAST_WORDS_MS;
+    for (const messages of this.chat.history((m) => m.from === id && m.ts > since))
+      for (const l of this.parts.links()) l.sendControl({ t: 'history', messages });
+  }
 
   sendChat(text: string): void {
     const t = text.trim();

@@ -187,6 +187,8 @@ export class Recorder {
 
   /** Leaving the lesson: what is being recorded is saved, quietly (the lesson's chat is over). */
   end(): Promise<void> {
+    // (the chat is emptied: in the next lesson, it says again who is recording)
+    this.told.clear();
     return this.finish(true);
   }
 

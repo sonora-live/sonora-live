@@ -35,6 +35,8 @@ class Member {
           if (again) this.admittedAgain.push(info.id);
         },
         onKnock: (info) => this.knocks.push(info.name),
+        onOthers: () => {},
+        onGiveWay: () => {},
         onSignal: (_from, data) => this.signals.push(data),
         onBye: (from) => this.peers.delete(from),
       },
@@ -51,8 +53,8 @@ function link(a: Member, b: Member): void {
   if (!b) return;
   a.peers.set(b.id, b.room.self);
   b.peers.set(a.id, a.room.self);
-  a.room.connected(b.id);
-  b.room.connected(a.id);
+  a.room.joined(b.id);
+  b.room.joined(a.id);
 }
 
 const until = async (cond: () => boolean, ms = 12_000) => {
@@ -196,7 +198,7 @@ describe('room rendezvous', () => {
     expect(await b.room.enter(code, false)).toBe(true);
     await until(() => a.peers.has(b.id));
     expect(states).toEqual(['idle', 'entering', 'idle', 'entering', 'joining', 'in', 'in']);
-    expect(b.room.state.peek()).toEqual({ at: 'in', settling: false });
+    expect(b.room.state.peek()).toEqual({ at: 'in', settling: null });
     a.room.leave();
     b.room.leave();
   });

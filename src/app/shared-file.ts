@@ -12,9 +12,11 @@
 //
 // Whoever opens a file sends it to everyone here. Anyone who knows of a file without having it (they joined later,
 // reloaded, lost their connection halfway) asks for it: each side says in its state messages whether it has it, so
-// the one without it knows whom to ask. Nobody sends a file again because a connection came back.
+// the one without it knows whom to ask. Nobody sends a file again because a connection came back (except to a page of
+// an older version, which cannot ask: introduced()).
 
 import { batch, computed, signal } from '@preact/signals';
+import type { PeerView } from './participants.ts';
 import type { ToolHost } from './shared-state.ts';
 
 export interface FileMeta {
@@ -54,6 +56,7 @@ export const CLOSED_KEPT_MS = 30_000;
 
 const idOf = <D>(s: FileState<D>): string | null => (s.at === 'none' ? null : 'file' in s ? s.file.id : s.id);
 const percent = (p: number) => Math.round(p * 100);
+const cannotAsk = (p: PeerView) => !!p.remote && !p.remote.asks;
 
 export class SharedFile<D> {
   readonly state = signal<FileState<D>>({ at: 'none' });
@@ -251,8 +254,23 @@ export class SharedFile<D> {
   share(): void {
     const f = this.file.peek();
     if (!f) return;
-    // a phone used as someone's camera plays and shows nothing
-    for (const p of this.host.peers()) if (p.link === 'connected' && !p.info.of) this.send(p.id, f);
+    for (const p of this.host.peers()) {
+      // a phone used as someone's camera plays and shows nothing
+      if (p.info.of) continue;
+      // (out of reach for a moment: they ask for it when they are back, if they can)
+      if (p.link === 'connected' || (p.link === 'reconnecting' && cannotAsk(p))) this.send(p.id, f);
+    }
+  }
+
+  /**
+   * Someone said who they are, on a new connection. A page of an older version cannot ask for the file (it was opened
+   * before that update, and the lesson goes on): it is sent, by one of those who have it, the smallest id.
+   */
+  introduced(id: string): void {
+    const f = this.file.peek();
+    const p = this.host.peers().find((x) => x.id === id);
+    if (!f || !p || p.info.of || !cannotAsk(p)) return;
+    if ([...this.holders].every((h) => h > this.host.selfId())) this.send(id, f);
   }
 
   /** Someone asks for a file this side has. */

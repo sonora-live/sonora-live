@@ -85,6 +85,7 @@ function world(opts: { accept?: boolean } = {}) {
       onJoined: (v) => events.push(`joined ${v.info.name}`),
       onLeft: (i, how: Departure) => events.push(`${how} ${i.name}`),
       onGone: (id) => events.push(`gone ${id}`),
+      onLost: () => events.push('lost one'),
       publish: (v) => (views = v),
       now: () => now,
       setTimer: (fn, ms) => {
@@ -508,6 +509,7 @@ describe('the people in a lesson', () => {
       onJoined: () => {},
       onLeft: () => {},
       onGone: () => {},
+      onLost: () => {},
       publish: (v: PeerView[]) => (views = v),
       now: () => 0,
       setTimer: () => 0,
@@ -547,6 +549,7 @@ describe('the people in a lesson', () => {
         onJoined: () => {},
         onLeft: () => {},
         onGone: () => {},
+        onLost: () => {},
         publish: () => {},
         now: () => 0,
         setTimer: () => 0,

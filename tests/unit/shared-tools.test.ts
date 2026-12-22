@@ -147,6 +147,10 @@ class Lesson {
   files: string[] = [];
   /** files that were started and stopped */
   stopped: string[] = [];
+  /** files given to a connection that is being repaired (it carries them once it works again) */
+  waiting: string[] = [];
+  /** people whose page is of an older version: it cannot ask for a file, and does not say whether it has it */
+  old = new Set<string>();
   /** the largest message sent */
   largest = 0;
 
@@ -169,10 +173,10 @@ class Lesson {
           link: this.open(id, p.id) ? 'connected' : 'reconnecting',
           info: { id: p.id, name: p.id, role: p.role, of: p.of },
           stats: this.open(id, p.id) ? { rtt: this.way * 2, bufferMs: 40 } : null,
-          remote: { sendMs: 20 },
+          remote: { sendMs: 20, asks: !this.old.has(p.id) || undefined },
         })) as never,
       send: (msg, to) => {
-        const text = JSON.stringify(msg);
+        const text = JSON.stringify(this.old.has(id) ? { ...msg, has: undefined } : msg);
         this.largest = Math.max(this.largest, text.length);
         for (const p of this.others(id))
           if ((!to || p.id === to) && this.open(id, p.id))
@@ -180,14 +184,17 @@ class Lesson {
       },
       askFile: (to, what, file) => {
         const p = this.people.get(to);
-        if (!p || !this.open(id, to)) return false;
+        if (!p || !this.open(id, to) || this.old.has(id)) return false;
         this.later(id, p, () => this.deliver(id, p, { t: 'need', what, id: file }));
         return true;
       },
     };
     const sendFile = (kind: 'backing' | 'score') => (meta: FileMeta, blob: Blob, to?: string) => {
       const p = this.people.get(to!);
-      if (!p || !this.open(id, p.id)) return () => {};
+      if (!p || !this.open(id, p.id)) {
+        if (p) this.waiting.push(`${id}>${p.id} ${kind}`);
+        return () => {};
+      }
       let on = true;
       const end = (whole: boolean) => {
         if (!on) return;
@@ -240,6 +247,12 @@ class Lesson {
       [b, a],
     ])
       for (const k of ['backing', 'score', 'video', 'metronome'] as const) this.people.get(x)![k].onConnected(y);
+    for (const [x, y] of [
+      [a, b],
+      [b, a],
+    ])
+      for (const k of ['backing', 'score'] as const)
+        this.later(y, this.people.get(x)!, () => this.people.get(x)![k].introduced(y));
   }
 
   /** The connection between two people breaks: what was being sent between them is lost. */
@@ -337,6 +350,24 @@ describe('the track and the score reach everyone', () => {
     s = w.join('student');
     await wait(1000);
     expect(has(s)).toEqual(both);
+  });
+
+  it('to a student whose page is a day old and cannot ask, from one of those who have them', async () => {
+    const t = w.join('teacher');
+    w.join('parent', 'observer');
+    await share(t);
+    w.files.length = 0;
+    w.old.add('student');
+    const s = w.join('student');
+    await wait(5000);
+    expect(has(s)).toEqual(both);
+    expect(w.files.sort()).toEqual(['parent>student backing', 'parent>student score']);
+    // opened while they are out of reach for a moment: it waits in the connection
+    w.drop('teacher', 'student');
+    void t.backing.load(track('other'));
+    t.score.load(pdf('sonata'));
+    await wait(400);
+    expect(w.waiting.sort()).toEqual(['teacher>student backing', 'teacher>student score']);
   });
 
   it('back to the teacher who opened them and reloaded, from the student', async () => {

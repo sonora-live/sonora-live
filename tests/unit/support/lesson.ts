@@ -66,19 +66,20 @@ export class Person implements Someone {
       {
         createLink: async (info, initiator) => this.connect(info, initiator),
         acceptOffer: (from) => {
+          if (this.parts.vouchedFor(from)) return true;
           const others = this.parts.members().filter((m) => m.id !== from).length;
           return !this.policy.locked || others + 1 < this.policy.limit;
         },
         signal: (to, data) => this.signal(to, data),
         onConnected: (link) => {
           this.introductions++;
-          this.room.connected(link.id);
           link.sendControl({ t: 'state', info: this.info, state: STATE });
           link.sendControl({ t: 'policy', policy: this.policy });
         },
         onJoined: (v) => this.news.push(`${v.info.name} joined`),
         onLeft: (info, how) => this.news.push(how === 'left' ? `${info.name} left` : `lost ${info.name}`),
         onGone: () => {},
+        onLost: () => this.room.lost(),
         publish: (views) => (this.views = views),
         now: () => Date.now(),
         setTimer: (fn, ms) => setTimeout(fn, ms),
@@ -104,6 +105,8 @@ export class Person implements Someone {
         if (again) this.parts.expectBack(info.id);
       },
       onKnock: (info) => this.news.push(`${info.name} knocks`),
+      onOthers: (members) => this.parts.roster(members, 0),
+      onGiveWay: () => this.parts.clear(),
       onSignal: (from, data) => void this.parts.signal(from, data as SignalData),
       onBye: (from) => this.parts.bye(from),
     });
@@ -144,8 +147,10 @@ export class Person implements Someone {
   }
 
   private control(link: PeerLink, msg: Record<string, unknown>): void {
-    if (msg.t === 'state' && validInfo(msg.info)) this.parts.introduced(link, msg.info, msg.state as RemoteState);
-    else if (msg.t === 'policy') this.policy = newerPolicy(this.policy, validPolicy(msg.policy) ?? this.policy);
+    if (msg.t === 'state' && validInfo(msg.info)) {
+      this.parts.introduced(link, msg.info, msg.state as RemoteState);
+      this.room.joined(link.id);
+    } else if (msg.t === 'policy') this.policy = newerPolicy(this.policy, validPolicy(msg.policy) ?? this.policy);
     else if (msg.t === 'sig' && this.room.remember(String(msg.mid)))
       void this.parts.signal(link.id, msg.data as SignalData, true);
     else if (msg.t === 'bye') this.parts.bye(link.id);

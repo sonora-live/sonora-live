@@ -54,12 +54,14 @@ export class Chat {
   /** the panel is visible (no unread counting then) */
   visible = false;
 
-  add(m: ChatMessage): void {
-    if (this.messages.peek().some((x) => x.id === m.id)) return;
+  /** false: it is here already */
+  add(m: ChatMessage): boolean {
+    if (this.messages.peek().some((x) => x.id === m.id)) return false;
     const list = [...this.messages.peek(), m].sort((a, b) => a.ts - b.ts);
     this.messages.value = list.slice(-500);
     if (!m.mine && m.kind !== 'system' && !this.visible) this.unread.value = this.unread.peek() + 1;
     if (!m.mine) this.typing.value = this.typing.peek().filter((t) => t.id !== m.from);
+    return true;
   }
 
   system(text: string): void {
@@ -84,14 +86,14 @@ export class Chat {
     this.unread.value = 0;
   }
 
-  /** Text messages for someone who joins later (files stay with the people who were there), in parts of a size
-   * that every browser takes as one message. */
-  history(): Omit<ChatMessage, 'mine'>[][] {
+  /** Text messages for someone who joins later (files stay with the people who were there), or some of them, in parts
+   * of a size that every browser takes as one message. */
+  history(which: (m: ChatMessage) => boolean = () => true): Omit<ChatMessage, 'mine'>[][] {
     const parts: Omit<ChatMessage, 'mine'>[][] = [];
     let room = 0;
     for (const { mine: _mine, ...m } of this.messages
       .peek()
-      .filter((x) => x.kind === 'text')
+      .filter((x) => x.kind === 'text' && which(x))
       .slice(-150)) {
       const size = 200 + 3 * (m.text?.length ?? 0);
       if (size > room) {
@@ -104,8 +106,10 @@ export class Chat {
     return parts;
   }
 
-  merge(list: unknown, selfId: string): void {
-    if (!Array.isArray(list)) return;
+  /** What someone else has of the chat. Returns what of it is news: said since `here`, when we came, by the others (we
+   * were out of reach at that moment). What was said before we came is only there to be read. */
+  merge(list: unknown, selfId: string, here = Infinity): ChatMessage[] {
+    if (!Array.isArray(list)) return [];
     const have = new Set(this.messages.peek().map((m) => m.id));
     const add: ChatMessage[] = [];
     for (const x of list.slice(-150)) {
@@ -124,6 +128,9 @@ export class Chat {
       });
     }
     if (add.length) this.messages.value = [...this.messages.peek(), ...add].sort((a, b) => a.ts - b.ts).slice(-500);
+    const news = add.filter((m) => !m.mine && m.ts > here);
+    if (news.length && !this.visible) this.unread.value = this.unread.peek() + news.length;
+    return news;
   }
 
   clear(): void {

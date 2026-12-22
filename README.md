@@ -278,13 +278,14 @@ The browsers meet on free public MQTT brokers ([EMQX](https://www.emqx.com/en/mq
 [HiveMQ](https://www.hivemq.com/mqtt/public-mqtt-broker/), [Eclipse Mosquitto](https://test.mosquitto.org)), several at
 once so one being down does not matter. The
 topic is a hash of the room code, and every message is encrypted with AES-GCM under a key derived from the code
-(PBKDF2): the brokers see random topic names and opaque bytes, and only the short handshake goes through them.
+(PBKDF2): the brokers see random topic names and opaque bytes, and only the short handshake goes through them (then, a
+few times a minute, who is in the room).
 
 There is no host. The member who has been in the room the longest answers newcomers (welcome, or "full": the newcomer
 keeps knocking and everyone inside sees it). Someone alone in a room says so every few seconds, so two people who
 opened the same empty room at the same moment always merge. A tab keeps its identity across reloads, so a reload
 rejoins even a full room. In rooms of three or more, members share who they are connected to and repair a missing
-connection by themselves.
+connection by themselves; a room that an outage cut in two halves becomes one again.
 </details>
 
 <details>
