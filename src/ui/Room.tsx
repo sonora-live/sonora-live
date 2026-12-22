@@ -412,7 +412,7 @@ function ControlBar() {
   }, [open]);
 
   const soundMenu = (
-    <div class="menu" role="menu" style="min-width:300px" data-testid="sound-menu">
+    <div class="menu sound-menu" role="menu" data-testid="sound-menu">
       {soundChoices().map((o) => (
         <button
           class="menu-item"
@@ -448,277 +448,279 @@ function ControlBar() {
   );
 
   return (
-    <nav class="bar" aria-label={t('Lesson controls')}>
-      <div class="bar-group">
-        <button
-          class={`ctl ${mic ? '' : 'off'}`}
-          onClick={() => media.setMicOn(!mic)}
-          aria-pressed={!mic}
-          aria-label={mic ? t('Mute microphone') : t('Unmute microphone')}
-          data-testid="btn-mic"
-        >
-          {mic ? <Mic /> : <MicOff />}
-          <span>{mic ? t('Mute') : t('Unmute')}</span>
-          {mic && (
-            <span class="mic-level">
-              <i style={micLevelStyle} />
-            </span>
-          )}
-        </button>
-        <button
-          class={`ctl ${cam ? '' : 'off'}`}
-          onClick={() => {
-            update({ camOff: cam });
-            void media.setCamOn(!cam);
-          }}
-          aria-pressed={!cam}
-          aria-label={cam ? t('Turn camera off') : t('Turn camera on')}
-          data-testid="btn-cam"
-        >
-          {cam ? <Video /> : <VideoOff />}
-          <span>{t('Camera')}</span>
-        </button>
-        <div style="position:relative" class="hide-sm-wrap">
+    <nav class="controls" aria-label={t('Lesson controls')}>
+      <div class="controls-row">
+        <div class="bar-group">
           <button
-            class="ctl hide-sm"
-            onClick={() => toggleMenu('sound')}
-            aria-haspopup="menu"
-            aria-expanded={open === 'sound'}
-            title={t('Sound mode')}
-            data-testid="btn-sound"
+            class={`ctl ${mic ? '' : 'off'}`}
+            onClick={() => media.setMicOn(!mic)}
+            aria-pressed={!mic}
+            aria-label={mic ? t('Mute microphone') : t('Unmute microphone')}
+            data-testid="btn-mic"
           >
-            {choice === 'headphones' ? <Headphones /> : choice === 'speakers' ? <Volume2 /> : <Speech />}
-            <span>
-              {choice === 'headphones' ? t('Headphones') : choice === 'speakers' ? t('Speakers') : t('Voice')}
-              {/* voice only for a moment, while the piano plays through MIDI */}
-              <span class="lbl-long">{choice !== 'voice' && mode === 'voice' ? ` · ${t('voice')}` : ''}</span>
-            </span>
+            {mic ? <Mic /> : <MicOff />}
+            <span>{mic ? t('Mute') : t('Unmute')}</span>
+            {mic && (
+              <span class="mic-level">
+                <i style={micLevelStyle} />
+              </span>
+            )}
           </button>
-          {open === 'sound' && soundMenu}
-        </div>
-      </div>
-
-      <div class="bar-group">
-        <button
-          class={`ctl ${midiOn ? 'active' : ''}`}
-          onClick={() => (sheet.value = 'midi')}
-          aria-label={t('MIDI instrument')}
-          data-testid="btn-midi"
-        >
-          <Piano />
-          <span>MIDI</span>
-          <MidiLed on={midiOn} />
-        </button>
-        <button
-          class={`ctl ${music ? 'active' : ''}`}
-          onClick={toggleMusic}
-          aria-pressed={music}
-          title={t('Piano, track, score, metronome and tuner')}
-          data-testid="btn-music"
-        >
-          <AudioLines />
-          <span>{t('Music')}</span>
-        </button>
-        {media.canShareScreen ? (
           <button
-            class={`ctl hide-sm ${sharing ? 'active' : ''}`}
-            onClick={() => (sharing ? media.stopExtra() : void media.shareScreen())}
-            aria-pressed={sharing}
+            class={`ctl ${cam ? '' : 'off'}`}
+            onClick={() => {
+              update({ camOff: cam });
+              void media.setCamOn(!cam);
+            }}
+            aria-pressed={!cam}
+            aria-label={cam ? t('Turn camera off') : t('Turn camera on')}
+            data-testid="btn-cam"
           >
-            {sharing ? <MonitorX /> : <MonitorUp />}
-            <span>{sharing ? t('Stop') : t('Share')}</span>
+            {cam ? <Video /> : <VideoOff />}
+            <span>{t('Camera')}</span>
           </button>
-        ) : isMobile ? (
-          <button class="ctl hide-sm" onClick={() => void media.flipCamera()}>
-            <SwitchCamera />
-            <span>{t('Flip')}</span>
-          </button>
-        ) : null}
-        {canRecord && (
-          <div style="position:relative" class="hide-sm-wrap">
+          <div style="position:relative">
             <button
-              class={`ctl hide-sm ${recording ? 'rec-on' : ''}`}
-              onClick={() => toggleMenu('rec')}
-              aria-haspopup="dialog"
-              aria-expanded={open === 'rec'}
-              data-testid="btn-rec"
+              class="ctl hide-sm"
+              onClick={() => toggleMenu('sound')}
+              aria-haspopup="menu"
+              aria-expanded={open === 'sound'}
+              title={t('Sound mode')}
+              data-testid="btn-sound"
             >
-              <Circle fill={recording ? 'currentColor' : 'none'} />
-              <span>{recording ? clock(session.recorder.elapsed.value) : t('Record')}</span>
+              {choice === 'headphones' ? <Headphones /> : choice === 'speakers' ? <Volume2 /> : <Speech />}
+              <span>
+                {choice === 'headphones' ? t('Headphones') : choice === 'speakers' ? t('Speakers') : t('Voice')}
+                {/* voice only for a moment, while the piano plays through MIDI */}
+                <span class="lbl-long">{choice !== 'voice' && mode === 'voice' ? ` · ${t('voice')}` : ''}</span>
+              </span>
             </button>
-            {open === 'rec' && <RecordMenu />}
+            {open === 'sound' && soundMenu}
           </div>
-        )}
-        <button
-          class={`ctl ${panel.value === 'chat' ? 'active' : ''}`}
-          onClick={toggleChat}
-          aria-pressed={panel.value === 'chat'}
-          data-testid="btn-chat"
-        >
-          <MessageSquare />
-          <span>{t('Chat')}</span>
-          {unread > 0 && panel.value !== 'chat' && <span class="badge">{unread}</span>}
-        </button>
-        <button class="ctl hide-sm" onClick={() => openSettings('audio')} data-testid="btn-settings">
-          <Settings />
-          <span>{t('Settings')}</span>
-        </button>
-        <div style="position:relative" class="show-sm-wrap">
+        </div>
+
+        <div class="bar-group">
           <button
-            class="ctl show-sm"
-            onClick={() => toggleMenu('more')}
-            data-testid="btn-more"
-            aria-haspopup="menu"
-            aria-expanded={open === 'more' || open === 'sound-more' || open === 'rec-more'}
+            class={`ctl ${midiOn ? 'active' : ''}`}
+            onClick={() => (sheet.value = 'midi')}
+            aria-label={t('MIDI instrument')}
+            data-testid="btn-midi"
           >
-            <Ellipsis />
-            <span>{t('More')}</span>
+            <Piano />
+            <span>MIDI</span>
+            <MidiLed on={midiOn} />
           </button>
-          {open === 'more' && (
-            <div class="menu" role="menu" style="left:auto;right:-60px;transform:none;min-width:250px">
-              <div class="emoji-row" style="justify-content:space-between">
-                {REACTIONS.slice(0, 5).map((e) => (
+          <button
+            class={`ctl ${music ? 'active' : ''}`}
+            onClick={toggleMusic}
+            aria-pressed={music}
+            title={t('Piano, track, score, metronome and tuner')}
+            data-testid="btn-music"
+          >
+            <AudioLines />
+            <span>{t('Music')}</span>
+          </button>
+          {media.canShareScreen ? (
+            <button
+              class={`ctl hide-sm ${sharing ? 'active' : ''}`}
+              onClick={() => (sharing ? media.stopExtra() : void media.shareScreen())}
+              aria-pressed={sharing}
+            >
+              {sharing ? <MonitorX /> : <MonitorUp />}
+              <span>{sharing ? t('Stop') : t('Share')}</span>
+            </button>
+          ) : isMobile ? (
+            <button class="ctl hide-sm" onClick={() => void media.flipCamera()}>
+              <SwitchCamera />
+              <span>{t('Flip')}</span>
+            </button>
+          ) : null}
+          {canRecord && (
+            <div style="position:relative">
+              <button
+                class={`ctl hide-sm ${recording ? 'rec-on' : ''}`}
+                onClick={() => toggleMenu('rec')}
+                aria-haspopup="dialog"
+                aria-expanded={open === 'rec'}
+                data-testid="btn-rec"
+              >
+                <Circle fill={recording ? 'currentColor' : 'none'} />
+                <span>{recording ? clock(session.recorder.elapsed.value) : t('Record')}</span>
+              </button>
+              {open === 'rec' && <RecordMenu />}
+            </div>
+          )}
+          <button
+            class={`ctl ${panel.value === 'chat' ? 'active' : ''}`}
+            onClick={toggleChat}
+            aria-pressed={panel.value === 'chat'}
+            data-testid="btn-chat"
+          >
+            <MessageSquare />
+            <span>{t('Chat')}</span>
+            {unread > 0 && panel.value !== 'chat' && <span class="badge">{unread}</span>}
+          </button>
+          <button class="ctl hide-sm" onClick={() => openSettings('audio')} data-testid="btn-settings">
+            <Settings />
+            <span>{t('Settings')}</span>
+          </button>
+          <div style="position:relative" class="more-wrap">
+            <button
+              class="ctl show-sm"
+              onClick={() => toggleMenu('more')}
+              data-testid="btn-more"
+              aria-haspopup="menu"
+              aria-expanded={open === 'more' || open === 'sound-more' || open === 'rec-more'}
+            >
+              <Ellipsis />
+              <span>{t('More')}</span>
+            </button>
+            {open === 'more' && (
+              <div class="menu" role="menu">
+                <div class="emoji-row" style="justify-content:space-between">
+                  {REACTIONS.slice(0, 5).map((e) => (
+                    <button
+                      onClick={() => {
+                        session.react(e);
+                        menu.value = null;
+                      }}
+                    >
+                      {e}
+                    </button>
+                  ))}
+                </div>
+                <button class="menu-item" onClick={() => toggleMenu('sound-more')}>
+                  {choice === 'headphones' ? <Headphones /> : choice === 'speakers' ? <Volume2 /> : <Speech />}
+                  <span>
+                    <b>
+                      {t('Sound: {mode}', {
+                        mode:
+                          choice === 'headphones'
+                            ? t('headphones')
+                            : choice === 'speakers'
+                              ? t('speakers')
+                              : t('voice only'),
+                      })}
+                    </b>
+                    <small>{t('Tap to change')}</small>
+                  </span>
+                </button>
+                <button
+                  class="menu-item"
+                  onClick={() => {
+                    toggleMusic();
+                    menu.value = null;
+                  }}
+                >
+                  <AudioLines />
+                  <span>
+                    <b>{music ? t('Hide the music tools') : t('Music tools')}</b>
+                    <small>{t('Piano, track, score, metronome and tuner')}</small>
+                  </span>
+                </button>
+                {canRecord && (
+                  <button class="menu-item" onClick={() => toggleMenu('rec-more')} data-testid="more-rec">
+                    <Circle fill={recording ? 'currentColor' : 'none'} />
+                    <span>
+                      <b>
+                        {recording
+                          ? t('Recording · {time}', { time: clock(session.recorder.elapsed.value) })
+                          : t('Record the lesson')}
+                      </b>
+                      <small>{t('Saved on this device')}</small>
+                    </span>
+                  </button>
+                )}
+                {!isMobile && (
                   <button
+                    class="menu-item"
                     onClick={() => {
-                      session.react(e);
+                      menu.value = null;
+                      sheet.value = 'phone-cam';
+                    }}
+                    data-testid="more-phonecam"
+                  >
+                    <Smartphone />
+                    <span>
+                      <b>{t('A phone as a camera')}</b>
+                      <small>{t('On the hands, the bow, the pedals')}</small>
+                    </span>
+                  </button>
+                )}
+                {isMobile && (
+                  <button
+                    class="menu-item"
+                    onClick={() => {
+                      void media.flipCamera();
                       menu.value = null;
                     }}
                   >
-                    {e}
+                    <SwitchCamera />
+                    <span>
+                      <b>{t('Switch camera')}</b>
+                    </span>
                   </button>
-                ))}
+                )}
+                <button
+                  class="menu-item"
+                  onClick={() => {
+                    menu.value = null;
+                    sheet.value = 'share';
+                  }}
+                >
+                  <Share2 />
+                  <span>
+                    <b>{t('Invite')}</b>
+                  </span>
+                </button>
+                <button
+                  class="menu-item"
+                  onClick={() => {
+                    menu.value = null;
+                    openSettings('audio');
+                  }}
+                >
+                  <Settings />
+                  <span>
+                    <b>{t('Settings')}</b>
+                  </span>
+                </button>
               </div>
-              <button class="menu-item" onClick={() => toggleMenu('sound-more')}>
-                {choice === 'headphones' ? <Headphones /> : choice === 'speakers' ? <Volume2 /> : <Speech />}
+            )}
+            {open === 'sound-more' && soundMenu}
+            {open === 'rec-more' && <RecordMenu />}
+          </div>
+        </div>
+
+        <div style="position:relative">
+          <button
+            class="ctl leave"
+            onClick={() => (session.peers.peek().length ? toggleMenu('leave') : session.leave())}
+            aria-haspopup={session.peers.value.length ? 'menu' : undefined}
+            aria-expanded={open === 'leave'}
+            data-testid="btn-leave"
+          >
+            <LogOut />
+            <span>{t('Leave')}</span>
+          </button>
+          {open === 'leave' && (
+            <div class="menu at-end" role="menu" style="min-width:220px">
+              <button class="menu-item" onClick={() => session.leave()} data-testid="confirm-leave">
+                <LogOut color="var(--red)" />
                 <span>
-                  <b>
-                    {t('Sound: {mode}', {
-                      mode:
-                        choice === 'headphones'
-                          ? t('headphones')
-                          : choice === 'speakers'
-                            ? t('speakers')
-                            : t('voice only'),
-                    })}
-                  </b>
-                  <small>{t('Tap to change')}</small>
+                  <b>{t('Leave the lesson')}</b>
+                  <small>{t('Camera and microphone turn off.')}</small>
                 </span>
               </button>
-              <button
-                class="menu-item"
-                onClick={() => {
-                  toggleMusic();
-                  menu.value = null;
-                }}
-              >
-                <AudioLines />
+              <button class="menu-item" onClick={() => (menu.value = null)}>
+                <X />
                 <span>
-                  <b>{music ? t('Hide the music tools') : t('Music tools')}</b>
-                  <small>{t('Piano, track, score, metronome and tuner')}</small>
-                </span>
-              </button>
-              {canRecord && (
-                <button class="menu-item" onClick={() => toggleMenu('rec-more')} data-testid="more-rec">
-                  <Circle fill={recording ? 'currentColor' : 'none'} />
-                  <span>
-                    <b>
-                      {recording
-                        ? t('Recording · {time}', { time: clock(session.recorder.elapsed.value) })
-                        : t('Record the lesson')}
-                    </b>
-                    <small>{t('Saved on this device')}</small>
-                  </span>
-                </button>
-              )}
-              {!isMobile && (
-                <button
-                  class="menu-item"
-                  onClick={() => {
-                    menu.value = null;
-                    sheet.value = 'phone-cam';
-                  }}
-                  data-testid="more-phonecam"
-                >
-                  <Smartphone />
-                  <span>
-                    <b>{t('A phone as a camera')}</b>
-                    <small>{t('On the hands, the bow, the pedals')}</small>
-                  </span>
-                </button>
-              )}
-              {isMobile && (
-                <button
-                  class="menu-item"
-                  onClick={() => {
-                    void media.flipCamera();
-                    menu.value = null;
-                  }}
-                >
-                  <SwitchCamera />
-                  <span>
-                    <b>{t('Switch camera')}</b>
-                  </span>
-                </button>
-              )}
-              <button
-                class="menu-item"
-                onClick={() => {
-                  menu.value = null;
-                  sheet.value = 'share';
-                }}
-              >
-                <Share2 />
-                <span>
-                  <b>{t('Invite')}</b>
-                </span>
-              </button>
-              <button
-                class="menu-item"
-                onClick={() => {
-                  menu.value = null;
-                  openSettings('audio');
-                }}
-              >
-                <Settings />
-                <span>
-                  <b>{t('Settings')}</b>
+                  <b>{t('Stay')}</b>
                 </span>
               </button>
             </div>
           )}
-          {open === 'sound-more' && soundMenu}
-          {open === 'rec-more' && <RecordMenu right />}
         </div>
-      </div>
-
-      <div style="position:relative">
-        <button
-          class="ctl leave"
-          onClick={() => (session.peers.peek().length ? toggleMenu('leave') : session.leave())}
-          aria-haspopup={session.peers.value.length ? 'menu' : undefined}
-          aria-expanded={open === 'leave'}
-          data-testid="btn-leave"
-        >
-          <LogOut />
-          <span>{t('Leave')}</span>
-        </button>
-        {open === 'leave' && (
-          <div class="menu" role="menu" style="left:auto;right:0;transform:none;min-width:220px">
-            <button class="menu-item" onClick={() => session.leave()} data-testid="confirm-leave">
-              <LogOut color="var(--red)" />
-              <span>
-                <b>{t('Leave the lesson')}</b>
-                <small>{t('Camera and microphone turn off.')}</small>
-              </span>
-            </button>
-            <button class="menu-item" onClick={() => (menu.value = null)}>
-              <X />
-              <span>
-                <b>{t('Stay')}</b>
-              </span>
-            </button>
-          </div>
-        )}
       </div>
     </nav>
   );

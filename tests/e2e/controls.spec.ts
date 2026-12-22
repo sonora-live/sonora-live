@@ -1,0 +1,200 @@
+// The controls around the lesson, on the screens and with the hands people have: narrow phones in every language,
+// the on-screen keys under a finger, the keyboard, and what stays open or is written half-way.
+
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { closeAll, media } from './media.ts';
+import { openTool } from './sim.ts';
+
+test.afterEach(closeAll);
+
+const Q = '?relay=local&debug';
+
+interface Screen {
+  width: number;
+  height?: number;
+  touch?: boolean;
+  language?: string;
+}
+
+/** Someone in a lesson, on a screen of this size. */
+async function inLesson(browser: Browser, name: string, screen: Screen, hash = ''): Promise<Page> {
+  const ctx = await browser.newContext({
+    permissions: media(),
+    viewport: { width: screen.width, height: screen.height ?? 800 },
+    hasTouch: !!screen.touch,
+    isMobile: !!screen.touch,
+  });
+  await ctx.addInitScript(
+    ([language, n]) => {
+      if (!localStorage.getItem('sonora.settings.v1'))
+        localStorage.setItem('sonora.settings.v1', JSON.stringify({ language, name: n }));
+    },
+    [screen.language ?? 'en', name],
+  );
+  const page = await ctx.newPage();
+  await page.goto(`/${Q}${hash ? `#${hash}` : ''}`);
+  await page.locator('.join-card .btn-primary').click();
+  await expect(page.getByTestId('room')).toBeVisible();
+  return page;
+}
+
+const codeOf = (page: Page) => page.evaluate(() => location.hash.slice(1));
+
+/** How far the buttons of the control bar go over the edges of their row, and over each other (0: they fit). */
+const overflow = (page: Page) =>
+  page.evaluate(() => {
+    const row = document.querySelector('.controls')!.getBoundingClientRect();
+    const boxes = [...document.querySelectorAll('.controls .ctl')]
+      .map((b) => b.getBoundingClientRect())
+      .filter((r) => r.width > 0)
+      .sort((a, b) => a.left - b.left);
+    let over = 0;
+    boxes.forEach((r, i) => {
+      over = Math.max(over, row.left - r.left, r.right - row.right, i ? boxes[i - 1].right - r.left : 0);
+    });
+    // and no word wider than its button
+    for (const s of document.querySelectorAll('.controls .ctl > span:not([class])')) {
+      const r = s.getBoundingClientRect();
+      const b = s.parentElement!.getBoundingClientRect();
+      if (r.width) over = Math.max(over, b.left - r.left, r.right - b.right);
+    }
+    return Math.round(over * 10) / 10;
+  });
+
+test('every button of the control bar fits, from the narrowest phone to a tablet, in every language', async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  for (const language of ['en', 'fr', 'es', 'de', 'it', 'pt']) {
+    const p = await inLesson(browser, 'Clara', { width: 320, height: 640, touch: true, language });
+    for (const width of [320, 360, 390, 412, 439, 440, 600, 639, 640, 768, 899, 900]) {
+      await p.setViewportSize({ width, height: 640 });
+      expect(await overflow(p), `${language} at ${width} px`).toBeLessThanOrEqual(0.5);
+    }
+    await p.context().close();
+  }
+});
+
+test('beside the open chat, on a small laptop, every button is there', async ({ browser }) => {
+  const p = await inLesson(browser, 'Clara', { width: 1024, language: 'de' });
+  await expect(p.getByTestId('chat')).toBeVisible();
+  for (const width of [910, 1024, 1100, 1180, 1280]) {
+    await p.setViewportSize({ width, height: 720 });
+    expect(await overflow(p), `${width} px`).toBeLessThanOrEqual(0.5);
+  }
+});
+
+test('the menus opened from More stay on the screen of a narrow phone', async ({ browser }) => {
+  const p = await inLesson(browser, 'Clara', { width: 320, height: 700, touch: true, language: 'de' });
+  const inside = async () => {
+    const box = (await p.locator('.menu').boundingBox())!;
+    const width = p.viewportSize()!.width;
+    expect(box.x, `${width} px`).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, `${width} px`).toBeLessThanOrEqual(width);
+  };
+  for (const width of [320, 340, 392, 430]) {
+    await p.setViewportSize({ width, height: 700 });
+    await p.getByTestId('btn-more').click();
+    await inside();
+    await p.locator('.menu-item').first().click();
+    await expect(p.getByTestId('sound-menu')).toBeVisible();
+    await inside();
+    await p.keyboard.press('Escape');
+    await expect(p.locator('.menu')).toHaveCount(0);
+    await p.getByTestId('btn-more').click();
+    await p.getByTestId('more-rec').click();
+    await inside();
+    await p.keyboard.press('Escape');
+  }
+});
+
+/** the notes held on this side's on-screen keys */
+const held = (page: Page) =>
+  page.evaluate(() =>
+    (window as unknown as { sonora: { midi: { local: { held(ch: number): number[] } } } }).sonora.midi.local.held(0),
+  );
+
+test('on a phone the keys are as wide as a finger, and one moves along the piano', async ({ browser }) => {
+  const p = await inLesson(browser, 'Leo', { width: 390, height: 844, touch: true });
+  await openTool(p, 'keys');
+  const first = p.locator('[data-note="60"]');
+  await expect(first).toBeVisible();
+  expect((await first.boundingBox())!.width).toBeGreaterThanOrEqual(28);
+  await expect(p.locator('[data-note="21"]')).toHaveCount(0);
+  await p.getByRole('button', { name: 'Lower keys' }).click();
+  await expect(p.locator('[data-note="48"]')).toBeVisible();
+  // the left end of the small piano: the lowest keys
+  await p.locator('.keys-whole').click({ position: { x: 2, y: 10 } });
+  await expect(p.locator('[data-note="21"]')).toBeVisible();
+});
+
+test('on a computer all 88 keys, and no note stays after the right button or with the keys closed', async ({
+  browser,
+}) => {
+  const p = await inLesson(browser, 'Leo', { width: 1360, height: 860 });
+  await openTool(p, 'keys');
+  await expect(p.locator('[data-note]')).toHaveCount(88);
+  await expect(p.getByTestId('keys-range')).toHaveCount(0);
+  await p.locator('[data-note="64"]').click({ button: 'right' });
+  expect(await held(p)).toEqual([]);
+  // the name written on middle C is part of the key
+  const name = (await p.locator('[data-note="60"] .lbl').boundingBox())!;
+  await p.mouse.move(name.x + name.width / 2, name.y + name.height / 2);
+  await p.mouse.down();
+  expect(await held(p)).toEqual([60]);
+  // sliding along the keys
+  const e = (await p.locator('[data-note="64"]').boundingBox())!;
+  await p.mouse.move(e.x + e.width / 2, e.y + e.height * 0.9);
+  expect(await held(p)).toEqual([64]);
+  await p.getByRole('button', { name: 'Hide keyboard' }).evaluate((b: HTMLElement) => b.click());
+  await expect(p.getByTestId('keyboard')).toHaveCount(0);
+  await expect.poll(() => held(p)).toEqual([]);
+  await p.mouse.up();
+});
+
+test('a sheet keeps the Tab key inside, and Escape goes back to where one was', async ({ browser }) => {
+  const p = await inLesson(browser, 'Clara', { width: 1360, height: 860 });
+  await p.getByTestId('btn-settings').focus();
+  await p.keyboard.press('Enter');
+  const sheet = p.getByRole('dialog');
+  await expect(sheet).toBeVisible();
+  const inside = () => p.evaluate(() => !!document.activeElement?.closest('[role=dialog]'));
+  expect(await inside()).toBe(true);
+  await p.keyboard.press('Shift+Tab');
+  await p.keyboard.press('Shift+Tab');
+  for (let i = 0; i < 60; i++) {
+    await p.keyboard.press('Tab');
+    expect(await inside()).toBe(true);
+  }
+  await p.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(p.getByTestId('btn-settings')).toBeFocused();
+});
+
+test('searching an emoji types letters: it does not mute, and the chat stays', async ({ browser }) => {
+  const p = await inLesson(browser, 'Clara', { width: 1360, height: 860 });
+  await p.getByRole('button', { name: 'Emoji', exact: true }).click();
+  const search = p.locator('emoji-picker').getByRole('combobox');
+  await expect(search).toBeFocused();
+  await p.keyboard.type('music');
+  await expect(search).toHaveValue('music');
+  await expect(p.getByTestId('chat')).toBeVisible();
+  await expect(p.getByTestId('btn-mic')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('a message that comes while the Sound tab shows is counted, and what was being written is kept', async ({
+  browser,
+}) => {
+  const a = await inLesson(browser, 'Clara', { width: 1360, height: 860 });
+  const b = await inLesson(browser, 'Leo', { width: 1360, height: 860 }, await codeOf(a));
+  await expect(a.getByTestId('tile')).toContainText('Leo');
+  await a.getByPlaceholder('Message').fill('Next week we');
+  await a.getByTestId('tab-sound').click();
+  await b.getByPlaceholder('Message').fill('See you!');
+  await b.getByTestId('chat-send').click();
+  await expect(a.getByTestId('tab-chat').locator('.badge')).toHaveText('1', { timeout: 20_000 });
+  await a.getByTestId('btn-chat').click();
+  await expect(a.getByTestId('chat')).toContainText('See you!');
+  await expect(a.locator('.badge')).toHaveCount(0);
+  await expect(a.getByPlaceholder('Message')).toHaveValue('Next week we');
+});

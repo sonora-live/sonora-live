@@ -61,7 +61,7 @@ export function handleKey(e: KeyboardEvent): boolean {
   if (e.defaultPrevented) return false;
   // a menu open: Escape closes it (the focus, when it is in there, goes back to its button)
   if (e.key === 'Escape' && menu.peek()) {
-    const button = document.querySelector<HTMLElement>('.bar [aria-expanded="true"]');
+    const button = document.querySelector<HTMLElement>('.controls [aria-expanded="true"]');
     if (document.activeElement?.closest('.menu')) button?.focus();
     menu.value = null;
     return true;

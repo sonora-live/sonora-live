@@ -1717,18 +1717,23 @@ a:hover {
   }
 }
 
-/* control bar */
+/* control bar: beside the open side panel it is much narrower than the screen, so its sizes follow its own width
+   (the @container rules below), not the screen's */
 
-.bar {
+.controls {
   grid-area: bar;
+  container: controls / inline-size;
+  position: relative;
+  /* its menus open above the stage, over the small self view */
+  z-index: 30;
+}
+
+.controls-row {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   padding: 8px 16px calc(12px + var(--safe-b));
-  position: relative;
-  /* its menus open above the stage, over the small self view */
-  z-index: 30;
 }
 
 .bar-group {
@@ -1835,6 +1840,81 @@ a:hover {
 
 .ctl.leave:hover {
   background: #ff736c;
+}
+
+/* everything in one row, a little smaller (a tablet, or the chat open on a small laptop) */
+@container controls (width < 900px) {
+  .controls-row {
+    padding: 6px 8px calc(8px + var(--safe-b));
+    gap: 4px;
+  }
+
+  .bar-group {
+    gap: 2px;
+    padding: 4px;
+  }
+
+  .ctl {
+    min-width: clamp(46px, 6.4cqi, 64px);
+    height: 52px;
+    padding: 0 3px;
+    font-size: 10.5px;
+  }
+
+  .ctl .lbl-long {
+    display: none;
+  }
+}
+
+/* a phone: the less used ones move under More */
+@container controls (width < 640px) {
+  .ctl.hide-sm {
+    display: none;
+  }
+}
+
+@container controls (width >= 640px) {
+  .ctl.show-sm {
+    display: none;
+  }
+}
+
+/* Seven buttons in every language from 320 px on. Each is as wide as its own word, at least a tenth of the row;
+   the longest rows of words are French ("Discussion") and Italian ("Fotocamera"). */
+@container controls (width < 440px) {
+  .controls-row {
+    padding-left: 4px;
+    padding-right: 4px;
+    gap: 2px;
+  }
+
+  .bar-group {
+    padding: 3px;
+    gap: 0;
+  }
+
+  .ctl {
+    min-width: 10.4cqi;
+    padding: 0 1px;
+    font-size: clamp(10px, 2.9cqi, 10.5px);
+  }
+
+  .ctl.leave {
+    min-width: 12cqi;
+  }
+
+  /* beside the icon, on a button hardly wider than it */
+  .mic-level {
+    left: calc(50% + 12px);
+  }
+
+  .ctl .badge {
+    right: max(0px, calc(50% - 20px));
+  }
+
+  .ctl .led {
+    right: max(2px, calc(50% - 16px));
+  }
 }
 
 .mic-level {
@@ -2175,6 +2255,38 @@ a:hover {
   from {
     opacity: 0;
     transform: translate(-50%, 8px);
+  }
+}
+
+.menu.sound-menu {
+  min-width: 300px;
+}
+
+/* near the right end of the screen, a menu is held by its right side: under Leave, and under More (over Leave) */
+.menu.at-end,
+.more-wrap .menu {
+  left: auto;
+  right: 0;
+  transform: none;
+  animation-name: rise-end;
+}
+
+.more-wrap .menu {
+  right: -60px;
+}
+
+@container controls (width < 440px) {
+  .more-wrap .menu {
+    right: -44px;
+    min-width: min(250px, calc(100cqi - 56px));
+    max-width: calc(100cqi - 56px);
+  }
+}
+
+@keyframes rise-end {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
   }
 }
 
@@ -4302,29 +4414,11 @@ kbd {
     padding: 2px 8px 6px;
   }
 
-  .bar {
-    padding: 6px 8px calc(8px + var(--safe-b));
-    gap: 4px;
-  }
-
-  .bar-group {
-    gap: 2px;
-    padding: 4px;
-  }
-
-  .ctl {
+  .cam-bottom .ctl {
     min-width: 46px;
     height: 52px;
     padding: 0 3px;
     font-size: 10.5px;
-  }
-
-  .ctl .lbl-long {
-    display: none;
-  }
-
-  .ctl.hide-sm {
-    display: none;
   }
 
   .roles {
@@ -4399,12 +4493,6 @@ kbd {
   .preview {
     aspect-ratio: auto;
     height: min(36vh, 300px);
-  }
-}
-
-@media (min-width: 641px) {
-  .ctl.show-sm {
-    display: none;
   }
 }
 
@@ -4767,25 +4855,6 @@ button.chip-btn:hover {
   font-size: 12.5px;
   line-height: 1.4;
   color: var(--text);
-}
-
-/* the narrowest phones: seven controls in one row (Track among them) */
-@media (max-width: 400px) {
-  .bar {
-    padding-left: 4px;
-    padding-right: 4px;
-    gap: 2px;
-  }
-
-  .bar-group {
-    padding: 3px;
-    gap: 0;
-  }
-
-  .ctl {
-    min-width: 42px;
-    padding: 0 2px;
-  }
 }
 
 .field-hint {

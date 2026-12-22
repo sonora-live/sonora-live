@@ -57,7 +57,9 @@ export function PeerTile({
               </div>
             </div>
           )}
-          {(ambient || (!extra && portrait)) && framed && <VideoView stream={stream} class="backdrop" />}
+          {/* the empty sides filled with the picture itself, blurred: a second full-size picture drawn all lesson
+              long, which a phone pays for in heat and battery (it keeps the tile's dark ground) */}
+          {!isMobile && (ambient || (!extra && portrait)) && framed && <VideoView stream={stream} class="backdrop" />}
           <VideoView
             stream={stream}
             class={framed ? '' : 'pending'}
