@@ -111,6 +111,24 @@ const IGNORE_KNOCK_MS = 5 * 60_000;
 /** changes of what the others are told are gathered for this long */
 const STATE_SOON_MS = 60;
 
+/**
+ * Where this page is.
+ *
+ *   lobby ──enter()──► room ──leave()──► left ──toLobby()──► lobby
+ *
+ * lobby: choosing name and role (also during the first moment of enter()). left: the goodbye page.
+ */
+export type LessonPhase = 'lobby' | 'room' | 'left';
+
+/**
+ * A phone used as someone's camera: opening the camera, then in its owner's lesson, until stopped here or taken away by
+ * its owner (or the camera could not be opened).
+ *
+ *   opening ──► joined ──► stopped | taken
+ *      └──────► failed      (stopped, taken: also while opening)
+ */
+export type CameraPhase = 'opening' | 'joined' | 'stopped' | 'taken' | 'failed';
+
 interface Visit {
   /** when the lesson was entered; 0 while still entering */
   enteredAt: number;
@@ -186,8 +204,9 @@ export class Session {
     allowed: () => this.mayControl(this.selfId),
   });
 
-  /** lobby: choosing name and role; room: in the lesson; left: after leaving */
-  readonly phase = signal<'lobby' | 'room' | 'left'>('lobby');
+  private readonly at = signal<LessonPhase>('lobby');
+  /** where this page is (changed by enter(), leave() and toLobby() only) */
+  readonly phase: ReadonlySignal<LessonPhase> = this.at;
   readonly code = signal('');
   /** the code was created here and nobody has been told yet */
   readonly fresh = signal(true);
@@ -216,11 +235,10 @@ export class Session {
   readonly observerPlays = signal(false);
   /** this page is a phone used as someone's camera: whose */
   readonly camOf = signal(cameraOf());
-  /** what this phone does as a camera: opening the camera, then in its owner's lesson, until stopped here or taken
-   * away by its owner (or the camera could not be opened) */
-  private readonly cam = signal<'opening' | 'joined' | 'stopped' | 'taken' | 'failed'>('opening');
+  /** what this phone does as a camera */
+  private readonly cam = signal<CameraPhase>('opening');
   /** the same, as it shows it: live once connected to its owner */
-  readonly camState = computed<'connecting' | 'live' | 'stopped' | 'taken' | 'failed'>(() => {
+  readonly camState = computed<Exclude<CameraPhase, 'opening' | 'joined'> | 'connecting' | 'live'>(() => {
     const st = this.cam.value;
     if (st !== 'opening' && st !== 'joined') return st;
     const owner = this.camOf.value?.owner;
@@ -586,7 +604,7 @@ export class Session {
     this.policy.value = before?.policy ?? initialPolicy(this.selfId);
     // a code made here is new, unless it was shared already: then someone may be waiting inside
     const fresh = this.fresh.peek();
-    this.phase.value = 'room';
+    this.at.value = 'room';
     // the built-in piano, ready before anyone plays (after the call has had a few seconds to connect)
     setTimeout(() => {
       if (!over()) this.midi.piano.preload();
@@ -642,7 +660,7 @@ export class Session {
     this.sayBye();
     this.parts.clear();
     this.room.leave(false);
-    this.phase.value = 'left';
+    this.at.value = 'left';
     this.media.stopAll();
     this.meter.detach();
     this.waitingFiles = [];
@@ -658,6 +676,14 @@ export class Session {
     void this.wakeLock?.release().catch(() => {});
     this.wakeLock = null;
     this.setAudioSession('auto');
+  }
+
+  /** To the lobby: from the goodbye page, or from the door of a full room. For the room `code`, or a new one (null). */
+  toLobby(code: string | null): void {
+    if (this.phase.peek() === 'room') this.leave();
+    if (code) this.useCode(code);
+    else this.newRoom();
+    this.at.value = 'lobby';
   }
 
   private sayBye(): void {

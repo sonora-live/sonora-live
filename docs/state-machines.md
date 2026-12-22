@@ -1,0 +1,94 @@
+# What can be in which state
+
+A lesson has two or more browsers, a network that comes and goes, devices that are plugged in and pulled out, and people
+who press twice. Nearly every bug this app has had was a combination nobody had thought of: a microphone opening while
+the lesson was already over, a page that said "knocking" to someone who was in. So whatever has states has **one value
+that says which**, changed in **one place**, and everything else is derived from it.
+
+This page lists them all, for whoever changes one: a person or a coding agent. Each module draws its own diagram at the
+top of the file; here is where to look and what to keep in mind. `tests/unit/state-machines.test.ts` compares the tables
+with the source and fails when they differ.
+
+## How it is done here
+
+- **A tagged union in a signal**: `{ is: 'open'; mic: OpenMic }`. What exists only in one state is in that state, so it
+  cannot be read, or left behind, in another. No boolean beside it that has to be kept in step.
+- **One place changes it** (`become`, `setMic`, `use`…). What the old state had running (timers, listeners) ends there.
+- **Derived, never copied**: `computed(() => this.mic.value.is === 'open')`. The screen reads derived values and calls
+  methods; it changes no state of the lesson.
+- **After an `await`, is it still so?** Compare what you hold with what is there now: the state object itself
+  (`if (this.current.peek() !== entering) return`), or a token of the stay (`visit`).
+- **A name ending in `State`, `Phase` or `Status`**, so that it can be found and is checked against this page.
+
+## The lesson
+
+| State                                            | Values                                                           | Who changes it, and what to know                                                                                          |
+| ------------------------------------------------ | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| [`LessonPhase`](../src/app/session.ts)           | `lobby` `room` `left`                                            | `enter()`, `leave()`, `toLobby()`. Entering waits for several things: `visit` says whether it is still wanted.            |
+| [`RoomState`](../src/net/room.ts)                | `idle` `entering` `joining` `knocking` `in`                      | `Room.become()`. What the screen says of the room (`roomPhase`, `denied`) derives from it.                                |
+| [`BrokerState`](../src/net/relay.ts)             | `trying` `up` `waiting`                                          | `MqttRelay`, one for each broker. One attempt or one wait at a time. `relay.unreachable` derives from all of them.        |
+| [`ParticipantState`](../src/app/participants.ts) | `connecting` `connected` `reconnecting` `awaiting` `unreachable` | `Participants`, one for each person. It decides who is in the lesson, who is announced and when.                          |
+| [`LinkState`](../src/net/peer.ts)                | `connecting` `connected` `reconnecting` `closed`                 | `PeerLink.setState()`, one for each connection. A person outlives their connections: only `Participants` listens to this. |
+| [`CameraPhase`](../src/app/session.ts)           | `opening` `joined` `stopped` `taken` `failed`                    | `enterAsCamera()`, `leaveCamera()`: a phone used as someone's camera.                                                     |
+| [`UpdateState`](../src/app/update.ts)            | `current` `asking` `waiting` `installing`                        | `look()`, `install()`: a new release never reloads a page that is in a lesson.                                            |
+
+How they lean on each other, from the bottom up: brokers carry the room's messages; the room says who is there; each
+person in it gets a participant; a participant has at most one link; the session puts devices, tools and the screen on
+top. Nothing below knows what is above it: it calls the hooks it was given.
+
+## Microphone, camera, sound
+
+| State                                     | Values                                                                 | Who changes it, and what to know                                                                                                                      |
+| ----------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`MicState`](../src/media/local.ts)       | `off` `opening` `open` `lost`                                          | `LocalMedia.setMic()`. How it is opened and processed is no state: it follows from the facts (`mic-plan.ts`), and `settle()` brings the device there. |
+| [`CamState`](../src/media/local.ts)       | `off` `opening` `open` `lost`                                          | `LocalMedia.setCam()`, in the same way.                                                                                                               |
+| [`BlurState`](../src/media/local.ts)      | `off` `starting` `on` `failed` `slow`                                  | `emitVideo()`. `slow` and `failed` stay until it is asked for again: the settings say why.                                                            |
+| [`EngineState`](../src/media/mic-plan.ts) | `idle` `running` `stopped` `unable`                                    | `AudioEngine`. `stopped` only after two seconds: opening a microphone can interrupt a phone's sound for a moment.                                     |
+| [`Phase`](../src/ui/Check.tsx)            | `idle` `running` `speakers` `headphones` `measured` `unheard` `failed` | The sound check's button.                                                                                                                             |
+
+## Shared tools
+
+| State                                         | Values                                                | Who changes it, and what to know                                                                              |
+| --------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| [`FileState`](../src/app/shared-file.ts)      | `none` `wanted` `arriving` `opening` `ready` `failed` | `SharedFile`, for the track's audio and the score's PDF. The shared state says which file; this gets it here. |
+| [`GestureState`](../src/media/ink-gesture.ts) | `idle` `drawing` `erasing` `typing`                   | `InkGesture`: what the hand on the score is doing. It belongs to the sheet where it began.                    |
+| [`RecorderPhase`](../src/app/recorder.ts)     | `idle` `starting` `recording` `saving`                | `Recorder`. What one recording is made of is a `Take`; whatever fails in `saving`, it ends in `idle`.         |
+| [`ChatFileState`](../src/app/chat.ts)         | `waiting` `moving` `done` `failed`                    | `Chat.updateFile()`, from what `files.ts` reports.                                                            |
+
+The transport itself (track, metronome, video, page of the score) is one small value that everybody has a copy of, the
+newest version winning: [`SharedState`](../src/app/shared-state.ts). It never is "loading" or "asked for".
+
+## MIDI
+
+| State                                       | Values                                         | Who changes it, and what to know                                                           |
+| ------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [`MidiStatus`](../src/midi/devices.ts)      | `idle` `asking` `ready` `denied` `unsupported` | `MidiDevices.request()`: the browser's permission.                                         |
+| [`InstrumentState`](../src/midi/devices.ts) | `none` `waiting` `port` `bluetooth`            | `MidiDevices.use()`. `waiting`: chosen, and switched off or unplugged.                     |
+| [`BleLinkState`](../src/midi/ble.ts)        | `connecting` `ready` `lost` `closing` `closed` | `BleMidiDevice`. After a drop, whatever was held is released before anything else is sent. |
+| [`SamplesState`](../src/midi/samples.ts)    | `idle` `loading` `stuck` `done`                | `SampleLoader`: the piano's samples.                                                       |
+
+Which notes sound is a set, not a machine: `NoteState` in [`wire.ts`](../src/midi/wire.ts), once for what someone tells
+us and once for what sounds here ([`playback.ts`](../src/midi/playback.ts) says why they are two).
+
+## The screen
+
+What is open is three values in [`src/ui/state.ts`](../src/ui/state.ts): `sheet`, `menu` and `panel`, each null or the
+one thing that is open. `closeAll()` when the lesson is left.
+
+| State                         | Values                                      | Who changes it, and what to know                  |
+| ----------------------------- | ------------------------------------------- | ------------------------------------------------- |
+| [`Phase`](../src/lab/Lab.tsx) | `intro` `running` `stopping` `done` `error` | The sound laboratory (`?lab`), a page of its own. |
+
+## Left as they are, on purpose
+
+- **The echo canceller's search for the delay** (`aec-core.ts`) and the other audio worklets: plain numbers, looked at
+  once per block. A tagged union would allocate on the audio thread, where a late block is a hole in the sound. The two
+  states that matter (idle, running) are drawn at the top of the file.
+- **A WebRTC negotiation** (`makingOffer`, `ignoreOffer`, `polite` in `peer.ts`): the "perfect negotiation" pattern under
+  the names it has in the standard. The state is the browser's (`signalingState`); a second one beside it would lie.
+- **The piano's voices** (`piano.ts`: key down, sostenuto, half damped, releasing): they are independent of each other,
+  as on the real instrument. Every combination exists.
+- **Queues where only the latest counts** (`emitAudio`, `videoGen`): a counter compared after each wait. There is no
+  state to name, only "am I still the last one asked?".
+- **What the browser remembers better than we do**: whether a data channel is open, a track has ended, the page is
+  hidden. It is asked each time.

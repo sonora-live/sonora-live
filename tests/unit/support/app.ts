@@ -69,7 +69,7 @@ export class Visitor implements Someone {
   /** After leaving: back to the lobby, and in again. */
   comeBack(): void {
     this.do((s) => {
-      s.phase.value = 'lobby';
+      s.toLobby(s.code.peek());
       void this.lobby().then(() => s.enter());
     });
   }

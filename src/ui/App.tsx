@@ -47,22 +47,10 @@ function Left() {
         <h2>{t('You left the lesson')}</h2>
         <p>{t('Camera and microphone are off. The room stays open for the others.')}</p>
         <div class="code-actions" style="justify-content:center">
-          <button
-            class="btn btn-primary"
-            onClick={() => {
-              session.useCode(code);
-              session.phase.value = 'lobby';
-            }}
-          >
+          <button class="btn btn-primary" onClick={() => session.toLobby(code)}>
             <RotateCcw /> {t('Rejoin {code}', { code: prettyCode(code) })}
           </button>
-          <button
-            class="btn"
-            onClick={() => {
-              session.newRoom();
-              session.phase.value = 'lobby';
-            }}
-          >
+          <button class="btn" onClick={() => session.toLobby(null)}>
             <Plus /> {t('New room')}
           </button>
         </div>

@@ -101,8 +101,11 @@ function onsetOf(buf: AudioBuffer): number {
 type Format = 'ogg' | 'm4a';
 type Sample = { buf: AudioBuffer; offset: number };
 
+/** stuck: several failures in a row (it goes on trying, and is loading again with the first one that works) */
+export type SamplesState = 'idle' | 'loading' | 'stuck' | 'done';
+
 export interface Loading {
-  at: 'idle' | 'loading' | 'stuck' | 'done';
+  at: SamplesState;
   /** samples in, and how many there are to have */
   loaded: number;
   total: number;

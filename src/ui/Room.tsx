@@ -316,14 +316,7 @@ function Knocking() {
       <div style="display:flex;align-items:center;gap:10px;color:var(--muted)">
         <span class="spinner" /> {t('Waiting to be let in…')}
       </div>
-      <button
-        class="link-btn"
-        onClick={() => {
-          session.leave();
-          session.newRoom();
-          session.phase.value = 'lobby';
-        }}
-      >
+      <button class="link-btn" onClick={() => session.toLobby(null)}>
         {t('Start a new room instead')}
       </button>
     </div>

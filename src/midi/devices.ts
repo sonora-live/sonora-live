@@ -24,7 +24,7 @@ export interface Instrument {
   output: boolean;
 }
 
-export type Selected =
+export type InstrumentState =
   | { kind: 'none' }
   | { kind: 'waiting'; key: string }
   | { kind: 'port'; key: string; name: string; input: MIDIInput | null; output: MIDIOutput | null }
@@ -54,7 +54,7 @@ const HIDDEN = /midi through|through port|^microsoft gs wavetable|wavetable synt
 
 export class MidiDevices {
   readonly status = signal<MidiStatus>('idle');
-  readonly selected = signal<Selected>({ kind: 'none' });
+  readonly selected = signal<InstrumentState>({ kind: 'none' });
   private portList = signal<Instrument[]>([]);
   /** what can be picked, the Bluetooth instrument in use first */
   readonly instruments = computed<Instrument[]>(() => {
@@ -175,7 +175,7 @@ export class MidiDevices {
   }
 
   /** The ports of instrument `key`, or that it is waited for. */
-  private find(key: string): Selected {
+  private find(key: string): InstrumentState {
     const { inputs, outputs } = this.ports();
     const match = <T extends MIDIPort>(list: T[]) =>
       list
@@ -191,7 +191,7 @@ export class MidiDevices {
   }
 
   /** The only place where the instrument in use changes: the old one is let go of, the new one wired. */
-  private use(next: Selected): void {
+  private use(next: InstrumentState): void {
     const prev = this.selected.peek();
     const was = prev.kind === 'port' ? prev : { input: null, output: null };
     const is = next.kind === 'port' ? next : { input: null, output: null };
@@ -211,7 +211,7 @@ export class MidiDevices {
     this.selected.value = next;
   }
 
-  private same(a: Selected, b: Selected): boolean {
+  private same(a: InstrumentState, b: InstrumentState): boolean {
     if (a.kind === 'port' && b.kind === 'port')
       return a.key === b.key && a.name === b.name && a.input === b.input && a.output === b.output;
     return a.kind === 'waiting' && b.kind === 'waiting' && a.key === b.key;

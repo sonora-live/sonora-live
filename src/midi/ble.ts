@@ -166,7 +166,7 @@ export async function chooseBluetooth(): Promise<BtDevice | null> {
   return (await api()?.requestDevice({ filters: [{ services: [BLE_MIDI_SERVICE] }] })) ?? null;
 }
 
-export type BleLink =
+export type BleLinkState =
   /** for the first time: when it fails, it is closed (nothing reconnects behind the player's back) */
   | { at: 'connecting' }
   | { at: 'ready'; ch: BtCharacteristic }
@@ -181,7 +181,7 @@ const DRAIN_MS = 300;
 /** One Bluetooth LE MIDI instrument. */
 export class BleMidiDevice {
   readonly device: BtDevice;
-  readonly link = signal<BleLink>({ at: 'connecting' });
+  readonly link = signal<BleLinkState>({ at: 'connecting' });
   onMessage: (m: number[]) => void = () => {};
   /** the connection dropped, or is back */
   onStatus: (connected: boolean) => void = () => {};

@@ -5,13 +5,21 @@
 import { signal } from '@preact/signals';
 import type { Role } from '../net/room.ts';
 
+/**
+ * A file in the chat, on this side.
+ *
+ *   (chosen, or announced by whoever sends it) ──► moving ──► done | failed: cut off, or nobody took it
+ *   (chosen while alone here) ──► waiting ──someone comes──► moving
+ */
+export type ChatFileState = 'waiting' | 'moving' | 'done' | 'failed';
+
 export interface ChatFile {
   id: string;
   name: string;
   size: number;
   mime: string;
   /** waiting: chosen here while alone, sent to whoever comes first */
-  state: 'waiting' | 'moving' | 'done' | 'failed';
+  state: ChatFileState;
   /** 0 to 0.99 while it moves */
   progress: number;
   /** object URL, once here whole */

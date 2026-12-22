@@ -17,10 +17,17 @@ const TRIED_PROBE_KEY = 'sonora.update.probe';
 /** in the lobby, an update waits until nobody has touched the page for this long */
 const IDLE_MS = 20_000;
 
-let ready = false;
-/** loads the waiting build (and remembers it was tried) */
-let installer: () => Promise<unknown> = installUpdate;
-let checking = false;
+/**
+ * What this page knows of a newer build.
+ *
+ *   current ──look()──► asking ──there is one──► waiting ──in the lobby, untouched for a while──► installing ──► (reload)
+ *      ▲                  │                        ▲       (at once when the page has just opened)     │
+ *      └── none, offline ─┘                        └──────────── a lesson was entered meanwhile ───────┘
+ */
+type UpdateState = { at: 'current' } | { at: 'asking' } | { at: 'waiting'; build: string } | { at: 'installing' };
+
+let now: UpdateState = { at: 'current' };
+let quiet: ReturnType<typeof setTimeout> | undefined;
 let lastTouch = 0;
 
 /** The build this page belongs to (empty in development). */
@@ -61,52 +68,62 @@ export async function installUpdate(mayReload: () => boolean = () => true): Prom
   return true;
 }
 
-async function check(startup: boolean, inLesson: () => boolean): Promise<void> {
-  if (ready || checking) return;
-  checking = true;
-  const online = await onlineBuild();
-  checking = false;
-  if (!online || online === buildId()) return;
-  // once per new build: a reload that still brings the old page (something between us and the server, a cache
-  // that has not expired) is not tried again for that build in this tab: no reload loop
-  // (GitHub Pages' cache lasts 10 minutes: after that, the same build is worth another try)
-  let tried: { build?: string; at?: number } = {};
-  try {
-    tried = JSON.parse(sessionStorage.getItem(TRIED_KEY) ?? '{}') ?? {};
-  } catch {
-    // an old value: as if nothing had been tried
-  }
-  if (tried.build === online && Date.now() - (tried.at ?? 0) < RETRY_SAME_BUILD_MS) return;
-  // the attempt must be remembered, or a stale page would reload again and again: without storage (site data
-  // blocked), no automatic reload at all (a normal visit still gets the newest page from the network)
+/**
+ * May this build be loaded by itself? Once per build: a reload that still brings the old page (something between us and
+ * the server, a cache that has not expired) is not tried again in this tab: no reload loop. (GitHub Pages' cache lasts
+ * 10 minutes: after that, the same build is worth another try.) The attempt must be remembered for that: without
+ * storage (site data blocked), no automatic reload at all; a normal visit still gets the newest page from the network.
+ */
+function worthTrying(build: string): boolean {
   try {
     sessionStorage.setItem(TRIED_PROBE_KEY, '1');
     sessionStorage.removeItem(TRIED_PROBE_KEY);
   } catch {
-    return;
+    return false;
   }
-  const attempt = async () => {
-    try {
-      sessionStorage.setItem(TRIED_KEY, JSON.stringify({ build: online, at: Date.now() }));
-    } catch {
-      return true;
-    }
-    return installUpdate(() => !inLesson());
-  };
-  if (startup && !inLesson() && (await attempt())) return;
-  // in a lesson (or entered while the new build was being fetched): it waits for the lobby
-  ready = true;
-  installer = attempt;
-  tryInstall(inLesson);
+  try {
+    const tried = (JSON.parse(sessionStorage.getItem(TRIED_KEY) ?? '{}') ?? {}) as { build?: string; at?: number };
+    return tried.build !== build || Date.now() - (tried.at ?? 0) >= RETRY_SAME_BUILD_MS;
+  } catch {
+    return true; // an old value: as if nothing had been tried
+  }
 }
 
-function tryInstall(inLesson: () => boolean): void {
-  if (!ready || inLesson()) return;
-  if (Date.now() - lastTouch < IDLE_MS) {
-    setTimeout(() => tryInstall(inLesson), IDLE_MS);
+async function look(startup: boolean, inLesson: () => boolean): Promise<void> {
+  if (now.at !== 'current') return;
+  now = { at: 'asking' };
+  const build = await onlineBuild();
+  if (!build || build === buildId() || !worthTrying(build)) {
+    now = { at: 'current' };
     return;
   }
-  void installer();
+  now = { at: 'waiting', build };
+  if (startup) void install(inLesson);
+  else installWhenQuiet(inLesson);
+}
+
+/** In the lobby, once nobody has touched the page for a while. */
+function installWhenQuiet(inLesson: () => boolean): void {
+  clearTimeout(quiet);
+  if (now.at !== 'waiting' || inLesson()) return;
+  if (Date.now() - lastTouch < IDLE_MS) quiet = setTimeout(() => installWhenQuiet(inLesson), IDLE_MS);
+  else void install(inLesson);
+}
+
+async function install(inLesson: () => boolean): Promise<void> {
+  if (now.at !== 'waiting' || inLesson()) return;
+  const waiting = now;
+  now = { at: 'installing' };
+  try {
+    sessionStorage.setItem(TRIED_KEY, JSON.stringify({ build: waiting.build, at: Date.now() }));
+  } catch {
+    now = { at: 'current' };
+    return;
+  }
+  if (await installUpdate(() => !inLesson())) return;
+  // a lesson was entered while the new build was being fetched: it waits for the lobby (which may be back already)
+  now = waiting;
+  installWhenQuiet(inLesson);
 }
 
 /** The service worker: offline copy of the app, the piano and the emoji names. */
@@ -127,14 +144,14 @@ export function watchForUpdates(phase: () => string): void {
   const inLesson = () => phase() !== 'lobby';
   for (const ev of ['pointerdown', 'keydown'])
     window.addEventListener(ev, () => (lastTouch = Date.now()), { capture: true, passive: true });
-  void check(true, inLesson);
-  setInterval(() => void check(false, inLesson), CHECK_MS);
+  void look(true, inLesson);
+  setInterval(() => void look(false, inLesson), CHECK_MS);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) void check(false, inLesson);
+    if (!document.hidden) void look(false, inLesson);
   });
-  window.addEventListener('online', () => void check(false, inLesson));
+  window.addEventListener('online', () => void look(false, inLesson));
   // back in the lobby after a lesson: the waiting update goes in
   effect(() => {
-    if (phase() === 'lobby') tryInstall(inLesson);
+    if (phase() === 'lobby') installWhenQuiet(inLesson);
   });
 }
