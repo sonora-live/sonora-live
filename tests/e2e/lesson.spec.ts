@@ -1881,8 +1881,7 @@ test('background blur: the picture sent is the blurred one, and it still reaches
       media: {
         video: { value: MediaStreamTrack | null };
         sentVideo: { value: MediaStreamTrack | null };
-        blurFailed: { value: boolean };
-        blurTooSlow: { value: boolean };
+        blur: { value: 'off' | 'starting' | 'on' | 'failed' | 'slow' };
       };
     };
   };
@@ -1890,8 +1889,8 @@ test('background blur: the picture sent is the blurred one, and it still reaches
     a.evaluate(() => {
       const m = (window as unknown as M).sonora.media;
       return {
-        failed: m.blurFailed.value,
-        slow: m.blurTooSlow.value,
+        failed: m.blur.value === 'failed',
+        slow: m.blur.value === 'slow',
         processed: !!m.sentVideo.value && m.sentVideo.value !== m.video.value,
       };
     });

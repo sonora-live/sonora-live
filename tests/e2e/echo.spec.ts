@@ -1,7 +1,7 @@
 // Echo cancelling in a real browser: the audio engine (src/media/engine.ts) with its worklet and WebAssembly.
 // A simulated room sends what the speakers play back into a "microphone"; the canceller must take it out. And in
-// a lesson, pure sound on speakers: the microphone is captured untouched, cancelled by the engine, the others'
-// sound plays through it, and still reaches the other side.
+// a lesson, pure sound on speakers: the microphone is captured untouched and cancelled by the engine, which only
+// listens to the others' sound: that plays from its own element, whatever the canceller costs.
 
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { media, closeAll } from './media.ts';
@@ -132,8 +132,13 @@ test('in a lesson on speakers: the browser’s echo cancelling by default, the m
   type S = {
     sonora: {
       media: { audio: { value: MediaStreamTrack }; sentAudio: { value: MediaStreamTrack }; echo: { value: boolean } };
-      engine: { cancelling: boolean; echo: { value: { delayMs: number } | null }; levelDb: { value: number | null } };
-      peers: { value: { stats: { audioInKbps: number } | null }[] };
+      engine: {
+        cancelling: boolean;
+        remoteRoute(id: string): { reference: boolean };
+        echo: { value: { delayMs: number } | null };
+        levelDb: { value: number | null };
+      };
+      peers: { value: { id: string; stats: { audioInKbps: number } | null }[] };
     };
   };
   const state = () =>
@@ -146,8 +151,9 @@ test('in a lesson on speakers: the browser’s echo cancelling by default, the m
         processed: s.media.sentAudio.value !== s.media.audio.value,
         cancelling: s.engine.cancelling,
         echo: s.media.echo.value,
-        // the other's sound plays through the engine only for the music-safe canceller
-        routed: !!el && el.muted,
+        // the other's sound plays from its own element, never through the engine: it only listens to a copy
+        muted: !el || el.muted,
+        listens: s.engine.remoteRoute(s.peers.value[0]?.id ?? '').reference,
       };
     });
   // by default: the browser's echo cancelling in the capture, the automatic level on what is sent. A microphone
@@ -164,8 +170,8 @@ test('in a lesson on speakers: the browser’s echo cancelling by default, the m
     .poll(state, { timeout: 15_000 })
     .toEqual(
       canCancel
-        ? { captureEcho: true, processed: true, cancelling: false, echo: true, routed: false }
-        : { captureEcho: false, processed: true, cancelling: true, echo: true, routed: true },
+        ? { captureEcho: true, processed: true, cancelling: false, echo: true, muted: false, listens: false }
+        : { captureEcho: false, processed: true, cancelling: true, echo: true, muted: false, listens: true },
     );
   await expect
     .poll(() => a.evaluate(() => (window as unknown as S).sonora.engine.levelDb.value !== null), { timeout: 5000 })
@@ -182,15 +188,15 @@ test('in a lesson on speakers: the browser’s echo cancelling by default, the m
       timeout: 15_000,
     })
     .toBeGreaterThan(20);
-  // the music-safe one: the capture untouched, cancelled by the engine, the other's sound through it
+  // the music-safe one: the capture untouched, cancelled by the engine, which listens to the other's sound
   await a.getByTestId('btn-settings').click();
   await a
     .getByRole('group', { name: 'Echo cancelling on speakers' })
-    .getByRole('button', { name: 'Music-safe (experimental)' })
+    .getByRole('button', { name: 'Music-safe' })
     .click();
   await expect
     .poll(state, { timeout: 15_000 })
-    .toEqual({ captureEcho: false, processed: true, cancelling: true, echo: true, routed: true });
+    .toEqual({ captureEcho: false, processed: true, cancelling: true, echo: true, muted: false, listens: true });
   await expect
     .poll(() => a.evaluate(() => (window as unknown as S).sonora.engine.echo.value !== null), { timeout: 5000 })
     .toBe(true);
@@ -205,10 +211,82 @@ test('in a lesson on speakers: the browser’s echo cancelling by default, the m
   await a.getByRole('group', { name: 'Listening on' }).getByRole('button', { name: 'Headphones' }).click();
   await expect
     .poll(state)
-    .toEqual({ captureEcho: false, processed: false, cancelling: false, echo: false, routed: false });
+    .toEqual({ captureEcho: false, processed: false, cancelling: false, echo: false, muted: false, listens: false });
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();
+});
+
+test('the music-safe canceller never touches what is heard of the others: their sound goes on with the audio engine stopped', async ({
+  browser,
+}) => {
+  // as on a phone at a piano, where it is the default: chosen here
+  const ctx = await browser.newContext({ permissions: media() });
+  await ctx.addInitScript(() => {
+    localStorage.setItem('sonora.settings.v1', JSON.stringify({ echo: 'on', canceller: 'music' }));
+  });
+  const a = await ctx.newPage();
+  await a.goto(`/${Q}`);
+  await a.getByPlaceholder('e.g. Clara').fill('Clara');
+  await enter(a);
+  const b = await person(browser, 'Leo', await a.evaluate(() => location.hash.slice(1)));
+  await enter(b);
+  type E = {
+    sonora: {
+      engine: { ctx: AudioContext; cancelling: boolean; state: { value: string } };
+      media: { mic: { value: { is: string; mic: { asked: { echo: boolean } } } } };
+    };
+  };
+  const cancelling = () => a.evaluate(() => (window as unknown as E).sonora.engine.cancelling);
+  await expect.poll(cancelling, { timeout: 15_000 }).toBe(true);
+  await expect.poll(() => a.evaluate(() => document.querySelectorAll('audio').length), { timeout: 15_000 }).toBe(1);
+  // how much sound reaches her ears from him: what his element plays (the browser counts it as it plays it)
+  const plays = () =>
+    a.evaluate(async () => {
+      const el = document.querySelector('audio') as HTMLAudioElement;
+      const t0 = el.currentTime;
+      await new Promise((r) => setTimeout(r, 1000));
+      return { muted: el.muted, paused: el.paused, advanced: el.currentTime - t0 };
+    });
+  expect(await plays()).toMatchObject({ muted: false, paused: false });
+  // the engine stops altogether (as an overloaded or interrupted audio thread would): she hears him all the same
+  await a.evaluate(() => (window as unknown as E).sonora.engine.ctx.suspend());
+  const during = await plays();
+  expect(during).toMatchObject({ muted: false, paused: false });
+  expect(during.advanced).toBeGreaterThan(0.5);
+  // it comes back by itself, with the canceller it had: a short interruption changes nothing
+  await expect.poll(cancelling, { timeout: 5000 }).toBe(true);
+  expect(await a.evaluate(() => (window as unknown as E).sonora.media.mic.value)).toMatchObject({
+    is: 'open',
+    mic: { asked: { echo: false } },
+  });
+  await a.context().close();
+  await b.context().close();
+});
+
+test('on a phone the music-safe canceller is the default: the telephone processing never gets the piano', async ({
+  browser,
+}) => {
+  test.skip(test.info().project.name.startsWith('firefox'), 'Playwright has no phone emulation in Firefox');
+  const { devices } = await import('@playwright/test');
+  const ctx = await browser.newContext({ ...devices['Pixel 7'], permissions: media() });
+  const a = await ctx.newPage();
+  await a.goto(`/${Q}`);
+  await a.getByPlaceholder('e.g. Clara').fill('Clara');
+  const capture = () =>
+    a.evaluate(() => {
+      const s = (window as unknown as { sonora: { media: { audio: { value: MediaStreamTrack | null } } } }).sonora;
+      return s.media.audio.value?.getSettings().echoCancellation;
+    });
+  await enter(a);
+  // from the first tap on, the capture is untouched, and the app cancels the echo itself
+  await expect.poll(capture, { timeout: 15_000 }).toBe(false);
+  await expect
+    .poll(() =>
+      a.evaluate(() => (window as unknown as { sonora: { engine: { cancelling: boolean } } }).sonora.engine.cancelling),
+    )
+    .toBe(true);
+  await a.context().close();
 });
 
 test('mute silences what is sent; joining muted then unmuting brings the sound back (processed microphone)', async ({

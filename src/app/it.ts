@@ -635,7 +635,6 @@ export const IT: Record<string, string> = {
   'Nothing is taken out of your microphone: only with headphones, or the others hear themselves and it can howl.':
     'Dal microfono non si toglie niente: solo con le cuffie, altrimenti gli altri sentono sé stessi e può fischiare.',
   'Echo cancelling on speakers': 'Cancellazione dell’eco con altoparlanti',
-  'Music-safe (experimental)': 'Adatta alla musica (sperimentale)',
   'Music-safe: your playing is never turned down while the others play, but a little echo may remain, especially on phone or laptop speakers. It learns your room in the first seconds the others play.':
     'Adatta alla musica: il tuo suono non viene mai abbassato mentre gli altri suonano, ma può restare un po’ d’eco, soprattutto con gli altoparlanti di telefoni o portatili. Impara la tua stanza nei primi secondi in cui suonano gli altri.',
   'Standard: the browser’s echo cancelling. It removes echo reliably, but turns your playing down a little while the others play. Try Music-safe if your sustained notes sound cut for the others.':
@@ -657,8 +656,8 @@ export const IT: Record<string, string> = {
   'The speakers’ sound is taken out of the microphone, so the others do not hear themselves.':
     'L’audio degli altoparlanti viene tolto dal microfono, così gli altri non sentono sé stessi.',
   'Nothing reaches the microphone: nothing is taken out.': 'Al microfono non arriva niente: non si toglie niente.',
-  'Standard: the browser’s, removes echo reliably but turns the playing here down a little while the others play. Music-safe (experimental): never turns the playing down, may leave a little echo on small speakers. A backing track is always taken out.':
-    'Standard: quella del browser, toglie l’eco in modo affidabile ma abbassa un po’ il suono qui mentre gli altri suonano. Adatta alla musica (sperimentale): non abbassa mai il suono, può lasciare un po’ d’eco su altoparlanti piccoli. Una base musicale viene sempre tolta.',
+  'Standard: the browser’s, removes echo reliably but turns the playing here down a little while the others play. Music-safe (the default on phones and tablets): never turns the playing down, may leave a little echo on small speakers. A backing track is always taken out.':
+    'Standard: quella del browser, toglie l’eco in modo affidabile ma abbassa un po’ il suono qui mentre gli altri suonano. Adatta alla musica (predefinita su telefoni e tablet): non abbassa mai il suono, può lasciare un po’ d’eco su altoparlanti piccoli. Una base musicale viene sempre tolta.',
   'Others’ notes on': 'Note degli altri su',
   'Notes wait for sound': 'Note a tempo con l’audio',
   'their notes wait {ms} ms': 'le loro note aspettano {ms} ms',
@@ -931,4 +930,8 @@ export const IT: Record<string, string> = {
   'Earlier here': 'Prima qui',
   'Later here': 'Più tardi qui',
   'Set by ear: back to what was worked out': 'Regolato a orecchio: torna al valore calcolato',
+  'It is the default on phones and tablets: their own echo cancelling is made for telephone calls, and can take a piano out altogether.':
+    'È l’opzione predefinita su telefoni e tablet: la loro cancellazione dell’eco è fatta per le telefonate e può far sparire del tutto un pianoforte.',
+  'On phones and tablets it is made for telephone calls, and can take a piano out altogether: Music-safe keeps it.':
+    'Su telefoni e tablet è fatta per le telefonate e può far sparire del tutto un pianoforte: «Adatta alla musica» lo conserva.',
 };

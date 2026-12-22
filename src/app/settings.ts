@@ -3,6 +3,7 @@
 import type { InstrumentSound } from '../midi/synth.ts';
 import { effect, signal } from '@preact/signals';
 import type { AudioQuality, VideoQuality } from '../media/constraints.ts';
+import type { Canceller } from '../media/mic-plan.ts';
 import type { PlayOn } from '../midi/hub.ts';
 import type { TurnConfig } from '../net/ice.ts';
 
@@ -16,9 +17,10 @@ export interface Settings {
   name: string;
   sound: SoundSetting;
   echo: EchoSetting;
-  /** echo cancelling in pure sound: the music-safe one (linear, never ducks, may leave some echo) rather than the
-   * browser's (robust; ducks what is played here while the others play) */
-  musicEcho: boolean;
+  /** which echo canceller in pure sound: the music-safe one (linear, never ducks, may leave some echo), the
+   * browser's (robust; ducks what is played here while the others play), or the one that suits this device
+   * (src/media/mic-plan.ts: music-safe on phones and tablets) */
+  canceller: Canceller;
   /** automatic level for music in pure sound, on speakers (slow, keeps crescendos); with headphones nothing is
    * processed */
   autoLevel: boolean;
@@ -89,7 +91,7 @@ export const DEFAULTS: Settings = {
   name: '',
   sound: 'auto',
   echo: 'auto',
-  musicEcho: false,
+  canceller: 'auto',
   autoLevel: true,
   outputs: {},
   tunerA4: 440,
@@ -137,9 +139,11 @@ function load(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return structuredClone(DEFAULTS);
-    const s = JSON.parse(raw) as Partial<Settings>;
+    const { musicEcho, ...s } = JSON.parse(raw) as Partial<Settings> & { musicEcho?: boolean };
     return {
       ...DEFAULTS,
+      // chosen before there was an automatic choice (a plain false was only the default)
+      ...(musicEcho ? { canceller: 'music' as const } : {}),
       ...s,
       midi: { ...DEFAULTS.midi, ...(s.midi ?? {}) },
       metronome: { ...DEFAULTS.metronome, ...(s.metronome ?? {}) },

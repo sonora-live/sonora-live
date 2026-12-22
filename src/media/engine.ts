@@ -1,31 +1,40 @@
-// One audio engine for the lesson: a single audio context where everything this device plays out loud goes
-// through (the others' sound, the built-in piano), and where the microphone is processed before it is sent.
+// One audio engine for the lesson: a single audio context for everything this page makes sound with (the built-in
+// piano, the backing track, the metronome), and where the microphone is processed before it is sent.
 //
-// Why one: the echo canceller (src/media/aec.worklet.ts) must know exactly what the speakers play, on the same
-// clock as the microphone. Browsers' own echo cancelling is made for speech and pulls the near-end piano down
-// whenever the others play; this one is linear (it only subtracts the echo it has learned), so the piano played
-// here keeps every note.
+//   the others' voices ─► their audio elements ─────────────────────────────────────────────► speakers
+//        │                                                                                      ▲
+//        ├─ (a copy, only while the music-safe canceller runs) ─► voices ─► (reference 1) ─┐    │
+//        └─ (this listener cleans their noise: through here instead) ─┐                    │    │
+//   built-in piano, clicks ───────────────────────────────────────────┤                    │    │
+//   backing track ─► track bus ───────────────────────────────────────┴─► out ─────────────┼────┘
+//                                                                          └─(reference 2)─┤
+//   microphone ─────────────────────────────────────────────────────────► echo cancellers ─┴─► level ─► sent
 //
-//   someone's sound ─► (steady-noise reduction, if this listener wants it for them) ─┐
-//   built-in piano ─────────────────────────────────────────────────────────────────┤
-//   backing track ─► track bus ──────────────────────────────────────────────────────┴─► out ─► speakers
-//                        │                                                               └──► (reference) ─┐
-//                        └──────────────────────────────────── (reference, track only) ─────────────────────┤
-//   microphone ───────────────────────────────────────────────────────────────────────► echo canceller ─► sent
+// The others' voices never wait for this engine: what is heard of someone comes from a plain audio element, the
+// shortest path, whatever the canceller costs. (It once played through here while the music-safe canceller ran, so
+// that the canceller knew it; on a phone, each block the audio thread finished late was a hole in the other person's
+// sound.) The canceller listens to a copy; if the engine stops, the voices go on. Only noise reduction, which this
+// listener asks for one person, needs their sound to pass here: their element is then muted.
 //
-// The track-only canceller runs on speakers whenever a backing track is loaded and the music-safe one does not
-// (that one already hears everything): the browser's own echo cancelling only knows the call's sound, not what
-// the page plays, so the track would otherwise reach the others through the microphone.
+// Browsers' own echo cancelling is made for speech and pulls the piano played here down whenever the others play; the
+// music-safe one is linear (it only subtracts the echo it has learned), so the piano keeps every note. One
+// canceller per source of echo (src/media/aec-core.ts): the voices and what this page plays reach the microphone by
+// different ways, with different delays. With the browser's cancelling, only the second runs, and only while a track
+// or the metronome plays: the browser does not know what the page itself plays. Which one runs, and when, is
+// decided in src/media/mic-plan.ts.
 //
-// Noise reduction is the listener's: whoever hears a sound decides how it is cleaned, for themselves only. The
-// others' sound goes through the engine only while echo cancelling runs or noise is reduced for them; otherwise it
-// plays from plain audio elements, the shortest path. Without echo cancelling, the microphone is sent as it comes.
+// The engine's state (`state`), one at a time:
+//
+//   idle ──a tap──► running ◄──────────► stopped (interrupted for 2 s: a call, another app took the sound)
+//     └──────────────┴───────────────────┴──► unable (no AudioWorklet or WebAssembly, or the canceller failed: for good)
 
 import { signal } from '@preact/signals';
 import aecWorkletUrl from './aec.worklet.ts?worker&url';
 import denoiseWorkletUrl from './denoise.worklet.ts?worker&url';
 import levelWorkletUrl from './level.worklet.ts?worker&url';
 import LevelWorker from './level.worker.ts?worker';
+import aecWasmUrl from './aec.wasm?url';
+import type { EngineState, MicChain } from './mic-plan.ts';
 
 /** Chrome's frame path for a track (MediaStreamTrackProcessor / MediaStreamTrackGenerator): processing at the
  * microphone's own pace, with no audio context (and its sound card buffers) in between. */
@@ -37,16 +46,6 @@ const g = globalThis as unknown as {
 };
 export const framePath = (): boolean =>
   !!g.MediaStreamTrackProcessor && !!g.MediaStreamTrackGenerator && typeof Worker !== 'undefined';
-import aecWasmUrl from './aec.wasm?url';
-
-export interface MicChain {
-  /** cancel the speakers' echo (the music-safe canceller) */
-  aec: boolean;
-  /** automatic level for music (src/media/level-core.ts) */
-  level: boolean;
-  /** cancel the backing track's echo only (when `aec` is off: that one includes it) */
-  track?: boolean;
-}
 
 export interface EchoStats {
   /** microphone level drop from the cancelling while the speakers play (dB), null before enough playing */
@@ -59,25 +58,37 @@ export interface EchoStats {
 
 /** the filter's length: the room's echo after the latencies (a medium room, a laptop or phone at a piano) */
 const TAIL_S = 0.3;
+/** stopped for longer than this, the engine is not counted on any more (the microphone falls back to what works
+ * without it); shorter interruptions are ridden out: opening a microphone can itself interrupt a phone's sound */
+const STOPPED_MS = 2000;
+
+/** Someone's sound: played by their element, or through the engine while this listener cleans it. */
+interface Voice {
+  stream: MediaStream;
+  /** through the engine (their element is muted) */
+  through: { src: MediaStreamAudioSourceNode; clean: AudioWorkletNode } | null;
+  /** the canceller's copy, while they play from their element */
+  copy: MediaStreamAudioSourceNode | null;
+}
 
 class AudioEngine {
   ctx: AudioContext | null = null;
   /** everything played out loud goes here */
   out: GainNode | null = null;
-  /** the backing track plays here (into `out`): the track-only canceller's reference */
+  /** the backing track and the clicks play here (into `out`) */
   trackBus: GainNode | null = null;
+  /** copies of the others' voices, for the canceller only (never heard) */
+  private voices: GainNode | null = null;
   /** worklets loaded (both), or false when this browser cannot run them */
   private ready: Promise<boolean> | null = null;
   wasm: ArrayBuffer | null = null;
-  /** the context started running (after a tap): the microphone chain can be built again */
+  readonly state = signal<EngineState>('idle');
+  private stopTimer: ReturnType<typeof setTimeout> | null = null;
+  /** the audio context runs at this moment (after a tap; not during an interruption, however short) */
   readonly running = signal(false);
   readonly echo = signal<EchoStats | null>(null);
   /** the automatic level's gain now (dB), null when it does not run */
   readonly levelDb = signal<number | null>(null);
-  /** the echo canceller is in the microphone's chain: the others' sound must play through the engine */
-  readonly aecOn = signal(false);
-  /** the echo canceller cannot run here (no AudioWorklet or WebAssembly): fall back to the browser's */
-  readonly aecUnavailable = signal(false);
   /** the worklets are loaded (noise reduction for someone's sound can be set up) */
   readonly loaded = signal(false);
 
@@ -87,8 +98,8 @@ class AudioEngine {
     src: MediaStreamAudioSourceNode | null;
     nodes: AudioNode[];
     aec: AudioWorkletNode | null;
-    /** what the canceller's reference listens to */
-    refSrc?: AudioNode | null;
+    /** what feeds the canceller's references (each connected to a node of `nodes`) */
+    refs?: { from: AudioNode; to: AudioNode }[];
     /** the automatic level's node (context path), and where the chain ends */
     level?: AudioWorkletNode | null;
     dest?: MediaStreamAudioDestinationNode;
@@ -99,10 +110,7 @@ class AudioEngine {
   } | null = null;
   /** how the microphone is processed now: not at all, on its frames (no added delay), or in the audio context */
   readonly path = signal<'none' | 'frames' | 'context'>('none');
-  private remote = new Map<
-    string,
-    { stream: MediaStream; src: MediaStreamAudioSourceNode; nodes: AudioNode[]; denoise: boolean }
-  >();
+  private heard = new Map<string, Voice>();
   private sinkId = '';
   /** the canceller compiled once, on this thread (compiling it on the audio thread stalls every sound) */
   private module: WebAssembly.Module | null = null;
@@ -127,27 +135,51 @@ class AudioEngine {
       this.out.connect(clip).connect(ctx.destination);
       this.trackBus = ctx.createGain();
       this.trackBus.connect(this.out);
+      this.voices = ctx.createGain();
       let was = ctx.state;
       ctx.addEventListener('statechange', () => {
-        this.running.value = ctx.state === 'running';
+        this.follow(ctx.state === 'running');
         // interrupted (a phone call, another app took the sound): start again when allowed
         if (was === 'running' && ctx.state !== 'running' && ctx.state !== 'closed')
           setTimeout(() => void ctx.resume().catch(() => {}), 300);
         was = ctx.state;
       });
-      this.running.value = ctx.state === 'running';
+      this.follow(ctx.state === 'running');
       if (this.sinkId) void this.setSink(this.sinkId);
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
     return this.ctx;
   }
 
+  /** The context started or stopped: `running` at once, `state` once it is more than a short interruption. */
+  private follow(running: boolean): void {
+    this.running.value = running;
+    if (this.stopTimer) clearTimeout(this.stopTimer);
+    this.stopTimer = null;
+    if (this.state.peek() === 'unable') return;
+    if (running) this.state.value = 'running';
+    else if (this.state.peek() === 'running')
+      this.stopTimer = setTimeout(() => {
+        this.stopTimer = null;
+        if (this.state.peek() === 'running') this.state.value = 'stopped';
+      }, STOPPED_MS);
+  }
+
+  /** The canceller and the noise reduction cannot run here: for good. */
+  private cannot(why: unknown): void {
+    console.warn('[sonora] audio processing unavailable', why);
+    if (this.stopTimer) clearTimeout(this.stopTimer);
+    this.stopTimer = null;
+    this.state.value = 'unable';
+  }
+
+  /** Load the worklets and the canceller (once). False: they cannot run in this browser. */
   load(): Promise<boolean> {
     if (!this.ready) {
       const ctx = this.ensure();
       this.ready = (async () => {
         if (!ctx || typeof AudioWorkletNode === 'undefined' || typeof WebAssembly === 'undefined') {
-          this.aecUnavailable.value = true;
+          this.cannot('no AudioWorklet or WebAssembly');
           return false;
         }
         try {
@@ -166,8 +198,7 @@ class AudioEngine {
           this.loaded.value = true;
           return true;
         } catch (e) {
-          console.warn('[sonora] audio processing unavailable', e);
-          this.aecUnavailable.value = true;
+          this.cannot(e);
           return false;
         }
       })();
@@ -175,23 +206,19 @@ class AudioEngine {
     return this.ready;
   }
 
-  /** Can the echo canceller run here? (loads it) */
-  async canCancelEcho(): Promise<boolean> {
-    return (await this.load()) && !!this.wasm;
-  }
-
   /**
-   * The track to send for microphone `track` with `want` on. The microphone itself when nothing is on, or when
-   * the engine cannot run yet (no tap so far: call again once `running`), or at all.
+   * The track to send for microphone `track`, processed as `want` says (src/media/mic-plan.ts). The microphone
+   * itself when nothing is wanted, or while the engine cannot run it (no tap so far, interrupted: call again when
+   * `state` says so).
    */
   async process(track: MediaStreamTrack, want: MicChain): Promise<MediaStreamTrack> {
-    if (!want.aec && !want.level && !want.track) {
+    if (!want.voices && !want.own && !want.level) {
       this.dropChain();
       return track;
     }
     if (track.readyState !== 'live') return track;
     // the level alone: on the microphone's frames where the browser allows it (no audio context, no tap needed)
-    if (!want.aec && !want.track && framePath()) {
+    if (!want.voices && !want.own && framePath()) {
       const c = this.chain;
       if (c?.frames && c.track === track) return c.output;
       this.dropChain();
@@ -201,20 +228,33 @@ class AudioEngine {
         console.warn('[sonora] frame path unavailable', e);
       }
     }
-    if (!(await this.load()) || !this.ctx) return track;
+    if (!(await this.load()) || !this.ctx || !this.out || !this.voices) {
+      this.dropChain();
+      return track;
+    }
+    // released while the worklets loaded
+    if (track.readyState !== 'live') return track;
     const ctx = this.ctx;
-    if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
-    if (ctx.state !== 'running') return track;
+    if (ctx.state !== 'running') {
+      // asked for, not waited for: before a tap it may not come for minutes. What is in place is kept through a
+      // short interruption; afterwards, the microphone itself rather than silence from a stopped context
+      void ctx.resume().catch(() => {});
+      const c = this.chain;
+      if (c && !c.frames && c.track === track && this.state.peek() === 'running') return c.output;
+      this.dropChain();
+      return track;
+    }
     const c = this.chain;
-    const sameRef = !!c && c.want.aec === want.aec && !!c.want.track === !!want.track;
-    if (c && c.track === track && sameRef && c.want.level === want.level) return c.output;
+    const same = !!c && !c.frames && c.track === track && c.want.voices === want.voices && c.want.own === want.own;
+    if (c && same && c.want.level === want.level) return c.output;
     // only the level changes after the canceller: keep the canceller (and what it learned of the room) and the
     // same output track, rewire after it
-    if (c && !c.frames && c.track === track && c.aec && sameRef && c.dest) {
+    if (c && same && c.aec && c.dest) {
       c.aec.disconnect();
       if (c.level) {
         stopNode(c.level);
         c.level.disconnect();
+        this.levelDb.value = null;
       }
       c.level = want.level ? this.levelNode(ctx, c.channels ?? 1) : null;
       if (c.level) c.aec.connect(c.level).connect(c.dest);
@@ -222,35 +262,36 @@ class AudioEngine {
       c.want = { ...want };
       return c.output;
     }
-    // the others' sound stays where it plays while the chain is rebuilt with a canceller (no jump between paths)
-    this.dropChain(want.aec);
+    this.dropChain();
 
     const channels = Math.min(2, Math.max(1, track.getSettings().channelCount ?? 1));
     const src = ctx.createMediaStreamSource(new MediaStream([track]));
     const nodes: AudioNode[] = [];
+    const refs: { from: AudioNode; to: AudioNode }[] = [];
     let aec: AudioWorkletNode | null = null;
     let head: AudioNode = src;
-    const refSrc = want.aec ? this.out : want.track ? this.trackBus : null;
-    if (refSrc && this.wasm) {
-      aec = this.aecNode(ctx, channels);
-      aec.port.onmessage = (e: MessageEvent<EchoStats & { failed?: string }>) => {
-        if (e.data.failed) {
-          console.warn('[sonora] echo canceller failed', e.data.failed);
-          this.aecUnavailable.value = true;
-          return;
-        }
-        this.echo.value = e.data;
+    // one reference per source of echo: the others' voices (from their elements), and what this page plays
+    const sources = [...(want.voices ? [this.voices] : []), ...(want.own ? [this.out] : [])];
+    if (sources.length) {
+      const node = this.aecNode(ctx, channels, sources.length);
+      node.port.onmessage = (e: MessageEvent<EchoStats & { failed?: string }>) => {
+        if (e.data.failed) this.cannot(e.data.failed);
+        else if (this.chain?.aec === node) this.echo.value = e.data;
       };
-      head.connect(aec, 0, 0);
-      // the reference: what goes to the speakers (or the track alone), mixed to mono
-      const mono = ctx.createGain();
-      mono.channelCount = 1;
-      mono.channelCountMode = 'explicit';
-      mono.channelInterpretation = 'speakers';
-      refSrc.connect(mono);
-      mono.connect(aec, 0, 1);
-      nodes.push(mono, aec);
-      head = aec;
+      head.connect(node, 0, 0);
+      sources.forEach((from, i) => {
+        const mono = ctx.createGain();
+        mono.channelCount = 1;
+        mono.channelCountMode = 'explicit';
+        mono.channelInterpretation = 'speakers';
+        from.connect(mono);
+        mono.connect(node, 0, i + 1);
+        refs.push({ from, to: mono });
+        nodes.push(mono);
+      });
+      nodes.push(node);
+      aec = node;
+      head = node;
     }
     let level: AudioWorkletNode | null = null;
     if (want.level) {
@@ -264,28 +305,16 @@ class AudioEngine {
     nodes.push(dest);
     const output = dest.stream.getAudioTracks()[0];
     output.contentHint = 'music';
-    this.chain = {
-      track,
-      want: { ...want },
-      src,
-      nodes,
-      aec,
-      refSrc: aec ? refSrc : null,
-      level,
-      dest,
-      channels,
-      output,
-    };
-    // the others' sound goes through the engine only for the canceller that hears everything
-    this.aecOn.value = !!aec && want.aec;
+    this.chain = { track, want: { ...want }, src, nodes, aec, refs, level, dest, channels, output };
     this.path.value = 'context';
+    for (const v of this.heard.values()) this.listen(v);
     return output;
   }
 
-  /** The music-safe canceller's node: the module compiled here when the browser can hand it over, else the bytes. */
-  private aecNode(ctx: AudioContext, channels: number): AudioWorkletNode {
+  /** The cancellers' node: the module compiled here when the browser can hand it over, else the bytes. */
+  private aecNode(ctx: AudioContext, channels: number, sources: number): AudioWorkletNode {
     const opts = {
-      numberOfInputs: 2,
+      numberOfInputs: 1 + sources,
       numberOfOutputs: 1,
       outputChannelCount: [channels],
       channelCount: channels,
@@ -294,12 +323,12 @@ class AudioEngine {
     try {
       return new AudioWorkletNode(ctx, 'sonora-aec', {
         ...opts,
-        processorOptions: { module: this.module, tail: TAIL_S },
+        processorOptions: { module: this.module, tail: TAIL_S, sources },
       });
     } catch {
       return new AudioWorkletNode(ctx, 'sonora-aec', {
         ...opts,
-        processorOptions: { bytes: this.wasm!.slice(0), tail: TAIL_S },
+        processorOptions: { bytes: this.wasm!.slice(0), tail: TAIL_S, sources },
       });
     }
   }
@@ -342,7 +371,6 @@ class AudioEngine {
     worker.postMessage({ far: this.far });
     gen.contentHint = 'music';
     this.chain = { track, want: { ...want }, src: null, nodes: [], aec: null, output: gen, frames: { worker, input } };
-    this.aecOn.value = false;
     this.path.value = 'frames';
     return gen;
   }
@@ -352,8 +380,7 @@ class AudioEngine {
     this.dropChain();
   }
 
-  /** `keepRouting`: a chain with a canceller follows (the others' sound stays in the engine meanwhile). */
-  private dropChain(keepRouting = false): void {
+  private dropChain(): void {
     const c = this.chain;
     if (!c) return;
     this.chain = null;
@@ -370,16 +397,18 @@ class AudioEngine {
         // already
       }
     }
-    try {
-      if (c.refSrc) c.refSrc.disconnect(c.nodes[0]);
-    } catch {
-      // not connected
+    for (const { from, to } of c.refs ?? []) {
+      try {
+        from.disconnect(to);
+      } catch {
+        // not connected
+      }
     }
     c.output.stop();
     this.echo.value = null;
     this.levelDb.value = null;
-    if (!keepRouting) this.aecOn.value = false;
     this.path.value = 'none';
+    for (const v of this.heard.values()) this.listen(v);
   }
 
   /** the microphone chain runs (what is sent is processed) */
@@ -387,63 +416,85 @@ class AudioEngine {
     return !!this.chain && (!!this.chain.frames || this.ctx?.state === 'running');
   }
 
-  /** the echo canceller runs on what is sent */
+  /** the music-safe canceller runs on what is sent (it takes out the others' voices, and what this page plays) */
   get cancelling(): boolean {
-    return this.processing && !!this.chain?.aec;
+    return this.processing && !!this.chain?.want.voices;
   }
 
   /**
-   * Play `stream` (someone's sound) through the engine, with steady-noise reduction when `denoise`; or stop
-   * (null). True when it plays through the engine: its audio element keeps playing it, muted by the caller (Chrome
-   * delivers a remote stream to an audio context only while an element plays it). False: play it from the element
-   * (not possible yet: no tap so far, or the noise reduction still loading; call again on `running`, `loaded`).
+   * Someone's sound (`stream`), played by their audio element: known here so that the canceller can listen to it.
+   * With `clean`, it plays through here with its steady noise reduced, and the caller mutes the element (which must
+   * keep playing: Chrome delivers a remote stream to an audio context only then). True: it plays through here now.
+   * False: from the element (also while the noise reduction cannot run yet: call again on `running`, `loaded`).
    */
-  playRemote(id: string, stream: MediaStream | null, denoise = false): boolean {
-    const cur = this.remote.get(id);
-    if (cur && stream && cur.stream === stream && cur.denoise === denoise) return true;
-    if (cur) {
-      for (const n of [cur.src, ...cur.nodes]) {
-        stopNode(n);
-        try {
-          n.disconnect();
-        } catch {
-          // already
-        }
-      }
-      this.remote.delete(id);
+  hear(id: string, stream: MediaStream, clean: boolean): boolean {
+    let v = this.heard.get(id);
+    if (v && v.stream !== stream) {
+      this.forget(id);
+      v = undefined;
     }
-    if (!stream || !stream.getAudioTracks().length) return false;
-    const ctx = this.ensure();
-    if (!ctx || !this.out || ctx.state !== 'running') return false;
-    if (denoise && !this.loaded.peek()) {
-      void this.load();
-      return false;
+    if (!v) {
+      if (!stream.getAudioTracks().length) return false;
+      v = { stream, through: null, copy: null };
+      this.heard.set(id, v);
     }
-    const src = ctx.createMediaStreamSource(stream);
-    const nodes: AudioNode[] = [];
-    let head: AudioNode = src;
-    if (denoise) {
-      const channels = Math.min(2, Math.max(1, stream.getAudioTracks()[0].getSettings().channelCount ?? 2));
-      const dn = new AudioWorkletNode(ctx, 'sonora-denoise', {
-        numberOfInputs: 1,
-        numberOfOutputs: 1,
-        outputChannelCount: [channels],
-        channelCount: channels,
-        channelCountMode: 'explicit',
-      });
-      head.connect(dn);
-      nodes.push(dn);
-      head = dn;
+    if (clean && !this.loaded.peek()) void this.load();
+    const can = clean && this.loaded.peek() && this.running.peek() && !!this.ctx && !!this.out;
+    if (can && !v.through) v.through = this.cleaned(this.ctx!, this.out!, stream);
+    else if (!can && v.through) {
+      v.through.src.disconnect();
+      stopNode(v.through.clean);
+      v.through.clean.disconnect();
+      v.through = null;
     }
-    head.connect(this.out);
-    this.remote.set(id, { stream, src, nodes, denoise });
-    return true;
+    this.listen(v);
+    return !!v.through;
   }
 
-  /** How someone's sound plays: through the engine (and cleaned) or not at all here. */
-  remoteRoute(id: string): { engine: boolean; denoise: boolean } {
-    const r = this.remote.get(id);
-    return { engine: !!r, denoise: !!r?.denoise };
+  /** Someone's sound is over (they left, their screen is no longer shared). */
+  forget(id: string): void {
+    const v = this.heard.get(id);
+    if (!v) return;
+    this.heard.delete(id);
+    v.copy?.disconnect();
+    if (!v.through) return;
+    v.through.src.disconnect();
+    stopNode(v.through.clean);
+    v.through.clean.disconnect();
+  }
+
+  private cleaned(ctx: AudioContext, out: AudioNode, stream: MediaStream): Voice['through'] {
+    const src = ctx.createMediaStreamSource(stream);
+    const channels = Math.min(2, Math.max(1, stream.getAudioTracks()[0].getSettings().channelCount ?? 2));
+    const clean = new AudioWorkletNode(ctx, 'sonora-denoise', {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      outputChannelCount: [channels],
+      channelCount: channels,
+      channelCountMode: 'explicit',
+    });
+    src.connect(clean).connect(out);
+    return { src, clean };
+  }
+
+  /** The canceller's copy of a voice: only while it runs, and only of what plays from an element (what plays
+   * through here is in `out` already). */
+  private listen(v: Voice): void {
+    const want = !!this.chain?.want.voices && !v.through && !!this.ctx && !!this.voices;
+    if (want === !!v.copy) return;
+    if (!want) {
+      v.copy?.disconnect();
+      v.copy = null;
+      return;
+    }
+    v.copy = this.ctx!.createMediaStreamSource(v.stream);
+    v.copy.connect(this.voices!);
+  }
+
+  /** How someone's sound plays: through the engine (cleaned), or from its element (and heard by the canceller). */
+  remoteRoute(id: string): { engine: boolean; denoise: boolean; reference: boolean } {
+    const v = this.heard.get(id);
+    return { engine: !!v?.through, denoise: !!v?.through, reference: !!v?.copy };
   }
 
   /** Output device for everything played through the engine (Chromium). */

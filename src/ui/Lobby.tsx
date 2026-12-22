@@ -329,7 +329,7 @@ export function Lobby() {
                   onChange={(e) => {
                     const id = (e.currentTarget as HTMLSelectElement).value;
                     update({ micId: id });
-                    void media.restartAudio(session.soundMode.peek(), id);
+                    void media.setMicrophone(id);
                   }}
                 >
                   {devices.mics.map((d, i) => (

@@ -1,0 +1,70 @@
+// How the microphone is opened and processed, decided in one place from everything that has a say in it: the sound
+// mode, headphones or speakers, which echo canceller, whether the audio engine runs, what plays here. Pure
+// functions: src/media/local.ts brings the device to the plan, tests/unit/mic-plan.test.ts has the whole table.
+//
+// Who cancels the speakers' echo, in pure sound on speakers:
+//
+//                      the audio engine runs      it does not (no tap yet, interrupted)   it cannot (old browser)
+//   music-safe         the app (capture untouched)   the browser, until it runs             the browser
+//   the browser's      the browser                   the browser                            the browser
+//
+// Headphones: nobody (nothing to cancel). Voice only: the browser, always (made for speech). And whenever the
+// browser was asked and did not give it (a microphone or a platform that cannot): the app, if it can. On speakers,
+// never nobody while somebody can: the others would hear themselves, and two open loops howl.
+//
+// Automatic means the browser's on computers and the app's on phones and tablets: a phone's own echo cancelling is
+// its telephone processing (one for voices, in the system), which can take a piano out altogether.
+
+import type { SoundMode } from './constraints.ts';
+
+/** the setting: which echo canceller in pure sound */
+export type Canceller = 'auto' | 'browser' | 'music';
+
+/** the audio engine (src/media/engine.ts): not started, running, stopped for a while, or not possible here */
+export type EngineState = 'idle' | 'running' | 'stopped' | 'unable';
+
+export interface MicFacts {
+  mode: SoundMode;
+  /** the sound plays on speakers (pure sound: its echo is cancelled) */
+  speakers: boolean;
+  canceller: Canceller;
+  /** a phone or a tablet */
+  phone: boolean;
+  engine: EngineState;
+  /** the automatic level is wanted */
+  level: boolean;
+  /** a backing track or the metronome plays here: the browser's canceller does not know their sound */
+  playsHere: boolean;
+}
+
+/** What the browser is asked for. */
+export interface Capture {
+  mode: SoundMode;
+  echo: boolean;
+}
+
+/** What the audio engine does to what is sent. */
+export interface MicChain {
+  /** cancel the echo of the others' voices (the music-safe canceller) */
+  voices: boolean;
+  /** cancel the echo of what this page plays itself: the track, the clicks, the built-in piano */
+  own: boolean;
+  /** automatic level for music (src/media/level-core.ts) */
+  level: boolean;
+}
+
+/** Is the music-safe canceller the one chosen (by hand, or by default on this kind of device)? */
+export const musicSafe = (c: Canceller, phone: boolean): boolean => c === 'music' || (c === 'auto' && phone);
+
+export function capturePlan(f: MicFacts): Capture {
+  if (f.mode === 'voice') return { mode: 'voice', echo: true };
+  return { mode: 'pure', echo: f.speakers && !(musicSafe(f.canceller, f.phone) && f.engine === 'running') };
+}
+
+/** `given`: the browser cancels echo in the microphone as opened. */
+export function chainPlan(f: MicFacts, given: boolean): MicChain {
+  const wanted = f.mode === 'voice' || f.speakers;
+  const can = f.engine !== 'unable';
+  const voices = wanted && !given && can;
+  return { voices, own: voices || (f.speakers && f.playsHere && can), level: f.level && f.mode === 'pure' };
+}

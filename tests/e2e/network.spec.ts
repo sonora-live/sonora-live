@@ -27,7 +27,11 @@ type W = {
       delayOf(id: string): number;
     };
     peers: {
-      value: { id: string; stats: { latencyMs: number | null; bufferMs: number; rtt: number | null } | null }[];
+      value: {
+        id: string;
+        audio: MediaStream | null;
+        stats: { latencyMs: number | null; bufferMs: number; rtt: number | null } | null;
+      }[];
     };
   };
   __sim: { mic: GainNode; ctx: AudioContext };
@@ -191,7 +195,7 @@ test('on speakers, at 200 ms each way with jitter, the student does not hear him
   const a = await simPerson(browser!, 'Clara', {
     turn: sim.url,
     net,
-    settings: { echo: 'on', musicEcho: true, autoLevel: false },
+    settings: { echo: 'on', canceller: 'music', autoLevel: false },
   });
   const b = await simPerson(browser!, 'Leo', {
     turn: sim.url,
@@ -205,6 +209,8 @@ test('on speakers, at 200 ms each way with jitter, the student does not hear him
   await a.evaluate(() => {
     const w = window as unknown as W;
     const ctx = w.sonora.engine.ctx;
+    // (his voice plays from its own audio element: the same stream, into the simulated room)
+    const his = ctx.createMediaStreamSource(w.sonora.peers.value[0].audio!);
     for (const [ms, g] of [
       [15, 0.5],
       [32, 0.2],
@@ -213,7 +219,8 @@ test('on speakers, at 200 ms each way with jitter, the student does not hear him
       d.delayTime.value = ms / 1000;
       const gain = ctx.createGain();
       gain.gain.value = g;
-      w.sonora.engine.out.connect(d).connect(gain).connect(w.__sim.mic);
+      w.sonora.engine.out.connect(d);
+      his.connect(d).connect(gain).connect(w.__sim.mic);
     }
   });
   // he plays: noise bursts at irregular moments into his microphone

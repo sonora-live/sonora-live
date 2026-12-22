@@ -5,6 +5,8 @@ import { computed, effect, signal } from '@preact/signals';
 import { AUDIO_QUALITY, VIDEO_QUALITY, type SoundMode } from '../media/constraints.ts';
 import { chosenSpeaker, LocalMedia } from '../media/local.ts';
 import { engine } from '../media/engine.ts';
+import { musicSafe } from '../media/mic-plan.ts';
+import { isMobile } from './platform.ts';
 import { Meter, resumeMeters } from '../media/meter.ts';
 import { MidiHub } from '../midi/hub.ts';
 import { newRoomCode, normalizeRoomCode } from '../net/code.ts';
@@ -210,6 +212,8 @@ export class Session {
     const e = settings.value.echo;
     return e === 'on' || (e === 'auto' && !this.media.headphones.value);
   });
+  /** the music-safe echo canceller is the one chosen, by hand or by default here (a phone or tablet) */
+  readonly musicSafe = computed(() => musicSafe(settings.value.canceller, isMobile));
   /** how this side listens, as the control bar shows it (detected by the output's name until chosen) */
   readonly listening = computed<'headphones' | 'speakers'>(() => (this.pureEcho.value ? 'speakers' : 'headphones'));
 
@@ -819,15 +823,18 @@ export class Session {
     this.backing.peerGone(id);
     this.score.peerGone(id);
     this.recorder.peerGone(id);
-    for (const key of [id, `${id}${SCREEN}`]) {
-      engine.playRemote(key, null);
-      const el = this.audioEls.get(key);
-      if (el) {
-        el.srcObject = null;
-        el.remove();
-        this.audioEls.delete(key);
-      }
-    }
+    this.stopAudio(id);
+    this.stopAudio(`${id}${SCREEN}`);
+  }
+
+  /** Someone's sound (or their screen's) is over: its element and what the engine knew of it. */
+  private stopAudio(key: string): void {
+    engine.forget(key);
+    const el = this.audioEls.get(key);
+    if (!el) return;
+    el.srcObject = null;
+    el.remove();
+    this.audioEls.delete(key);
   }
 
   // =========================================================================================== media
@@ -857,19 +864,14 @@ export class Session {
   }
 
   /**
-   * Where someone's sound plays: through the audio engine while echo cancelling runs (so the canceller knows what
-   * the speakers play) or while this listener reduces their noise; from its plain element otherwise (no added
-   * delay). Through the engine, the element keeps playing it, muted (Chrome delivers a remote stream to an audio
-   * context only then).
+   * Someone's sound plays from its own audio element, whatever else runs here; through the audio engine only while
+   * this listener reduces their noise (the element then keeps playing, muted: Chrome delivers a remote stream to an
+   * audio context only then).
    */
   private routeAudio(id: string): void {
     const el = this.audioEls.get(id);
-    if (!el) return;
-    const stream = el.srcObject as MediaStream | null;
-    const denoise = this.cleansNoise(id);
-    const through = (engine.aecOn.peek() && engine.running.peek()) || denoise;
-    el.muted = through && engine.playRemote(id, stream, denoise);
-    if (!el.muted) engine.playRemote(id, null);
+    const stream = el?.srcObject as MediaStream | null | undefined;
+    if (el && stream) el.muted = engine.hear(id, stream, this.cleansNoise(id));
   }
 
   /** This listener reduces the steady background noise in `id`'s sound. */
@@ -893,15 +895,7 @@ export class Session {
     const key = `${id}${SCREEN}`;
     if (p?.remote?.screenSound && p.screenAudio) {
       if (this.audioEls.get(key)?.srcObject !== p.screenAudio) this.playAudio(key, p.screenAudio);
-      return;
-    }
-    engine.playRemote(key, null);
-    const el = this.audioEls.get(key);
-    if (el) {
-      el.srcObject = null;
-      el.remove();
-      this.audioEls.delete(key);
-    }
+    } else this.stopAudio(key);
   }
 
   // =========================================================================================== phone cameras
@@ -934,7 +928,7 @@ export class Session {
     this.parts.link(id)?.sendControl({ t: 'cam-stop' });
   }
 
-  /** Remote sound plays from a plain audio element unless the engine needs it (routeAudio). */
+  /** Remote sound plays from a plain audio element (routeAudio). */
   private playAudio(id: string, stream: MediaStream): void {
     // a phone used as a camera plays nothing (its owner's microphone is next to it)
     if (this.camOf.peek()) return;
@@ -1034,7 +1028,7 @@ export class Session {
       headphones: m.headphones.peek(),
       sendMs: this.sendMs(),
       hearExtra: this.hearExtra(),
-      musicEcho: settings.peek().musicEcho,
+      musicEcho: this.musicSafe.peek(),
       autoLevel: settings.peek().autoLevel,
       midiPlayOn: settings.peek().midi.playOn,
       midiSend: settings.peek().midi.send,
@@ -1119,7 +1113,7 @@ export class Session {
         void this.media.headphones.value;
         void settings.value.sound;
         void settings.value.echo;
-        void settings.value.musicEcho;
+        void this.musicSafe.value;
         void settings.value.autoLevel;
         void settings.value.midi;
         void engine.path.value;
@@ -1150,9 +1144,8 @@ export class Session {
         // back to pure only once MIDI has really stopped (not on a short dropout of the instrument or the link)
         const wait = mode === 'pure' && settings.peek().sound === 'auto' ? 5000 : 400;
         modeTimer = setTimeout(() => {
-          if (!this.media.audio.peek()) return;
           void this.media.setSoundMode(mode);
-          if (settings.peek().sound === 'auto') {
+          if (this.media.audio.peek() && settings.peek().sound === 'auto') {
             toast({
               kind: 'info',
               title: mode === 'voice' ? t('Microphone: voice only') : t('Microphone: instrument and voice'),
@@ -1181,11 +1174,10 @@ export class Session {
         if (f !== settings.peek().facing) update({ facing: f });
       }),
     );
-    // the others' sound through the audio engine while echo cancelling runs or their noise is reduced, from
-    // plain elements otherwise
+    // the others' sound through the audio engine while this listener reduces their noise, from plain elements
+    // otherwise
     this.disposers.push(
       effect(() => {
-        void engine.aecOn.value;
         void engine.running.value;
         void engine.loaded.value;
         void settings.value.cleanNoise;
@@ -1201,17 +1193,17 @@ export class Session {
       }),
     );
     // which echo canceller, and the automatic level, follow their settings
-    this.disposers.push(effect(() => void this.media.setMusicEcho(settings.value.musicEcho)));
+    this.disposers.push(effect(() => void this.media.setCanceller(settings.value.canceller)));
     // the automatic level runs on speakers only: with headphones, nothing is processed
     this.disposers.push(
       effect(() => void this.media.setAutoLevel(settings.value.autoLevel && this.listening.value === 'speakers')),
     );
-    // a backing track loaded here: on speakers, its echo is cancelled
+    // a backing track loaded here, or the metronome running: on speakers, its echo is cancelled
     this.disposers.push(
-      effect(() => void this.media.setBacking(!!this.backing.track.value || this.metronome.shared.value.running)),
+      effect(() => void this.media.setPlaysHere(!!this.backing.track.value || this.metronome.shared.value.running)),
     );
     // echo cancelling in pure sound follows its setting and the output (headphones or not)
-    this.disposers.push(effect(() => void this.media.setEcho(this.pureEcho.value)));
+    this.disposers.push(effect(() => void this.media.setSpeakers(this.pureEcho.value)));
     // the chosen output for everything: the others' sound (its elements), and the engine (the built-in piano,
     // chimes, the others' sound when it goes through the engine), from the start, not only once changed
     // (where the browser can move all of it: src/media/local.ts canPickSpeaker), and again once the microphone is
@@ -1274,7 +1266,7 @@ export class Session {
     // turned off by itself (the device could not keep up): the setting says so too, and it is not tried again
     this.disposers.push(
       effect(() => {
-        if (this.media.blurTooSlow.value && settings.peek().blur) update({ blur: false });
+        if (this.media.blur.value === 'slow' && settings.peek().blur) update({ blur: false });
       }),
     );
     // what the others play sounds as they chose it (a grand, an electric piano, an organ, strings)
@@ -1474,8 +1466,8 @@ export class Session {
           : t('{name} turned on echo cancelling on your microphone', { name }),
       );
     }
-    if (typeof msg.musicEcho === 'boolean' && msg.musicEcho !== cur.musicEcho) {
-      patch.musicEcho = msg.musicEcho;
+    if (typeof msg.musicEcho === 'boolean' && msg.musicEcho !== this.musicSafe.peek()) {
+      patch.canceller = msg.musicEcho ? 'music' : 'browser';
       said.push(
         msg.musicEcho
           ? t('{name} turned on music-safe echo cancelling on your microphone', { name })

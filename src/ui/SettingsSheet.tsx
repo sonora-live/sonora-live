@@ -219,21 +219,29 @@ function AudioTab({ devices }: { devices: DeviceLists }) {
             <h4 class="sub-h">{t('Echo cancelling on speakers')}</h4>
             <Seg<'std' | 'music'>
               label={t('Echo cancelling on speakers')}
-              value={s.musicEcho ? 'music' : 'std'}
-              onChange={(v) => update({ musicEcho: v === 'music' })}
+              value={session.musicSafe.value ? 'music' : 'std'}
+              onChange={(v) => update({ canceller: v === 'music' ? 'music' : 'browser' })}
               options={[
                 { value: 'std', label: t('Standard') },
-                { value: 'music', label: t('Music-safe (experimental)') },
+                { value: 'music', label: t('Music-safe') },
               ]}
             />
             <p class="lead">
-              {s.musicEcho
+              {session.musicSafe.value
                 ? t(
                     'Music-safe: your playing is never turned down while the others play, but a little echo may remain, especially on phone or laptop speakers. It learns your room in the first seconds the others play.',
                   )
                 : t(
                     'Standard: the browser’s echo cancelling. It removes echo reliably, but turns your playing down a little while the others play. Try Music-safe if your sustained notes sound cut for the others.',
                   )}{' '}
+              {isMobile &&
+                (session.musicSafe.value
+                  ? t(
+                      'It is the default on phones and tablets: their own echo cancelling is made for telephone calls, and can take a piano out altogether.',
+                    )
+                  : t(
+                      'On phones and tablets it is made for telephone calls, and can take a piano out altogether: Music-safe keeps it.',
+                    ))}{' '}
               {t('Either way, a backing track playing here is always taken out of your microphone.')}
             </p>
           </>
@@ -289,7 +297,7 @@ function AudioTab({ devices }: { devices: DeviceLists }) {
           onChange={(e) => {
             const id = (e.currentTarget as HTMLSelectElement).value;
             update({ micId: id });
-            void media.restartAudio(session.soundMode.peek(), id);
+            void media.setMicrophone(id);
           }}
           aria-label={t('Microphone')}
         >
@@ -455,9 +463,9 @@ function VideoTab({ devices }: { devices: DeviceLists }) {
         <ToggleRow
           title={t('Blur my background')}
           sub={
-            session.media.blurTooSlow.value
+            session.media.blur.value === 'slow'
               ? t('Turned off: this device could not keep up, and the lesson comes first.')
-              : session.media.blurFailed.value
+              : session.media.blur.value === 'failed'
                 ? t('Not possible in this browser: try an up-to-date Chrome, Edge or Firefox.')
                 : t('Done on this device; the first time takes a few seconds to load. It uses some battery.')
           }

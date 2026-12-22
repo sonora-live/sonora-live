@@ -58,12 +58,14 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
   at all, the lowest delay. Browsers do not tell headphones from speakers, so the first answer is a guess from the
   output's name; once chosen, it is remembered for that output (an audio interface, the laptop's speakers) and
   switches by itself when you plug in or out.
-- **Echo cancelling on speakers**: the browser's own by default (it removes echo reliably, with its noise
-  suppression and automatic gain left off), or, as an experimental option, a music-safe one: the app subtracts what
-  its own speakers play from the microphone (a linear echo canceller, [SpeexDSP](https://gitlab.xiph.org/xiph/speexdsp)'s
-  MDF compiled to WebAssembly, full band at 48 kHz, in an AudioWorklet, no added delay) and never turns your playing
-  down, but may leave some echo on small speakers. With headphones (chosen in the lobby or the *Sound* button, or guessed from the output's name),
-  nothing is processed at all.
+- **Echo cancelling on speakers**, in two ways. The browser's own, the default on computers, removes echo reliably
+  (its noise suppression and automatic gain stay off). The _music-safe_ one, the default on phones and tablets, whose
+  own echo cancelling is made for telephone calls and can take a piano out altogether: the app subtracts what the
+  speakers play from the microphone (a linear echo canceller, [SpeexDSP](https://gitlab.xiph.org/xiph/speexdsp)'s MDF
+  compiled to WebAssembly, full band at 48 kHz, in an AudioWorklet, no added delay) and never turns your playing down,
+  but may leave some echo on small speakers. It only listens to a copy of the others' voices: what you hear of them
+  plays on its own shortest path, whatever the canceller costs. With headphones (chosen in the lobby or the _Sound_
+  button, or guessed from the output's name), nothing is processed at all.
 - **Automatic level for music**: like a sound engineer setting the input gain once: slow, from the loudest moments
   of the last seconds, with a soft limiter; a quiet microphone is brought up, a crescendo stays a crescendo.
 - **Everyone's sound at a glance**: the *Sound* tab beside the chat shows each person's microphone, echo cancelling,

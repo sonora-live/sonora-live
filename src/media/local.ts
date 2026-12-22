@@ -1,46 +1,138 @@
 // The local camera, microphone and screen. Every change produces a new track that the session sends with
 // RTCRtpSender.replaceTrack, so switching devices or sound modes is seamless for the other side.
+//
+// The microphone and the camera are each in one state at a time (`mic`, `cam`):
+//
+//   off ──start──► opening ──► open ──another device, other processing, unplugged──► opening
+//                     └──► lost (refused, busy, missing) ──allowed, plugged in, back on the page, asked again──► opening
+//
+// How the microphone should be opened and processed is decided in src/media/mic-plan.ts from the facts (`facts`);
+// every setter here changes a fact and calls `settle`, which brings the device to the plan: the microphone is
+// reopened only when the capture must change, else only its processing does.
 
 import { Blurred, setSystemBlur, systemBlur } from './blur.ts';
-import { effect, signal } from '@preact/signals';
+import { computed, effect, signal } from '@preact/signals';
 import { PictureWatch } from './picture.ts';
 import { engine } from './engine.ts';
 import { audioConstraints, videoConstraints, type SoundMode, type VideoQuality } from './constraints.ts';
+import { capturePlan, chainPlan, musicSafe, type Canceller, type Capture, type MicFacts } from './mic-plan.ts';
+import { isMobile } from '../app/platform.ts';
 import type { Slot } from '../net/peer.ts';
 
 export type MediaProblem = 'denied' | 'none' | 'busy' | 'insecure' | 'unsupported' | 'other';
 
 function problemOf(e: unknown): MediaProblem {
   const name = (e as { name?: string })?.name ?? '';
-  if (name === 'NotAllowedError' || name === 'SecurityError') return 'denied';
+  // in the background (a phone call, another app), a phone refuses every device: not the person's refusal
+  if (name === 'NotAllowedError' || name === 'SecurityError') return document.hidden ? 'busy' : 'denied';
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'none';
   if (name === 'NotReadableError' || name === 'AbortError') return 'busy';
   return 'other';
 }
 
+/** A microphone as opened: what it was opened for, and what the browser gave. */
+export interface OpenMic {
+  track: MediaStreamTrack;
+  /** what was asked of the browser */
+  asked: Capture;
+  /** the device asked for ('' = the system's default) */
+  id: string;
+  /** that device was not there: the default one, until it is plugged in again */
+  fallback: boolean;
+  /** the browser cancels echo in it (asked for and given) */
+  echo: boolean;
+}
+
+/** `was`: what is in use until the new one opens (its track may be stopped already: other processing needs that). */
+export type MicState =
+  | { is: 'off' }
+  | { is: 'opening'; was: OpenMic | null }
+  | { is: 'open'; mic: OpenMic }
+  | { is: 'lost'; why: MediaProblem };
+
+export type CamState =
+  | { is: 'off' }
+  | { is: 'opening'; was: MediaStreamTrack | null }
+  | { is: 'open'; track: MediaStreamTrack }
+  | { is: 'lost'; why: MediaProblem };
+
+/**
+ * The background blur: wanted and working (`on`, by the app or by the system's own), on its way, or why it is not:
+ * it could not start here (an old browser, no memory), or this device could not keep up with it.
+ */
+export type BlurState = 'off' | 'starting' | 'on' | 'failed' | 'slow';
+
+/** The microphone alone, or the reason why not. */
+async function openMicrophone(asked: Capture, id: string): Promise<OpenMic | MediaProblem> {
+  const get = async (deviceId: string): Promise<OpenMic> => {
+    const s = await navigator.mediaDevices.getUserMedia({
+      audio: audioConstraints(asked.mode, deviceId || undefined, asked.echo),
+    });
+    return opened(s.getAudioTracks()[0], asked, id, deviceId !== id);
+  };
+  try {
+    return await get(id);
+  } catch (e) {
+    const why = problemOf(e);
+    // a device that is gone: the default one instead (not when refused: the browser would ask again)
+    if (id && why !== 'denied') {
+      try {
+        return await get('');
+      } catch {
+        // the first problem is the one to tell
+      }
+    }
+    return why;
+  }
+}
+
+function opened(track: MediaStreamTrack, asked: Capture, id: string, fallback: boolean): OpenMic {
+  track.contentHint = asked.mode === 'pure' ? 'music' : 'speech';
+  // what the browser applied (newer ones say 'all' or 'remote-only' instead of true)
+  const ec = track.getSettings().echoCancellation as boolean | string | undefined;
+  return { track, asked, id, fallback, echo: ec === undefined ? asked.echo : ec !== false };
+}
+
 export class LocalMedia {
-  readonly audio = signal<MediaStreamTrack | null>(null);
-  readonly video = signal<MediaStreamTrack | null>(null);
+  /** the microphone and the camera: one state each, at any time */
+  readonly mic = signal<MicState>({ is: 'off' });
+  readonly cam = signal<CamState>({ is: 'off' });
+
+  private readonly micNow = computed<OpenMic | null>(() => {
+    const m = this.mic.value;
+    return m.is === 'open' ? m.mic : m.is === 'opening' ? m.was : null;
+  });
+  /** the microphone itself (what is sent may be processed: sentAudio) */
+  readonly audio = computed<MediaStreamTrack | null>(() => this.micNow.value?.track ?? null);
+  /** sound mode of the current microphone track */
+  readonly mode = computed<SoundMode>(() => this.micNow.value?.asked.mode ?? 'pure');
+  /** the microphone delivers stereo */
+  readonly stereo = computed(() => (this.micNow.value?.track.getSettings().channelCount ?? 1) >= 2);
+  readonly audioProblem = computed<MediaProblem | null>(() =>
+    this.mic.value.is === 'lost' ? this.mic.value.why : null,
+  );
+
+  /** the camera itself (what is sent may have its background blurred: sentVideo) */
+  readonly video = computed<MediaStreamTrack | null>(() => {
+    const c = this.cam.value;
+    return c.is === 'open' ? c.track : c.is === 'opening' ? c.was : null;
+  });
+  /** the camera is on, or on its way */
+  readonly camOn = computed(() => this.cam.value.is === 'open' || this.cam.value.is === 'opening');
+  readonly videoProblem = computed<MediaProblem | null>(() =>
+    this.cam.value.is === 'lost' ? this.cam.value.why : null,
+  );
+
   readonly extra = signal<MediaStreamTrack | null>(null);
   readonly extraKind = signal<'screen' | 'camera' | null>(null);
   /** what the camera sends (and the previews show): the camera itself, or with its background blurred */
   readonly sentVideo = signal<MediaStreamTrack | null>(null);
-  readonly blur = signal(false);
-  /** the blur could not start here (an old browser, no WebAssembly SIMD, no memory) */
-  readonly blurFailed = signal(false);
-  /** the blur was turned off: this device could not keep up with it */
-  readonly blurTooSlow = signal(false);
+  readonly blur = signal<BlurState>('off');
   /** the shared screen's sound (a tab or the whole system, where the browser offers it) */
   readonly screenAudio = signal<MediaStreamTrack | null>(null);
   readonly micOn = signal(true);
-  readonly camOn = signal(true);
-  /** sound mode of the current microphone track */
-  readonly mode = signal<SoundMode>('pure');
-  /** the speakers' echo is cancelled in what is sent (by the engine, or by the browser where it cannot run) */
+  /** the speakers' echo is cancelled in what is sent (by the engine, or by the browser) */
   readonly echo = signal(false);
-  /** the browser's own echo cancelling is on in the current track (voice mode; pure mode where the engine
-   * cannot run) */
-  private trackEcho = false;
   /** the sound plays on headphones (no echo to cancel then): as the person said for this output, else as far as
    * its name tells (browsers do not say) */
   readonly headphones = signal(false);
@@ -48,53 +140,51 @@ export class LocalMedia {
   readonly outputLabel = signal('');
   /** what the person said this output is (remembered by name), if anything */
   knownOutput: (label: string) => 'headphones' | 'speakers' | undefined = () => undefined;
-  /** cancel echo in pure mode (voice mode always does) */
-  private wantEcho = true;
-  /** the music-safe echo canceller (the engine's, linear: never ducks, may leave some echo) rather than the
-   * browser's (robust, made for speech: ducks what is played here while the others play) */
-  private musicEcho = false;
-  /** the automatic level for music, in pure mode */
-  private autoLevel = true;
-  /** a backing track is loaded: on speakers, its echo is cancelled (src/app/backing.ts) */
-  private backing = false;
-  private speakerId = '';
-  readonly audioProblem = signal<MediaProblem | null>(null);
-  readonly videoProblem = signal<MediaProblem | null>(null);
-  /** the microphone delivers stereo */
-  readonly stereo = signal(false);
   readonly facing = signal<'user' | 'environment'>('user');
   /** waiting for the browser's permission prompt (or the devices) to answer */
   readonly asking = signal(false);
-  /** the microphone as sent: through the engine's echo canceller when it runs */
+  /** the microphone as sent: through the engine when it processes it */
   readonly sentAudio = signal<MediaStreamTrack | null>(null);
-  private emitting = 0;
-  private emitQueue: Promise<void> = Promise.resolve();
   /** whether the camera shows a picture (black behind a shutter, none when switched off by a key) */
   readonly picture = new PictureWatch();
-  constructor() {
-    this.watchPermissions();
-    // the engine's audio context started (a tap): process what is sent, if anything should be
-    effect(() => {
-      // and when it stops (interrupted): back to the microphone itself rather than silence from a stopped
-      // context; with the music-safe canceller wanted, the browser's echo cancelling until it runs again
-      void engine.running.value;
-      void this.setEcho(this.wantEcho);
-    });
-    // the engine cannot cancel echo here: the browser's echo cancelling instead (the microphone reopens)
-    effect(() => {
-      if (engine.aecUnavailable.value && this.mode.peek() === 'pure' && this.wantEcho) void this.restartAudio('pure');
-    });
-  }
 
-  /** a track the peers should send now changed */
-  onTrack: (slot: Slot, track: MediaStreamTrack | null) => void = () => {};
-
+  /** what decides how the microphone is opened and processed (the engine's own state is read when needed) */
+  private facts: Omit<MicFacts, 'engine' | 'phone'> = {
+    mode: 'pure',
+    speakers: true,
+    canceller: 'auto',
+    level: true,
+    playsHere: false,
+  };
   private micId = '';
   private camId = '';
   /** the camera last used, still shown in the list while it is off */
   private lastCamId: string | undefined;
   private quality: VideoQuality = 'hd';
+  private speakerId = '';
+  /** counts stopAll: a microphone that opens after everything was released is closed again */
+  private era = 0;
+  /** counts what was asked of the camera (on, off, another one): only the latest counts when it opens */
+  private camAsk = 0;
+  /** when each opened last, and how many times in a row it ended at once */
+  private readonly flaps = { mic: { at: 0, n: 0 }, cam: { at: 0, n: 0 } };
   private busy = Promise.resolve();
+  private emitting = 0;
+  private emitQueue: Promise<void> = Promise.resolve();
+
+  constructor() {
+    this.watchPermissions();
+    this.watchDevices();
+    // the engine started, stopped or cannot run here: who cancels the echo may change (src/media/mic-plan.ts)
+    effect(() => {
+      void engine.state.value;
+      void engine.running.value;
+      void this.settle();
+    });
+  }
+
+  /** a track the peers should send now changed */
+  onTrack: (slot: Slot, track: MediaStreamTrack | null) => void = () => {};
 
   get supported(): boolean {
     return !!navigator.mediaDevices?.getUserMedia;
@@ -110,10 +200,7 @@ export class LocalMedia {
     return p;
   }
 
-  /** Ask for camera and microphone together (one permission prompt). */
-  /** start() was called: the person wants their microphone (and camera) */
-  private started = false;
-
+  /** Ask for camera and microphone together (one permission prompt). What already works is kept. */
   start(opts: {
     mode: SoundMode;
     micId: string;
@@ -121,259 +208,173 @@ export class LocalMedia {
     quality: VideoQuality;
     wantVideo: boolean;
   }): Promise<void> {
-    this.started = true;
+    const era = this.era;
+    const ask = opts.wantVideo ? ++this.camAsk : this.camAsk;
+    this.facts.mode = opts.mode;
+    this.micId = opts.micId;
+    this.camId = opts.camId;
+    this.quality = opts.quality;
+    const needMic = () => this.mic.peek().is !== 'open';
+    const needCam = () => opts.wantVideo && ask === this.camAsk && this.cam.peek().is !== 'open';
+    // said at once: the preview shows "starting", not "off"
+    const still = (st: MicState | CamState) => st.is === 'off' || st.is === 'lost';
+    if (still(this.mic.peek())) this.mic.value = { is: 'opening', was: null };
+    if (opts.wantVideo && still(this.cam.peek())) this.cam.value = { is: 'opening', was: null };
     return this.run(async () => {
+      if (era !== this.era) return;
       if (!this.supported) {
-        const secure = window.isSecureContext;
-        this.audioProblem.value = secure ? 'unsupported' : 'insecure';
-        this.videoProblem.value = secure ? 'unsupported' : 'insecure';
+        const why = window.isSecureContext ? 'unsupported' : 'insecure';
+        if (needMic()) this.mic.value = { is: 'lost', why };
+        if (needCam()) this.cam.value = { is: 'lost', why };
         return;
       }
-      this.micId = opts.micId;
-      this.camId = opts.camId;
-      this.quality = opts.quality;
       // headphones or speakers decide the echo cancelling (names are known when permission was given before)
       await this.checkOutput();
-      const audio = audioConstraints(opts.mode, opts.micId || undefined, this.browserEcho(opts.mode));
-      const video = opts.wantVideo ? videoConstraints(opts.quality, opts.camId || undefined, this.facing.value) : false;
-      let stream: MediaStream | null = null;
+      const asked = capturePlan(this.allFacts());
+      const wantMic = needMic();
+      const wantCam = needCam();
+      if (!wantMic && !wantCam) return;
       this.asking.value = true;
+      let mic: OpenMic | MediaProblem | null = null;
+      let cam: MediaStreamTrack | MediaProblem | null = null;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio, video });
-      } catch (e) {
-        // a saved device that is gone, or one kind missing: try each kind on its own, with defaults
-        // one of them refused (a blocked camera, a missing microphone) must not cost the other: ask separately
-        stream = new MediaStream();
-        try {
-          const a = await navigator.mediaDevices.getUserMedia({
-            audio: audioConstraints(opts.mode, undefined, this.browserEcho(opts.mode)),
-          });
-          a.getAudioTracks().forEach((t) => stream!.addTrack(t));
-        } catch (ea) {
-          this.audioProblem.value = problemOf(ea);
-        }
-        if (opts.wantVideo) {
-          try {
-            const v = await navigator.mediaDevices.getUserMedia({
-              video: videoConstraints(opts.quality, undefined, this.facing.value),
-            });
-            v.getVideoTracks().forEach((t) => stream!.addTrack(t));
-          } catch (ev) {
-            this.videoProblem.value = problemOf(ev);
-          }
-        }
+        const s = await navigator.mediaDevices.getUserMedia({
+          audio: wantMic ? audioConstraints(asked.mode, opts.micId || undefined, asked.echo) : false,
+          video: wantCam ? videoConstraints(opts.quality, opts.camId || undefined, this.facing.value) : false,
+        });
+        const a = s.getAudioTracks()[0];
+        if (a) mic = opened(a, asked, opts.micId, false);
+        cam = s.getVideoTracks()[0] ?? null;
+      } catch {
+        // a saved device that is gone, one kind missing or refused must not cost the other: each on its own
+        if (wantMic) mic = await openMicrophone(asked, opts.micId);
+        if (wantCam) cam = await this.openCamera(opts.camId, true);
       }
       this.asking.value = false;
-      const a = stream.getAudioTracks()[0] ?? null;
-      const v = stream.getVideoTracks()[0] ?? null;
-      if (a) this.setAudioTrack(a, opts.mode);
-      if (v) this.setVideoTrack(v);
-      if (!opts.wantVideo) this.camOn.value = false;
+      // released or turned off while the browser was asking: closed again at once
+      if (era === this.era && wantMic) this.setMic(mic ?? 'none');
+      else if (mic && typeof mic !== 'string') mic.track.stop();
+      if (wantCam && ask === this.camAsk) this.setCam(cam ?? 'none');
+      else if (cam && typeof cam !== 'string') cam.stop();
+      if (era !== this.era) return;
       // device names are known once permission is given
       void this.checkOutput();
     });
   }
 
-  private setAudioTrack(t: MediaStreamTrack, mode: SoundMode): void {
-    const old = this.audio.value;
-    t.contentHint = mode === 'pure' ? 'music' : 'speech';
-    t.enabled = this.micOn.value;
-    const st = t.getSettings();
-    this.stereo.value = (st.channelCount ?? 1) >= 2;
-    this.mode.value = mode;
-    // what the browser applied (newer ones say 'all' or 'remote-only' instead of true)
-    const ec = st.echoCancellation as boolean | string | undefined;
-    this.trackEcho = ec === undefined ? this.browserEcho(mode) : ec !== false;
-    this.echo.value = this.trackEcho;
-    this.audioProblem.value = null;
-    t.addEventListener('ended', () => {
-      // unplugged: fall back to the default microphone
-      if (this.audio.value === t) void this.restartAudio(mode, '');
-    });
-    this.audio.value = t;
-    void this.emitAudio();
-    if (old && old !== t) old.stop();
-  }
+  // =========================================================================================== microphone
 
-  private setVideoTrack(t: MediaStreamTrack): void {
-    const old = this.video.value;
-    t.contentHint = 'motion';
-    this.videoProblem.value = null;
-    this.camOn.value = true;
-    t.addEventListener('ended', () => {
-      if (this.video.value === t && this.camOn.value) void this.restartVideo('');
-    });
-    this.video.value = t;
-    this.lastCamId = t.getSettings().deviceId;
-    this.picture.watch(t);
-    void this.emitVideo(t);
-    if (old && old !== t) old.stop();
+  private allFacts(): MicFacts {
+    return { ...this.facts, phone: isMobile, engine: engine.state.peek() };
   }
 
   /**
-   * Allowed afterwards (from the address bar, after a refusal): the microphone and camera start at once, in the
-   * lobby or in the lesson, without reloading. The camera only if it is wanted (not turned off by hand).
+   * Bring the microphone to what it should be now (src/media/mic-plan.ts). Nothing happens before it was asked for,
+   * after it was released, or while it is lost (`reopen`: try again, whatever its state).
    */
-  private watchPermissions(): void {
-    if (typeof navigator === 'undefined' || !navigator.permissions?.query) return;
-    for (const name of ['microphone', 'camera'] as PermissionName[]) {
-      void navigator.permissions
-        .query({ name })
-        .then((st) => {
-          st.addEventListener('change', () => {
-            if (st.state !== 'granted' || !this.started) return;
-            if (name === 'microphone' && !this.audio.peek()) void this.restartAudio(this.mode.peek());
-            if (name === 'camera' && !this.video.peek() && this.videoProblem.peek()) {
-              this.camOn.value = true;
-              void this.restartVideo();
-            }
-          });
-        })
-        .catch(() => {
-          // a browser that cannot tell (Firefox for the camera): a Retry button stays in the lobby
-        });
-    }
-  }
-
-  /** New microphone track (another mode or device). */
-  restartAudio(mode: SoundMode, micId = this.micId): Promise<void> {
+  private settle(reopen = false): Promise<void> {
+    const is = this.mic.peek().is;
+    if (is === 'off' || (is === 'lost' && !reopen)) return Promise.resolve();
+    const era = this.era;
     return this.run(async () => {
-      this.micId = micId;
-      // Other processing: close the microphone first. While it is open, a browser may hand the new request
-      // the same capture, with the old processing (no echo cancelling), and phones capture once at a time.
-      const old = this.audio.peek();
-      if (old && (mode !== this.mode.peek() || this.browserEcho(mode) !== this.trackEcho)) {
+      const now = this.mic.peek();
+      if (era !== this.era || now.is === 'off') return;
+      const asked = capturePlan(this.allFacts());
+      const cur = now.is === 'open' ? now.mic : null;
+      const other = !!cur && (cur.asked.mode !== asked.mode || cur.asked.echo !== asked.echo);
+      const dead = !cur || cur.track.readyState !== 'live';
+      if (!reopen && !dead && !other && cur.id === this.micId) return void this.emitAudio();
+      // Other processing: close the microphone first. While it is open, a browser may hand the new request the
+      // same capture, with the old processing (no echo cancelling), and phones capture once at a time.
+      if (cur && other) {
         // every copy of it too (the level's frame path holds one): one still open keeps the old processing
         engine.release();
-        old.stop();
+        cur.track.stop();
       }
-      try {
-        const s = await navigator.mediaDevices.getUserMedia({
-          audio: audioConstraints(mode, micId || undefined, this.browserEcho(mode)),
-        });
-        this.setAudioTrack(s.getAudioTracks()[0], mode);
-      } catch (e) {
-        if (micId) {
-          try {
-            const s = await navigator.mediaDevices.getUserMedia({
-              audio: audioConstraints(mode, undefined, this.browserEcho(mode)),
-            });
-            this.setAudioTrack(s.getAudioTracks()[0], mode);
-            return;
-          } catch {
-            // report the first problem
-          }
-        }
-        this.audioProblem.value = problemOf(e);
+      this.mic.value = { is: 'opening', was: cur };
+      const next = await openMicrophone(asked, this.micId);
+      if (era !== this.era) {
+        if (typeof next !== 'string') next.track.stop();
+        return;
       }
+      // another microphone could not open: the one in use stays, if it still runs
+      if (typeof next === 'string' && cur?.track.readyState === 'live') {
+        this.micId = cur.id;
+        this.mic.value = { is: 'open', mic: cur };
+        return;
+      }
+      this.setMic(next);
     });
   }
 
-  /**
-   * The browser's own echo cancelling in the capture: always in voice mode (with its noise suppression and
-   * automatic volume: made for speech); in pure mode when echo cancelling is wanted, unless the music-safe one
-   * runs instead (and can run here). Noise suppression and automatic volume stay off in pure mode either way.
-   */
-  private browserEcho(mode: SoundMode): boolean {
-    return (
-      mode === 'voice' || (this.wantEcho && (!this.musicEcho || engine.aecUnavailable.peek() || !engine.running.peek()))
-    );
+  private setMic(m: OpenMic | MediaProblem): void {
+    const old = this.audio.peek();
+    if (typeof m === 'string') {
+      engine.release();
+      old?.stop();
+      this.mic.value = { is: 'lost', why: m };
+      this.echo.value = false;
+      void this.emitAudio();
+      return;
+    }
+    if (m.track.readyState !== 'live') return this.setMic('busy');
+    m.track.enabled = this.micOn.peek();
+    this.echo.value = m.echo;
+    this.flaps.mic.at = Date.now();
+    m.track.addEventListener('ended', () => {
+      // unplugged, or taken by the system: open it again (the default one when it is gone)
+      if (this.audio.peek() !== m.track) return;
+      if (this.flapping('mic')) this.setMic('busy');
+      else void this.settle();
+    });
+    this.mic.value = { is: 'open', mic: m };
+    void this.emitAudio();
+    if (old && old !== m.track) old.stop();
+    // what decides may have changed while it opened (the engine started, headphones were plugged in)
+    void this.settle();
   }
 
-  /**
-   * The engine's music-safe echo cancelling on what is sent (pure mode: the capture is untouched): when chosen, and
-   * also (pure or voice mode) when the browser's was asked for and not given (a microphone or a platform that cannot: its capabilities
-   * say echoCancellation [false]). On speakers, never no echo cancelling at all.
-   */
-  private engineEcho(): boolean {
-    // (voice mode always wants echo cancelled; pure mode on speakers)
-    const wanted = this.mode.peek() === 'voice' || this.wantEcho;
-    return wanted && !this.trackEcho && !engine.aecUnavailable.peek();
+  /** Use this microphone ('' = the system's default); asked again, a new attempt. */
+  setMicrophone(id: string): Promise<void> {
+    this.micId = id;
+    this.flaps.mic.n = 0;
+    return this.settle(true);
   }
 
-  /** Which echo canceller in pure mode: the music-safe one (true) or the browser's. */
-  setMusicEcho(on: boolean): Promise<void> {
-    this.musicEcho = on;
-    return this.setEcho(this.wantEcho);
-  }
-
-  /** A backing track is loaded (or not): on speakers, its echo is taken out of what is sent. */
-  setBacking(on: boolean): Promise<void> {
-    if (on === this.backing) return Promise.resolve();
-    this.backing = on;
-    if (on) engine.ensure();
-    return this.emitAudio();
-  }
-
-  /** The automatic level for music, in pure mode. */
-  setAutoLevel(on: boolean): Promise<void> {
-    this.autoLevel = on;
-    return this.emitAudio();
+  private change(patch: Partial<typeof this.facts>): Promise<void> {
+    this.facts = { ...this.facts, ...patch };
+    return this.settle();
   }
 
   setSoundMode(mode: SoundMode): Promise<void> {
-    const t = this.audio.value;
-    if (mode === this.mode.value && this.browserEcho(mode) === this.trackEcho && t?.readyState === 'live')
-      return Promise.resolve();
-    return this.restartAudio(mode);
+    return this.change({ mode });
   }
 
-  /** Echo cancelling in pure mode on or off: the engine's chain changes (the microphone reopens only where the
-   * browser's echo cancelling stands in). */
-  setEcho(on: boolean): Promise<void> {
-    this.wantEcho = on;
-    const t = this.audio.peek();
-    if (!t || t.readyState !== 'live') return Promise.resolve();
-    if (this.browserEcho(this.mode.peek()) !== this.trackEcho) return this.restartAudio(this.mode.peek());
-    return this.emitAudio();
+  /** The sound plays on speakers (its echo is cancelled in pure sound) or on headphones. */
+  setSpeakers(on: boolean): Promise<void> {
+    return this.change({ speakers: on });
   }
 
-  /** The output in use ('' = the system's default): are those headphones? */
-  setSpeaker(id: string): Promise<void> {
-    this.speakerId = id;
-    return this.checkOutput();
+  /** Which echo canceller in pure sound. */
+  setCanceller(c: Canceller): Promise<void> {
+    return this.change({ canceller: c });
   }
 
-  /** Read the output's name again (after permission, a device plugged in or out). */
-  async checkOutput(): Promise<void> {
-    const { speakers } = await listDevices();
-    const out =
-      speakers.find((d) => d.deviceId === this.speakerId) ??
-      speakers.find((d) => d.deviceId === 'default') ??
-      speakers[0];
-    const label = out?.label ?? '';
-    this.outputLabel.value = label;
-    const known = label ? this.knownOutput(label) : undefined;
-    this.headphones.value = known ? known === 'headphones' : !!out && looksLikeHeadphones(label);
+  /** The automatic level for music, in pure sound. */
+  setAutoLevel(on: boolean): Promise<void> {
+    return this.change({ level: on });
   }
 
-  restartVideo(camId = this.camId, quality = this.quality): Promise<void> {
-    return this.run(async () => {
-      this.camId = camId;
-      this.quality = quality;
-      if (!this.camOn.value) return;
-      // release the current camera first: phones cannot open two at once
-      const old = this.video.value;
-      if (old) old.stop();
-      try {
-        const s = await navigator.mediaDevices.getUserMedia({
-          video: videoConstraints(quality, camId || undefined, this.facing.value),
-        });
-        this.setVideoTrack(s.getVideoTracks()[0]);
-      } catch (e) {
-        this.videoProblem.value = problemOf(e);
-        this.video.value = null;
-        this.picture.stop();
-        void this.emitVideo(null);
-      }
-    });
+  /** A backing track or the metronome plays here: on speakers, its echo is taken out of what is sent. */
+  setPlaysHere(on: boolean): Promise<void> {
+    if (on) engine.ensure();
+    return this.change({ playsHere: on });
   }
 
-  /** Hand the peers the microphone as it should be sent (as captured, or through the echo canceller). */
   /**
    * Hand the peers the microphone as it should be sent. One change at a time, and only the latest pending one: two
-   * running together would both rebuild the engine's chain, and an older one still waiting for the audio context
-   * could finish last and put its stale chain back.
+   * running together would both rebuild the engine's chain, and an older one still waiting for the worklets could
+   * finish last and put its stale chain back.
    */
   private emitAudio(): Promise<void> {
     const n = ++this.emitting;
@@ -382,31 +383,33 @@ export class LocalMedia {
   }
 
   private async doEmit(): Promise<void> {
-    const raw = this.audio.peek();
-    let out = raw;
-    const aec = !!raw && this.engineEcho();
-    const want = {
-      aec,
-      level: !!raw && this.autoLevel && this.mode.peek() === 'pure',
-      // on speakers, a backing track: the browser's echo cancelling does not know it, the engine's does
-      track: !!raw && !aec && this.backing && this.wantEcho && !engine.aecUnavailable.peek(),
-    };
-    try {
-      if (raw) out = await engine.process(raw, want);
-    } catch (e) {
-      console.warn('[sonora] microphone processing failed', e);
-      out = raw;
+    const m = this.micNow.peek();
+    let out = m?.track ?? null;
+    if (m) {
+      const want = chainPlan({ ...this.allFacts(), mode: m.asked.mode }, m.echo);
+      try {
+        out = await engine.process(m.track, want);
+      } catch (e) {
+        console.warn('[sonora] microphone processing failed', e);
+      }
+      // another microphone meanwhile: its own turn comes next
+      if (this.audio.peek() !== m.track) return;
+      this.echo.value = m.echo || (want.voices && out !== m.track && engine.cancelling);
     }
-    this.echo.value = this.trackEcho || (want.aec && out !== raw && engine.cancelling);
+    const before = this.sentAudio.peek();
     this.sentAudio.value = out;
     this.applyMute();
-    this.onTrack('audio', out);
+    if (out !== before) this.onTrack('audio', out);
   }
 
-  /** From any tap: wake the audio engine. When echo cancelling was on but could not start (no tap yet), it starts
-   * now. */
+  /** From any tap: wake the audio engine, if the microphone needs it (browsers start sound only then). */
   unlockAudio(): void {
-    if (engine.ctx || this.engineEcho() || (this.autoLevel && this.mode.peek() === 'pure')) engine.ensure();
+    const m = this.micNow.peek();
+    const f = this.allFacts();
+    const want = m && chainPlan(f, m.echo);
+    // (on a phone, the browser's echo cancelling stands in until this tap: src/media/mic-plan.ts)
+    const waits = !!m && f.mode === 'pure' && f.speakers && musicSafe(f.canceller, f.phone);
+    if (engine.ctx || waits || (want && (want.voices || want.own || want.level))) engine.ensure();
   }
 
   setMicOn(on: boolean): void {
@@ -429,34 +432,171 @@ export class LocalMedia {
     if (processed) sent!.enabled = on;
   }
 
-  /** Camera off releases the camera (its light goes off); on opens it again. */
-  setCamOn(on: boolean): Promise<void> {
-    return this.run(async () => {
-      this.camOn.value = on;
-      if (!on) {
-        const t = this.video.value;
-        this.video.value = null;
-        this.picture.stop();
-        void this.emitVideo(null);
-        t?.stop();
-        return;
-      }
-      try {
-        const s = await navigator.mediaDevices.getUserMedia({
-          video: videoConstraints(this.quality, this.camId || undefined, this.facing.value),
+  // =========================================================================================== output
+
+  /** The output in use ('' = the system's default): are those headphones? */
+  setSpeaker(id: string): Promise<void> {
+    this.speakerId = id;
+    return this.checkOutput();
+  }
+
+  /** Read the output's name again (after permission, a device plugged in or out). */
+  async checkOutput(): Promise<void> {
+    const { speakers } = await listDevices();
+    const out =
+      speakers.find((d) => d.deviceId === this.speakerId) ??
+      speakers.find((d) => d.deviceId === 'default') ??
+      speakers[0];
+    const label = out?.label ?? '';
+    this.outputLabel.value = label;
+    const known = label ? this.knownOutput(label) : undefined;
+    this.headphones.value = known ? known === 'headphones' : !!out && looksLikeHeadphones(label);
+  }
+
+  // =========================================================================================== back again
+
+  /**
+   * Allowed afterwards (from the address bar, after a refusal): the microphone and camera start at once, in the
+   * lobby or in the lesson, without reloading. The camera only if it is wanted (not turned off by hand).
+   */
+  private watchPermissions(): void {
+    if (typeof navigator === 'undefined' || !navigator.permissions?.query) return;
+    for (const name of ['microphone', 'camera'] as PermissionName[]) {
+      void navigator.permissions
+        .query({ name })
+        .then((st) => {
+          st.addEventListener('change', () => {
+            if (st.state === 'granted') this.retryLost(name === 'microphone' ? 'mic' : 'cam', ['denied', 'other']);
+          });
+        })
+        .catch(() => {
+          // a browser that cannot tell (Firefox for the camera): a Retry button stays in the lobby
         });
-        this.setVideoTrack(s.getVideoTracks()[0]);
-      } catch (e) {
-        this.camOn.value = false;
-        this.videoProblem.value = problemOf(e);
-      }
+    }
+  }
+
+  /** A device plugged in, or the page looked at again (a phone call over): what was lost for want of it comes back,
+   * and a microphone that stood in for a missing one gives way to it. */
+  private watchDevices(): void {
+    if (typeof navigator === 'undefined' || typeof document === 'undefined') return;
+    const again = () => {
+      if (document.hidden) return;
+      this.retryLost('mic', ['none', 'busy', 'other']);
+      this.retryLost('cam', ['none', 'busy', 'other']);
+    };
+    document.addEventListener('visibilitychange', again);
+    navigator.mediaDevices?.addEventListener?.('devicechange', () => {
+      again();
+      const m = this.mic.peek();
+      if (m.is !== 'open' || !m.mic.fallback) return;
+      void listDevices().then(({ mics }) => {
+        if (mics.some((d) => d.deviceId === this.micId)) void this.settle(true);
+      });
     });
+  }
+
+  /** It opened and ended at once, for the third time in a row: not to be had now (never an endless loop). */
+  private flapping(what: 'mic' | 'cam'): boolean {
+    const f = this.flaps[what];
+    f.n = Date.now() - f.at < 1000 ? f.n + 1 : 0;
+    return f.n >= 3;
+  }
+
+  private retryLost(what: 'mic' | 'cam', why: MediaProblem[]): void {
+    const st = this[what].peek();
+    if (st.is !== 'lost' || !why.includes(st.why)) return;
+    void (what === 'mic' ? this.settle(true) : this.setCamOn(true));
+  }
+
+  // =========================================================================================== camera
+
+  private async openCamera(id: string, orAny = false): Promise<MediaStreamTrack | MediaProblem> {
+    const get = async (deviceId: string) =>
+      (
+        await navigator.mediaDevices.getUserMedia({
+          video: videoConstraints(this.quality, deviceId || undefined, this.facing.peek()),
+        })
+      ).getVideoTracks()[0];
+    try {
+      return await get(id);
+    } catch (e) {
+      const why = problemOf(e);
+      if (orAny && id && why !== 'denied') {
+        try {
+          return await get('');
+        } catch {
+          // the first problem is the one to tell
+        }
+      }
+      return why;
+    }
+  }
+
+  private setCam(c: MediaStreamTrack | MediaProblem): void {
+    const old = this.video.peek();
+    if (typeof c === 'string') {
+      old?.stop();
+      this.cam.value = { is: 'lost', why: c };
+      this.picture.stop();
+      void this.emitVideo(null);
+      return;
+    }
+    if (c.readyState !== 'live') return this.setCam('busy');
+    c.contentHint = 'motion';
+    this.flaps.cam.at = Date.now();
+    c.addEventListener('ended', () => {
+      // unplugged, or taken by the system: open it again, or whichever camera is there
+      if (this.video.peek() !== c || this.cam.peek().is !== 'open') return;
+      if (this.flapping('cam')) this.setCam('busy');
+      else void this.reopenCamera();
+    });
+    this.cam.value = { is: 'open', track: c };
+    this.lastCamId = c.getSettings().deviceId;
+    this.picture.watch(c);
+    void this.emitVideo(c);
+    if (old && old !== c) old.stop();
+  }
+
+  /** Open the camera (again): another one, another quality. */
+  private reopenCamera(): Promise<void> {
+    const ask = ++this.camAsk;
+    return this.run(async () => {
+      if (ask !== this.camAsk) return;
+      // release the current camera first: phones cannot open two at once
+      const old = this.video.peek();
+      old?.stop();
+      this.cam.value = { is: 'opening', was: old };
+      const next = await this.openCamera(this.camId, true);
+      // turned off, or another one asked for, while it opened
+      if (ask === this.camAsk) this.setCam(next);
+      else if (typeof next !== 'string') next.stop();
+    });
+  }
+
+  /** Use this camera, or this quality (at the next start, while the camera is off). */
+  restartVideo(camId = this.camId, quality = this.quality): Promise<void> {
+    this.camId = camId;
+    this.quality = quality;
+    return this.camOn.peek() ? this.reopenCamera() : Promise.resolve();
+  }
+
+  /** Camera off releases the camera (its light goes off) at once; on opens it again. */
+  setCamOn(on: boolean): Promise<void> {
+    if (on === this.camOn.peek()) return Promise.resolve();
+    if (on) {
+      this.cam.value = { is: 'opening', was: null };
+      return this.reopenCamera();
+    }
+    this.camAsk++;
+    this.video.peek()?.stop();
+    this.cam.value = { is: 'off' };
+    this.picture.stop();
+    return this.emitVideo(null);
   }
 
   /** Front / back camera on phones and tablets. */
   flipCamera(): Promise<void> {
-    this.facing.value = this.facing.value === 'user' ? 'environment' : 'user';
-    this.camId = '';
+    this.facing.value = this.facing.peek() === 'user' ? 'environment' : 'user';
     return this.restartVideo('');
   }
 
@@ -536,50 +676,61 @@ export class LocalMedia {
     }
   }
 
+  private blurWanted = false;
   private blurred: Blurred | null = null;
   private videoGen = 0;
 
   /** Send the camera's picture (or nothing), with its background blurred when asked. */
   private async emitVideo(t: MediaStreamTrack | null): Promise<void> {
     const gen = ++this.videoGen;
-    const old = this.blurred;
-    const plain = () => {
-      this.blurred = null;
-      this.sentVideo.value = t;
-      this.onTrack('video', t);
-      if (old && old.track !== t) old.stop();
+    const send = (track: MediaStreamTrack | null, blurred: Blurred | null) => {
+      const old = this.blurred;
+      this.blurred = blurred;
+      this.sentVideo.value = track;
+      this.onTrack('video', track);
+      if (old !== blurred) old?.stop();
     };
-    if (!t || !this.blur.peek()) {
+    if (!t || !this.blurWanted) {
+      send(t, null);
+      if (!this.blurWanted && this.blur.peek() !== 'slow') this.blur.value = 'off';
       if (t && systemBlur(t)) await setSystemBlur(t, false);
-      return plain();
+      return;
     }
     // the system's own blur, where the camera offers it: nothing to do here
-    if (systemBlur(t) && (await setSystemBlur(t, true))) return plain();
-    try {
-      const b = await Blurred.create(t);
-      if (gen !== this.videoGen) return b.stop();
-      b.onTooSlow = () => {
-        if (this.blurred !== b) return;
-        this.blurTooSlow.value = true;
-        this.blur.value = false;
-        void this.emitVideo(this.video.peek());
-      };
-      this.blurred = b;
-      this.sentVideo.value = b.track;
-      this.onTrack('video', b.track);
-      old?.stop();
-      this.blurFailed.value = false;
-    } catch {
-      this.blurFailed.value = true;
-      if (gen === this.videoGen) plain();
+    if (systemBlur(t) && (await setSystemBlur(t, true))) {
+      if (gen !== this.videoGen) return;
+      send(t, null);
+      this.blur.value = 'on';
+      return;
     }
+    if (gen !== this.videoGen) return;
+    this.blur.value = 'starting';
+    let b: Blurred | null = null;
+    try {
+      b = await Blurred.create(t);
+    } catch (e) {
+      console.warn('[sonora] background blur unavailable', e);
+    }
+    if (gen !== this.videoGen) return b?.stop();
+    if (!b) {
+      send(t, null);
+      this.blur.value = 'failed';
+      return;
+    }
+    b.onTooSlow = () => {
+      if (this.blurred !== b) return;
+      this.blurWanted = false;
+      this.blur.value = 'slow';
+      void this.emitVideo(this.video.peek());
+    };
+    send(b.track, b);
+    this.blur.value = 'on';
   }
 
+  /** Blur the background, or not. Asked again after it was too slow or failed: another try. */
   setBlur(on: boolean): void {
-    // asked again: another try (the machine may be less busy now)
-    if (on) this.blurTooSlow.value = false;
-    if (on === this.blur.peek()) return;
-    this.blur.value = on;
+    if (on === this.blurWanted) return;
+    this.blurWanted = on;
     void this.emitVideo(this.video.peek());
   }
 
@@ -587,21 +738,14 @@ export class LocalMedia {
   async startCameraOnly(quality: VideoQuality): Promise<boolean> {
     this.facing.value = 'environment';
     this.micOn.value = false;
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({
-        video: videoConstraints(quality, undefined, 'environment'),
-        audio: false,
-      });
-      const t = s.getVideoTracks()[0];
-      t.contentHint = 'motion';
-      this.video.value = t;
-      this.camOn.value = true;
-      void this.emitVideo(t);
-      return true;
-    } catch (e) {
-      this.videoProblem.value = problemOf(e);
+    this.quality = quality;
+    this.camId = '';
+    if (!this.supported) {
+      this.setCam(window.isSecureContext ? 'unsupported' : 'insecure');
       return false;
     }
+    await this.reopenCamera();
+    return this.cam.peek().is === 'open';
   }
 
   /** A second camera (e.g. a webcam above the keyboard) on the extra video slot. */
@@ -612,8 +756,7 @@ export class LocalMedia {
       t.contentHint = 'motion';
       this.setExtra(t, 'camera');
       return true;
-    } catch (e) {
-      this.videoProblem.value = problemOf(e);
+    } catch {
       return false;
     }
   }
@@ -648,14 +791,20 @@ export class LocalMedia {
     return this.audio.value?.getSettings().deviceId ?? this.micId;
   }
 
+  /** Release everything (the lesson is over): a device still opening is closed as soon as it opens. */
   stopAll(): void {
+    this.era++;
+    this.camAsk++;
     engine.release();
-    for (const t of [this.audio.value, this.video.value, this.extra.value]) t?.stop();
-    this.audio.value = null;
-    this.video.value = null;
+    this.audio.peek()?.stop();
+    this.video.peek()?.stop();
+    this.mic.value = { is: 'off' };
+    this.cam.value = { is: 'off' };
+    this.sentAudio.value = null;
+    this.echo.value = false;
     this.picture.stop();
-    this.extra.value = null;
-    this.extraKind.value = null;
+    void this.emitVideo(null);
+    this.stopExtra();
   }
 }
 

@@ -633,7 +633,6 @@ export const DE: Record<string, string> = {
   'Nothing is taken out of your microphone: only with headphones, or the others hear themselves and it can howl.':
     'Nichts wird aus deinem Mikrofon herausgerechnet: nur mit Kopfhörern, sonst hören sich die anderen selbst, und es kann pfeifen.',
   'Echo cancelling on speakers': 'Echounterdrückung bei Lautsprechern',
-  'Music-safe (experimental)': 'Musikschonend (experimentell)',
   'Music-safe: your playing is never turned down while the others play, but a little echo may remain, especially on phone or laptop speakers. It learns your room in the first seconds the others play.':
     'Musikschonend: Dein Spiel wird nie leiser gedreht, während die anderen spielen, aber etwas Echo kann bleiben, besonders bei Handy- oder Laptop-Lautsprechern. Sie lernt deinen Raum in den ersten Sekunden, in denen die anderen spielen.',
   'Standard: the browser’s echo cancelling. It removes echo reliably, but turns your playing down a little while the others play. Try Music-safe if your sustained notes sound cut for the others.':
@@ -656,8 +655,8 @@ export const DE: Record<string, string> = {
   'The speakers’ sound is taken out of the microphone, so the others do not hear themselves.':
     'Der Ton der Lautsprecher wird aus dem Mikrofon herausgerechnet, damit die anderen sich nicht selbst hören.',
   'Nothing reaches the microphone: nothing is taken out.': 'Nichts gelangt ins Mikrofon: Nichts wird herausgerechnet.',
-  'Standard: the browser’s, removes echo reliably but turns the playing here down a little while the others play. Music-safe (experimental): never turns the playing down, may leave a little echo on small speakers. A backing track is always taken out.':
-    'Standard: die des Browsers; entfernt Echo zuverlässig, dreht das Spiel hier aber etwas leiser, während die anderen spielen. Musikschonend (experimentell): dreht das Spiel nie leiser, kann bei kleinen Lautsprechern etwas Echo lassen. Eine Begleitspur wird immer herausgerechnet.',
+  'Standard: the browser’s, removes echo reliably but turns the playing here down a little while the others play. Music-safe (the default on phones and tablets): never turns the playing down, may leave a little echo on small speakers. A backing track is always taken out.':
+    'Standard: die des Browsers; entfernt Echo zuverlässig, dreht das Spiel hier aber etwas leiser, während die anderen spielen. Musikschonend (Voreinstellung auf Handys und Tablets): dreht das Spiel nie leiser, kann bei kleinen Lautsprechern etwas Echo lassen. Eine Begleitspur wird immer herausgerechnet.',
   'Others’ notes on': 'Töne der anderen auf',
   'Notes wait for sound': 'Töne warten aufs Mikrofon',
   'their notes wait {ms} ms': 'ihre Töne warten {ms} ms',
@@ -932,4 +931,8 @@ export const DE: Record<string, string> = {
   'Earlier here': 'Hier früher',
   'Later here': 'Hier später',
   'Set by ear: back to what was worked out': 'Nach Gehör eingestellt: zurück zum berechneten Wert',
+  'It is the default on phones and tablets: their own echo cancelling is made for telephone calls, and can take a piano out altogether.':
+    'Auf Handys und Tablets ist das die Voreinstellung: Deren eigene Echounterdrückung ist für Telefonate gemacht und kann ein Klavier ganz verschwinden lassen.',
+  'On phones and tablets it is made for telephone calls, and can take a piano out altogether: Music-safe keeps it.':
+    'Auf Handys und Tablets ist sie für Telefonate gemacht und kann ein Klavier ganz verschwinden lassen: „Musikschonend“ erhält es.',
 };

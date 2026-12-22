@@ -128,7 +128,7 @@ function mine(): View {
     sound: s.sound,
     echo: s.echo,
     echoOn: m.echo.value,
-    musicEcho: s.musicEcho,
+    musicEcho: session.musicSafe.value,
     autoLevel: s.autoLevel,
     playOn: s.midi.playOn,
     send: s.midi.send,
@@ -280,7 +280,7 @@ function Card({ peer }: { peer: PeerView | null }) {
         <Row
           label={t('Echo cancelling')}
           tip={t(
-            'Standard: the browser’s, removes echo reliably but turns the playing here down a little while the others play. Music-safe (experimental): never turns the playing down, may leave a little echo on small speakers. A backing track is always taken out.',
+            'Standard: the browser’s, removes echo reliably but turns the playing here down a little while the others play. Music-safe (the default on phones and tablets): never turns the playing down, may leave a little echo on small speakers. A backing track is always taken out.',
           )}
         >
           <Choice<'std' | 'music'>

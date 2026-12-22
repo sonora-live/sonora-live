@@ -157,15 +157,15 @@ test('MIDI at 200 ms each way: the student’s notes on the teacher’s piano la
   await b.context().close();
 });
 
-for (const musicEcho of [false, true]) {
-  test(`on speakers, the backing track is taken out of the microphone (${musicEcho ? 'music-safe' : 'standard'} echo cancelling)`, async ({
+for (const canceller of ['browser', 'music'] as const) {
+  test(`on speakers, the backing track is taken out of the microphone (${canceller === 'music' ? 'music-safe' : 'standard'} echo cancelling)`, async ({
     browser,
   }) => {
     const net = { up: 40, down: 40 };
     const a = await simPerson(browser, 'Clara', {
       turn: sim.url,
       net,
-      settings: { echo: 'on', musicEcho, autoLevel: false },
+      settings: { echo: 'on', canceller, autoLevel: false },
     });
     const b = await simPerson(browser, 'Leo', { turn: sim.url, net, settings: { echo: 'off' }, hash: await codeOf(a) });
     await linked(a, 1);

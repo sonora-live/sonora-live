@@ -646,11 +646,10 @@ export const FR: Record<string, string> = spaced({
   'Nothing is taken out of your microphone: only with headphones, or the others hear themselves and it can howl.':
     'Rien n’est retiré de votre micro : seulement avec un casque, sinon les autres s’entendent eux-mêmes et cela peut siffler.',
   'Echo cancelling on speakers': 'Annulation d’écho sur haut-parleurs',
-  'Music-safe (experimental)': 'Spéciale musique (expérimentale)',
   'Music-safe: your playing is never turned down while the others play, but a little echo may remain, especially on phone or laptop speakers. It learns your room in the first seconds the others play.':
-    'Spéciale musique : votre jeu n’est jamais atténué quand les autres jouent, mais un peu d’écho peut rester, surtout sur les haut-parleurs d’un téléphone ou d’un ordinateur portable. Elle apprend votre pièce dans les premières secondes où les autres jouent.',
+    'Préserve la musique : votre jeu n’est jamais atténué quand les autres jouent, mais un peu d’écho peut rester, surtout sur les haut-parleurs d’un téléphone ou d’un ordinateur portable. Elle apprend votre pièce dans les premières secondes où les autres jouent.',
   'Standard: the browser’s echo cancelling. It removes echo reliably, but turns your playing down a little while the others play. Try Music-safe if your sustained notes sound cut for the others.':
-    'Standard : l’annulation d’écho du navigateur. Elle retire l’écho de façon fiable, mais atténue un peu votre jeu quand les autres jouent. Essayez Spéciale musique si vos notes tenues paraissent coupées chez les autres.',
+    'Standard : l’annulation d’écho du navigateur. Elle retire l’écho de façon fiable, mais atténue un peu votre jeu quand les autres jouent. Essayez Préserve la musique si vos notes tenues paraissent coupées chez les autres.',
   'Either way, a backing track playing here is always taken out of your microphone.':
     'Dans les deux cas, une piste d’accompagnement jouée ici est toujours retirée de votre micro.',
   'Voice only always uses the browser’s echo cancelling.':
@@ -668,8 +667,8 @@ export const FR: Record<string, string> = spaced({
   'The speakers’ sound is taken out of the microphone, so the others do not hear themselves.':
     'Le son des haut-parleurs est retiré du micro, pour que les autres ne s’entendent pas eux-mêmes.',
   'Nothing reaches the microphone: nothing is taken out.': 'Rien n’atteint le micro : rien n’est retiré.',
-  'Standard: the browser’s, removes echo reliably but turns the playing here down a little while the others play. Music-safe (experimental): never turns the playing down, may leave a little echo on small speakers. A backing track is always taken out.':
-    'Standard : celle du navigateur, retire l’écho de façon fiable mais atténue un peu le jeu ici quand les autres jouent. Spéciale musique (expérimentale) : n’atténue jamais le jeu, peut laisser un peu d’écho sur de petits haut-parleurs. Une piste d’accompagnement est toujours retirée.',
+  'Standard: the browser’s, removes echo reliably but turns the playing here down a little while the others play. Music-safe (the default on phones and tablets): never turns the playing down, may leave a little echo on small speakers. A backing track is always taken out.':
+    'Standard : celle du navigateur, retire l’écho de façon fiable mais atténue un peu le jeu ici quand les autres jouent. Préserve la musique (par défaut sur téléphone et tablette) : n’atténue jamais le jeu, peut laisser un peu d’écho sur de petits haut-parleurs. Une piste d’accompagnement est toujours retirée.',
   'Others’ notes on': 'Notes des autres sur',
   'Notes wait for sound': 'Notes calées sur le son',
   'their notes wait {ms} ms': 'leurs notes attendent {ms} ms',
@@ -944,4 +943,8 @@ export const FR: Record<string, string> = spaced({
   'Earlier here': 'Plus tôt ici',
   'Later here': 'Plus tard ici',
   'Set by ear: back to what was worked out': 'Réglé à l’oreille : revenir au calcul automatique',
+  'It is the default on phones and tablets: their own echo cancelling is made for telephone calls, and can take a piano out altogether.':
+    'Par défaut sur téléphone et tablette : leur propre annulation d’écho est faite pour les appels et peut faire disparaître un piano.',
+  'On phones and tablets it is made for telephone calls, and can take a piano out altogether: Music-safe keeps it.':
+    'Sur téléphone et tablette, elle est faite pour les appels et peut faire disparaître un piano : « Préserve la musique » le garde.',
 });
