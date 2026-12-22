@@ -193,6 +193,16 @@ function placeOf(id: string): Backend {
   return b;
 }
 
+let keptAsked = false;
+/** Ask the browser to keep this site's storage (no eviction under pressure), where it can. Never waited for, and once
+ * a visit: Firefox asks the person, a recording must start at once, and its question in front of the page every
+ * second, for every piece stored, would let nobody press Stop. */
+function keepStorage(): void {
+  if (keptAsked) return;
+  keptAsked = true;
+  void navigator.storage?.persist?.().catch(() => false);
+}
+
 /** a piece that cannot be stored is tried this many times, this far apart (ms) */
 const TRIES = 3;
 const AGAIN_MS = 250;
@@ -216,9 +226,7 @@ export class RecWriter {
 
   /** Make its place (it fails when there is nowhere to write). */
   open(): Promise<void> {
-    // ask the browser to keep this site's storage (no eviction under pressure), where it can; never waited for:
-    // Firefox asks the person, and a recording must start at once
-    void navigator.storage?.persist?.().catch(() => false);
+    keepStorage();
     return (this.opened ??= this.settle());
   }
 

@@ -26,6 +26,8 @@ const h = await vi.hoisted(async () => {
     /** OPFS is refused (a private window) */
     noOpfs: false,
     left: 1e12,
+    /** how often the browser was asked to keep the storage (Firefox asks the person each time) */
+    persistAsked: 0,
     disk: null as any,
     db: fakeIndexedDb(),
     locks: null as any,
@@ -170,7 +172,7 @@ const h = await vi.hoisted(async () => {
           return h.disk;
         },
         estimate: async () => ({ quota: h.left, usage: 0 }),
-        persist: async () => true,
+        persist: async () => (h.persistAsked++, true),
       },
     },
   });
@@ -278,7 +280,7 @@ beforeEach(() => {
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'],
     now: new Date(2026, 10, 13, 18, 5),
   });
-  Object.assign(h, { full: false, noEncoder: false, mute: false, noOpfs: false, left: 1e12, onclick: null });
+  Object.assign(h, { full: false, noEncoder: false, mute: false, noOpfs: false, left: 1e12, onclick: null, persistAsked: 0 });
   h.saved.length = h.toasts.length = h.recorders.length = 0;
 });
 afterEach(() => {
@@ -652,6 +654,17 @@ describe('each person’s own sound', () => {
     peers.value = [person('leo', 'Leo')];
     await rec.start();
     expect(into(mix[0])).toEqual(['mic', 'Leo']);
+  });
+});
+
+describe('the browser’s own questions', () => {
+  it('a recording with everyone’s voice asks once whether its storage may be kept, not at every second', async () => {
+    const { rec, peers } = await tab(true);
+    peers.value = [person('leo', 'Leo')];
+    await rec.start();
+    await wait(5000);
+    expect(h.recorders).toHaveLength(3);
+    expect(h.persistAsked).toBe(1);
   });
 });
 
