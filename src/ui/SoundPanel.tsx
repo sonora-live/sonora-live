@@ -132,7 +132,7 @@ function mine(): View {
     send: watching() ? session.observerPlays.value : s.midi.send,
     device: d.present.value ? d.currentName.value : '',
     headphones: m.headphones.value,
-    mic: m.micOn.value,
+    mic: m.micLive.value,
   };
 }
 

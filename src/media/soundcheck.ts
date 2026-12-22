@@ -8,6 +8,8 @@ import { findSweep, heard, makeSweep } from './soundcheck-core.ts';
 export interface CheckResult {
   /** the microphone heard the sweeps */
   heard: boolean;
+  /** not heard, by a microphone that could not have heard them (its echo cancelled, or silent): that says nothing */
+  unsure: boolean;
   /** the round trip out of the speakers and back through the microphone (ms), when heard */
   roundTripMs: number | null;
   /** how clearly (0..1) */
@@ -19,9 +21,16 @@ export interface CheckResult {
 const LEVEL = 0.35;
 const RECORD_S = 1.6;
 
+/** the audio context answers within this time when it can start (a phone in a call never answers) */
+const START_MS = 1500;
+
+/** The check could not be made: no sound can be played now. */
+export class NoSound extends Error {}
+
 /**
  * Play the sweeps into `out` and listen with microphone `micId` (opened for the check, with no processing: echo
- * cancelling would remove the very sound it listens for).
+ * cancelling would remove the very sound it listens for. A browser may process it all the same, when the microphone
+ * is open for something else too: see LocalMedia.apart).
  */
 export async function runSoundCheck(ctx: AudioContext, out: AudioNode, micId?: string): Promise<CheckResult> {
   const stream = await navigator.mediaDevices.getUserMedia({
@@ -32,7 +41,21 @@ export async function runSoundCheck(ctx: AudioContext, out: AudioNode, micId?: s
       autoGainControl: false,
     },
   });
-  if (ctx.state !== 'running') await ctx.resume().catch(() => {});
+  try {
+    if (ctx.state !== 'running')
+      await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, START_MS))]);
+    if (ctx.state !== 'running') throw new NoSound('the audio context does not start');
+    const { played, recorded } = await playAndRecord(ctx, out, stream);
+    // (newer browsers say 'all' or 'remote-only' instead of true)
+    const given = stream.getAudioTracks()[0].getSettings().echoCancellation as boolean | string | undefined;
+    return find(played, recorded, ctx.sampleRate, given !== undefined && given !== false);
+  } finally {
+    for (const tr of stream.getTracks()) tr.stop();
+  }
+}
+
+/** The sweeps as played, and what the microphone heard meanwhile, on one clock. */
+async function playAndRecord(ctx: AudioContext, out: AudioNode, stream: MediaStream) {
   const mic = ctx.createMediaStreamSource(stream);
   const rate = ctx.sampleRate;
   const sweep = makeSweep(rate);
@@ -64,14 +87,13 @@ export async function runSoundCheck(ctx: AudioContext, out: AudioNode, micId?: s
     sources.push(s);
   }
   await new Promise((r) => setTimeout(r, RECORD_S * 1000));
-  for (const s of sources) s.disconnect();
-  level.disconnect();
-  mic.disconnect();
-  merger.disconnect();
-  proc.disconnect();
-  sink.disconnect();
-  for (const tr of stream.getTracks()) tr.stop();
+  for (const n of [...sources, level, mic, merger, proc, sink]) n.disconnect();
+  return { played: ref, recorded: rec };
+}
 
+/** What the recording says (`cancelled`: the browser took the speakers' sound out of it). */
+export function find(played: Float32Array[], recorded: Float32Array[], rate: number, cancelled: boolean): CheckResult {
+  const sweep = makeSweep(rate);
   const join = (parts: Float32Array[]) => {
     const n = parts.reduce((a, p) => a + p.length, 0);
     const outBuf = new Float32Array(n);
@@ -82,8 +104,8 @@ export async function runSoundCheck(ctx: AudioContext, out: AudioNode, micId?: s
     }
     return outBuf;
   };
-  const r = join(ref);
-  const m = join(rec);
+  const r = join(played);
+  const m = join(recorded);
   // where each sweep starts in the reference (exactly), then where it is in what the microphone heard
   const starts: number[] = [];
   for (let i = 0; i < r.length && starts.length < 2; i++) {
@@ -92,6 +114,9 @@ export async function runSoundCheck(ctx: AudioContext, out: AudioNode, micId?: s
       i += sweep.length + Math.floor(rate * 0.2);
     }
   }
+  if (!starts.length) throw new NoSound('the audio context stopped');
+  // Not heard says "headphones" only of a microphone that would have heard. (A real one is never perfectly silent.)
+  const unsure = cancelled || !m.some((x) => x !== 0);
   const found = starts.map((s) => findSweep(sweep, m, s, rate, 0.45));
   const sweeps = found.map((f) => ({
     ms: Math.round(f.lag * 10000) / 10,
@@ -99,15 +124,16 @@ export async function runSoundCheck(ctx: AudioContext, out: AudioNode, micId?: s
     prominence: Math.round(f.prominence),
   }));
   const ok = found.filter(heard);
-  if (ok.length < found.length || !found.length) {
-    return { heard: false, roundTripMs: null, strength: Math.max(0, ...found.map((f) => f.strength)), sweeps };
+  if (ok.length < found.length) {
+    return { heard: false, unsure, roundTripMs: null, strength: Math.max(0, ...found.map((f) => f.strength)), sweeps };
   }
   // both sweeps agree (within 6 ms: capture can shift by an audio block, ~3 ms): a real echo, not a coincidence
   const lags = ok.map((f) => f.lag * 1000);
   if (Math.max(...lags) - Math.min(...lags) > 6)
-    return { heard: false, roundTripMs: null, strength: Math.min(...ok.map((f) => f.strength)), sweeps };
+    return { heard: false, unsure, roundTripMs: null, strength: Math.min(...ok.map((f) => f.strength)), sweeps };
   return {
     heard: true,
+    unsure: false,
     roundTripMs: Math.round((lags.reduce((a, b) => a + b, 0) / lags.length) * 10) / 10,
     strength: Math.min(...ok.map((f) => f.strength)),
     sweeps,

@@ -6,6 +6,7 @@ import { useState } from 'preact/hooks';
 import { AudioWaveform, Headphones, Volume2 } from 'lucide-preact';
 import { session } from '../app/session.ts';
 import { t } from '../app/i18n.ts';
+import { NoSound } from '../media/soundcheck.ts';
 
 type Phase =
   | { k: 'idle' }
@@ -14,7 +15,8 @@ type Phase =
   | { k: 'headphones' }
   | { k: 'measured'; ms: number | null; extra: number | null }
   | { k: 'unheard' }
-  | { k: 'failed' };
+  | { k: 'unsure' }
+  | { k: 'failed'; why: 'microphone' | 'sound' };
 
 /** `compact` (the lobby): the button alone until there is a result; what it does is in its tooltip. */
 export function SoundCheckButton({ compact = false }: { compact?: boolean } = {}) {
@@ -23,11 +25,12 @@ export function SoundCheckButton({ compact = false }: { compact?: boolean } = {}
     setPhase({ k: 'running', mode });
     try {
       const r = await session.soundCheck(mode);
-      if (mode === 'detect')
+      if (r.unsure) setPhase({ k: 'unsure' });
+      else if (mode === 'detect')
         setPhase(r.heard ? { k: 'speakers', ms: r.roundTripMs, extra: r.extraMs } : { k: 'headphones' });
       else setPhase(r.heard ? { k: 'measured', ms: r.roundTripMs, extra: r.extraMs } : { k: 'unheard' });
-    } catch {
-      setPhase({ k: 'failed' });
+    } catch (e) {
+      setPhase({ k: 'failed', why: e instanceof NoSound ? 'sound' : 'microphone' });
     }
   };
   const busy = phase.k === 'running';
@@ -86,7 +89,11 @@ export function SoundCheckButton({ compact = false }: { compact?: boolean } = {}
             : t('Headphones: no more delay than the browser says.'))}
         {phase.k === 'unheard' &&
           t('Still nothing: hold the earcup closer to the microphone, turn the volume up, and try again.')}
-        {phase.k === 'failed' && t('The microphone could not be opened for the check.')}
+        {phase.k === 'unsure' && t('The check could not tell. Please choose yourself: headphones or speakers.')}
+        {phase.k === 'failed' &&
+          (phase.why === 'sound'
+            ? t('No sound can be played for the check right now. Try again in a moment.')
+            : t('The microphone could not be opened for the check.'))}
       </p>
     </div>
   );

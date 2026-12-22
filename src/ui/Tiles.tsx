@@ -238,7 +238,11 @@ export function SelfPip() {
         </div>
       )}
       <div class="pip-label">
-        {media.micOn.value ? <LevelBars level={session.meter.level} n={4} /> : <MicOff size={13} color="var(--red)" />}
+        {media.micLive.value ? (
+          <LevelBars level={session.meter.level} n={4} />
+        ) : (
+          <MicOff size={13} color="var(--red)" />
+        )}
         {t('You')}
       </div>
       {isMobile && media.camOn.value && (

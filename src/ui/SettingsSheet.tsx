@@ -26,6 +26,7 @@ import { AUDIO_QUALITY, VIDEO_QUALITY, type AudioQuality, type VideoQuality } fr
 import { canPickSpeaker, listDevices, type DeviceLists } from '../media/local.ts';
 import { hasBuiltInTurn } from '../net/ice.ts';
 import { LevelBars, Rich, Seg, Sheet, ToggleRow } from './common.tsx';
+import { pickMicrophone } from './devices.ts';
 import { SoundCheck } from './SoundCheck.tsx';
 import { SoundCheckButton } from './Check.tsx';
 import { midiSyncTip } from './SoundPanel.tsx';
@@ -302,11 +303,7 @@ function AudioTab({ devices }: { devices: DeviceLists }) {
         <select
           class="select"
           value={media.microphoneId}
-          onChange={(e) => {
-            const id = (e.currentTarget as HTMLSelectElement).value;
-            update({ micId: id });
-            void media.setMicrophone(id);
-          }}
+          onChange={(e) => void pickMicrophone((e.currentTarget as HTMLSelectElement).value)}
           aria-label={t('Microphone')}
         >
           {devices.mics.map((d, i) => (
@@ -315,7 +312,7 @@ function AudioTab({ devices }: { devices: DeviceLists }) {
         </select>
         <div style="display:flex;align-items:center;gap:10px;color:var(--text-2);font-size:13.5px">
           <Mic size={16} />
-          <LevelBars level={session.meter.level} clipping={session.meter.clipping} on={media.micOn.value} n={12} />
+          <LevelBars level={session.meter.level} clipping={session.meter.clipping} on={media.micLive.value} n={12} />
           <span>{media.stereo.value ? t('Stereo input') : t('Mono input')}</span>
         </div>
         {clipping && (
@@ -383,7 +380,7 @@ function AudioTab({ devices }: { devices: DeviceLists }) {
 function VideoTab({ devices }: { devices: DeviceLists }) {
   const s = settings.value;
   const media = session.media;
-  const extra = media.extraKind.value;
+  const extra = media.extra.value.is;
   const [second, setSecond] = useState('');
   return (
     <>

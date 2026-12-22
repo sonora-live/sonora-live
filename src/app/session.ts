@@ -33,7 +33,7 @@ import { Metronome } from './metronome.ts';
 import { Recorder } from './recorder.ts';
 import { SharedVideo } from './youtube.ts';
 import { MAX_SCORE_BYTES, Score, type ScoreMeta } from './score.ts';
-import { runSoundCheck, type CheckResult } from '../media/soundcheck.ts';
+import { NoSound, runSoundCheck, type CheckResult } from '../media/soundcheck.ts';
 import { bumpTitle, buzz, chime, setTitleRoom, systemNotify, toast, unlockChimes } from './notify.ts';
 import { settings, tabId, update, updateMidi, type EchoSetting, type Settings, type SoundSetting } from './settings.ts';
 import type { PlayOn } from '../midi/hub.ts';
@@ -185,9 +185,8 @@ export class Session {
     peers: () => this.peers.value,
     camera: () => (this.media.camOn.value ? this.media.sentVideo.value : null),
     extra: () => {
-      const tr = this.media.extra.value;
-      const kind = this.media.extraKind.value;
-      return tr && kind ? { track: tr, kind } : null;
+      const x = this.media.extra.value;
+      return x.is === 'off' ? null : { track: x.track, kind: x.is };
     },
     mic: () => (this.media.micOn.value ? (this.media.sentAudio.value ?? this.media.audio.value) : null),
     screenSound: () => (this.media.screenThroughEngine ? null : this.media.screenAudio.value),
@@ -827,7 +826,7 @@ export class Session {
       tracks: {
         audio: this.media.sentAudio.peek() ?? this.media.audio.peek(),
         video: this.media.sentVideo.peek(),
-        extra: this.media.extra.peek(),
+        extra: this.media.extraTrack.peek(),
         screenAudio: this.media.screenAudio.peek(),
       },
       streams: {
@@ -1075,10 +1074,11 @@ export class Session {
   private stateMessage(): Record<string, unknown> {
     const m = this.media;
     const d = this.midi.devices;
+    const extra = m.extra.peek().is;
     const state: RemoteState = {
       mic: m.micOn.peek() && !!m.audio.peek(),
       cam: m.camOn.peek() && !!m.video.peek(),
-      extra: m.extra.peek() ? m.extraKind.peek() : null,
+      extra: extra === 'off' ? null : extra,
       screenSound: !!m.screenAudio.peek(),
       sound: m.mode.peek(),
       stereo: m.stereo.peek(),
@@ -1615,7 +1615,7 @@ export class Session {
 
   /**
    * The sound check: sweeps from the speakers, heard or not by the microphone. `detect`: heard means speakers,
-   * not heard headphones (remembered for this output, as if answered). `headphones`: headphones held against the
+   * not heard headphones (remembered for this output, as if answered), unless it could not tell (`unsure`). `headphones`: headphones held against the
    * microphone, to measure their delay (Bluetooth). When heard, the delay beyond what the browser reports is
    * remembered for this output and microphone, and told to the others: what they play in time with this side
    * waits for it.
@@ -1639,9 +1639,10 @@ export class Session {
 
   private async runCheck(mode: 'detect' | 'headphones' | 'measure'): Promise<CheckResult & { extraMs: number | null }> {
     const ctx = engine.ensure();
-    if (!ctx || !engine.out) throw new Error('no audio');
+    const out = engine.out;
+    if (!ctx || !out) throw new NoSound('no audio context');
     const micId = this.media.audio.peek()?.getSettings().deviceId || settings.peek().micId || undefined;
-    const r = await runSoundCheck(ctx, engine.out, micId);
+    const r = await this.media.apart(() => runSoundCheck(ctx, out, micId));
     let extraMs: number | null = null;
     if (r.heard && r.roundTripMs !== null) {
       const st = (this.media.audio.peek()?.getSettings() ?? {}) as MediaTrackSettings & { latency?: number };
@@ -1649,7 +1650,7 @@ export class Session {
       extraMs = Math.max(0, Math.round(r.roundTripMs - said));
       update({ calibration: { ...settings.peek().calibration, [this.deviceKey()]: extraMs } });
     }
-    if (mode === 'detect') this.setListening(r.heard ? 'speakers' : 'headphones');
+    if (mode === 'detect' && !r.unsure) this.setListening(r.heard ? 'speakers' : 'headphones');
     else if (mode === 'headphones' && r.heard) this.setListening('headphones');
     // `measure` (on speakers, by itself): the delay only; not heard (the volume down) changes nothing
     return { ...r, extraMs };

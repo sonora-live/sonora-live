@@ -376,83 +376,60 @@ function MetronomePanel() {
 
 const REFERENCES = [415, 430, 432, 435, 438, 440, 441, 442, 443, 444, 446];
 
+/** Tell the pitch heard through `track` whenever it changes (null: none). Returns how to stop. */
+function listenTo(track: MediaStreamTrack, tell: (hz: number | null) => void): () => void {
+  const ctx = engine.ensure();
+  if (!ctx) return () => {};
+  const src = ctx.createMediaStreamSource(new MediaStream([track]));
+  const an = ctx.createAnalyser();
+  an.fftSize = 4096;
+  src.connect(an);
+  const buf = new Float32Array(an.fftSize);
+  const steady = new Steady();
+  let frame = 0;
+  let last = -Infinity;
+  let was: number | null = null;
+  const loop = (now: number) => {
+    frame = requestAnimationFrame(loop);
+    if (now - last < LISTEN_EVERY_MS) return;
+    last = now;
+    an.getFloatTimeDomainData(buf);
+    const hz = steady.hear(detectPitch(buf, ctx.sampleRate, 40, 2100), now);
+    if (hz === was) return;
+    was = hz;
+    tell(hz);
+  };
+  loop(performance.now());
+  return () => {
+    cancelAnimationFrame(frame);
+    src.disconnect();
+  };
+}
+
 /** Listens to this side's microphone and shows the nearest note and how far off it is. */
 function TunerPanel() {
   const a4 = settings.value.tunerA4;
-  const mic = session.media.audio.value;
+  const media = session.media;
   const [hz, setHz] = useState<number | null>(null);
   const reading = hz === null ? null : nearestNote(hz, a4);
-  /** the microphone could not be opened for the tuner (blocked, or none) */
-  const [noMic, setNoMic] = useState(false);
+  /** there is no microphone (blocked, or none) */
+  const noMic = !!media.audioProblem.value;
   useEffect(() => {
-    let alive = true;
     let stop = () => {};
-    // (what was heard through another microphone is over)
-    setHz(null);
-    const listen = (track: MediaStreamTrack, own: boolean) => {
-      const ctx = engine.ensure();
-      if (!ctx || !alive) {
-        if (own) track.stop();
-        return;
-      }
-      const src = ctx.createMediaStreamSource(new MediaStream([track]));
-      const an = ctx.createAnalyser();
-      an.fftSize = 4096;
-      src.connect(an);
-      const buf = new Float32Array(an.fftSize);
-      const steady = new Steady();
-      let frame = 0;
-      let last = -Infinity;
-      let was: number | null = null;
-      const loop = (now: number) => {
-        frame = requestAnimationFrame(loop);
-        if (now - last < LISTEN_EVERY_MS) return;
-        last = now;
-        an.getFloatTimeDomainData(buf);
-        const hz = steady.hear(detectPitch(buf, ctx.sampleRate, 40, 2100), now);
-        if (hz === was) return;
-        was = hz;
-        setHz(hz);
-      };
-      loop(performance.now());
-      stop = () => {
-        cancelAnimationFrame(frame);
-        src.disconnect();
-        track.stop();
-      };
-    };
-    if (mic && mic.readyState === 'live') {
-      // a copy of the lesson's microphone that keeps running even while muted (the tuner listens; nothing is sent)
-      const copy = mic.clone();
-      copy.enabled = true;
-      setNoMic(false);
-      listen(copy, true);
-    } else {
-      // no microphone in the lesson (none chosen, or it stopped): the tuner opens it for itself, unprocessed
-      navigator.mediaDevices
-        ?.getUserMedia({
-          audio: {
-            deviceId: settings.peek().micId ? { ideal: settings.peek().micId } : undefined,
-            echoCancellation: false,
-            noiseSuppression: false,
-            autoGainControl: false,
-          },
-        })
-        .then(
-          (st) => {
-            setNoMic(false);
-            const tr = st.getAudioTracks()[0];
-            if (alive && tr) listen(tr, true);
-            else st.getTracks().forEach((x) => x.stop());
-          },
-          () => alive && setNoMic(true),
-        );
-    }
+    // a copy of the lesson's microphone, which goes on while muted (the tuner listens; nothing is sent)
+    const end = media.listen((track) => {
+      stop();
+      // (what was heard through another microphone is over)
+      setHz(null);
+      stop = track ? listenTo(track, setHz) : () => {};
+    });
+    // lost before: asked for once more, now that it is needed
+    if (media.audioProblem.peek()) void media.retryMicrophone();
     return () => {
-      alive = false;
+      end();
       stop();
     };
-  }, [mic]);
+  }, []);
   const cents = reading?.cents ?? 0;
   const inTune = !!reading && Math.abs(cents) <= 5;
   return (

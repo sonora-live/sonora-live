@@ -1,0 +1,241 @@
+// The microphone in the whole session (src/media/local.ts): lost and found again, chosen while another app has it,
+// silenced by the system, listened to by the tuner, given to the sound check. What a musician would notice of it.
+
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Settings } from '../../src/app/settings.ts';
+import { App, type Visitor } from './support/app.ts';
+import { audioGlobals, FakeContext } from './support/audio.ts';
+import type { Track } from './support/browser.ts';
+import { pass } from './support/pages.ts';
+
+afterEach(() => App.over());
+
+const LAPTOP = { deviceId: 'default', label: 'Laptop' };
+const INTERFACE = { deviceId: 'interface', label: 'Interface' };
+/** Chrome on a phone: everybody who opens the microphone shares one capture */
+const PHONE: Partial<Visitor['tab']> = {
+  userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 7) Chrome/140.0.0.0 Mobile Safari/537.36',
+  oneCapture: true,
+};
+
+/** the speakers' delay is known: no sound check by itself in the middle of a test */
+const KNOWN = { 'Speakers|Laptop': 0, 'Speakers|Interface': 0 };
+
+async function alone(settings: Partial<Settings> = {}, browser: Partial<Visitor['tab']> = {}) {
+  const app = new App();
+  audioGlobals();
+  const ana = await app.enter(
+    'Ana',
+    '',
+    { calibration: KNOWN, ...settings },
+    { AudioContext: FakeContext, mics: [LAPTOP], ...browser },
+  );
+  await pass(3000);
+  return { app, ana, media: ana.session.media, tab: ana.tab };
+}
+
+/** what the browser does to the microphone in use */
+const cancelled = (v: Visitor) => v.tab.open.map((t) => t.settings.echoCancellation);
+const names = (v: Visitor) => v.tab.open.map((t) => t.label);
+
+describe('another microphone', () => {
+  it('that another app has: the present one stays in use, and the reason is given', async () => {
+    const { ana, media, tab } = await alone({ micId: 'interface' }, { mics: [LAPTOP, INTERFACE] });
+    expect(names(ana)).toEqual(['Interface']);
+    tab.mics.push({ deviceId: 'usb', label: 'USB', busy: true });
+    let said: unknown;
+    void ana.do((s) => s.media.setMicrophone('usb')).then((r) => (said = r));
+    await pass(5000);
+    expect(said).toBe('busy');
+    expect(names(ana)).toEqual(['Interface']);
+    expect(media.audioProblem.peek()).toBeNull();
+  });
+
+  it('that is unplugged: the computer’s own stands in, until it is back', async () => {
+    const { ana, tab } = await alone({ micId: 'interface' }, { mics: [LAPTOP, INTERFACE] });
+    const [track] = tab.open;
+    tab.devices(ana.page, (t) => t.mics.pop());
+    ana.page.run(() => track.end());
+    await pass(1000);
+    expect(names(ana)).toEqual(['Laptop']);
+    tab.devices(ana.page, (t) => t.mics.push(INTERFACE));
+    await pass(1000);
+    expect(names(ana)).toEqual(['Interface']);
+  });
+
+  it('chosen last time, and another app has it now: said, and not another one in its place', async () => {
+    const { ana, media } = await alone({ micId: 'interface' }, { mics: [LAPTOP, { ...INTERFACE, busy: true }] });
+    expect(names(ana)).toEqual([]);
+    expect(media.audioProblem.peek()).toBe('busy');
+  });
+});
+
+describe('a microphone that was lost', () => {
+  it('a phone that needs a second to let go of it: heard again, without a word', async () => {
+    const app = new App();
+    audioGlobals();
+    // (entering starts the app's own echo cancelling: the microphone is opened again, untouched)
+    const browser = { ...PHONE, AudioContext: FakeContext, mics: [LAPTOP], lettingGoMs: 1000 };
+    const ana = await app.open('Ana', '', { calibration: KNOWN }, browser);
+    const told: unknown[] = [];
+    ana.do((s) => s.media.audioProblem.subscribe((p) => told.push(p)));
+    void ana.do((s) => s.enter());
+    await pass(5000);
+    expect(cancelled(ana)).toEqual([false]);
+    expect(told).toEqual([null]);
+  });
+
+  it('taken by another app: said once it is sure, and the button offers to unmute', async () => {
+    const { ana, media, tab } = await alone();
+    const [track] = tab.open;
+    tab.mics[0] = { ...LAPTOP, busy: true };
+    ana.page.run(() => track.end());
+    await pass(200);
+    expect([media.audioProblem.peek(), media.micLive.peek()]).toEqual([null, true]); // (tried again in a moment)
+    await pass(3000);
+    expect([media.audioProblem.peek(), media.micLive.peek()]).toEqual(['busy', false]);
+    tab.mics[0] = LAPTOP;
+    ana.do((s) => s.media.setMicOn(true)); // the button
+    await pass(500);
+    expect(names(ana)).toEqual(['Laptop']);
+    expect([media.audioProblem.peek(), media.micLive.peek()]).toEqual([null, true]);
+  });
+
+  it('is not asked for again and again', async () => {
+    const { ana, tab } = await alone();
+    const [track] = tab.open;
+    tab.mics[0] = { ...LAPTOP, busy: true };
+    let asked = 0;
+    const devices = ana.page.run(() => navigator.mediaDevices);
+    const real = devices.getUserMedia;
+    devices.getUserMedia = (c) => (asked++, real(c));
+    ana.page.run(() => track.end());
+    await pass(60_000);
+    expect(asked).toBe(2);
+  });
+
+  it('left in the moment before it is tried again: nothing opens', async () => {
+    const { ana, tab } = await alone();
+    const [track] = tab.open;
+    tab.mics[0] = { ...LAPTOP, busy: true };
+    ana.page.run(() => track.end());
+    await pass(200);
+    tab.mics[0] = LAPTOP;
+    ana.do((s) => s.leave());
+    await pass(5000);
+    expect(tab.using).toEqual([]);
+  });
+});
+
+describe('a microphone the system silences', () => {
+  const silence = (v: Visitor, on: boolean) => v.page.run(() => v.tab.open[0].silence(on));
+
+  it('for a moment: not a word; for longer: said, until it is given back', async () => {
+    const { ana, media } = await alone();
+    silence(ana, true);
+    await pass(1000);
+    silence(ana, false);
+    await pass(5000);
+    expect(media.micSilent.peek()).toBe(false);
+    silence(ana, true);
+    await pass(4000);
+    expect(media.micSilent.peek()).toBe(true);
+    silence(ana, false);
+    expect(media.micSilent.peek()).toBe(false);
+  });
+
+  it('while the page is in the background: only if it stays so once it is looked at', async () => {
+    const { ana, media } = await alone();
+    ana.hide();
+    silence(ana, true);
+    await pass(60_000);
+    ana.back();
+    await pass(1000);
+    expect(media.micSilent.peek()).toBe(false);
+    await pass(3000);
+    expect(media.micSilent.peek()).toBe(true);
+  });
+
+  it('asked for again, it is another one, not a copy of the silent one', async () => {
+    const { ana, media, tab } = await alone();
+    const [track] = tab.open;
+    silence(ana, true);
+    await pass(4000);
+    ana.do((s) => void s.media.retryMicrophone());
+    await pass(500);
+    expect(tab.open).toHaveLength(1);
+    expect(tab.open[0]).not.toBe(track);
+    expect(media.micSilent.peek()).toBe(false);
+  });
+});
+
+describe('the tuner', () => {
+  it('open on a phone while the echo cancelling changes: the lesson gets what it asked for, the tuner goes on', async () => {
+    const { ana, tab } = await alone({ canceller: 'browser' }, PHONE);
+    expect(cancelled(ana)).toEqual([true]);
+    const given: (Track | null)[] = [];
+    const end = ana.do((s) => s.media.listen((t) => given.push(t as unknown as Track | null)));
+    ana.do((s) => s.setListening('headphones'));
+    await pass(1000);
+    expect(cancelled(ana)).toEqual([false, false]);
+    expect(given.map((t) => t?.readyState)).toEqual(['ended', undefined, 'live']);
+    ana.page.run(end);
+    expect(tab.open).toHaveLength(1);
+  });
+
+  it('hears a muted microphone, and lets go of it when the lesson is left', async () => {
+    const { ana, tab } = await alone();
+    ana.do((s) => s.media.setMicOn(false));
+    let heard: MediaStreamTrack | null = null;
+    ana.do((s) => s.media.listen((t) => (heard = t)));
+    expect(heard).toMatchObject({ readyState: 'live', enabled: true });
+    ana.do((s) => s.leave());
+    await pass(1000);
+    expect(heard).toBeNull();
+    expect(tab.using).toEqual([]);
+  });
+});
+
+describe('the sound check on a phone', () => {
+  /** the check opens the microphone for itself, unprocessed, and keeps it for two seconds */
+  const check = (v: Visitor, seen: unknown[], fails = false) =>
+    v.do((s) =>
+      s.media.apart(async () => {
+        const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false } });
+        seen.push(st.getAudioTracks()[0].getSettings().echoCancellation);
+        await new Promise((r) => setTimeout(r, 2000));
+        st.getTracks().forEach((t) => t.stop());
+        if (fails) throw new Error('no sound');
+      }),
+    );
+
+  it('hears the speakers although the lesson’s microphone cancels their echo, which is as before afterwards', async () => {
+    for (const fails of [false, true]) {
+      const { ana } = await alone({ canceller: 'browser' }, PHONE);
+      const seen: unknown[] = [];
+      void check(ana, seen, fails).catch(() => {});
+      await pass(1000);
+      expect(seen).toEqual([false]);
+      expect(cancelled(ana)).toEqual([false]);
+      await pass(2000);
+      expect(cancelled(ana)).toEqual([true]);
+      App.over();
+    }
+  });
+
+  it('the lesson left meanwhile: the microphone is not opened again', async () => {
+    const { ana, tab } = await alone({ canceller: 'browser' }, PHONE);
+    void check(ana, []).catch(() => {});
+    await pass(1000);
+    ana.do((s) => s.leave());
+    await pass(5000);
+    expect(tab.using).toEqual([]);
+  });
+
+  it('on a computer, the others go on hearing the microphone', async () => {
+    const { ana } = await alone({ canceller: 'browser' });
+    void check(ana, []).catch(() => {});
+    await pass(1000);
+    expect(cancelled(ana)).toEqual([true, false]);
+  });
+});

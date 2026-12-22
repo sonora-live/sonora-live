@@ -958,4 +958,12 @@ export const ES: Record<string, string> = {
     'Se eliminaron {n} grabaciones antiguas para hacer sitio a esta',
   'Only spare copies kept here are removed: the files you saved stay where they are.':
     'Solo se eliminan las copias de reserva guardadas aquí: los archivos que guardaste siguen donde están.',
+  'The others do not hear you': 'Los demás no te oyen',
+  'Your system has silenced the microphone: a call, another app, or a key that mutes it.':
+    'El sistema ha silenciado el micrófono: una llamada, otra app o una tecla que lo silencia.',
+  'Stay muted': 'Seguir en silencio',
+  'The check could not tell. Please choose yourself: headphones or speakers.':
+    'La prueba no ha podido saberlo. Elige tú: auriculares o altavoces.',
+  'No sound can be played for the check right now. Try again in a moment.':
+    'Ahora mismo no se puede reproducir sonido para la prueba. Inténtalo de nuevo en un momento.',
 };

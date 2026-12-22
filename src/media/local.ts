@@ -6,6 +6,12 @@
 //   off ──start──► opening ──► open ──another device, other processing, unplugged──► opening
 //                     └──► lost (refused, busy, missing) ──allowed, plugged in, back on the page, asked again──► opening
 //
+// A microphone that is open can be `silent`: the system gives nothing of it (a call, a mute key). One that is `lost`
+// because something else had it is tried `again` by itself, once, a moment later: a phone needs that moment to let go
+// of a microphone that was just closed. What the person is told (`audioProblem`) waits for the answer.
+//
+// The second picture sent beside the camera's (`extra`): off, a shared screen, or another camera.
+//
 // How the microphone should be opened and processed is decided in src/media/mic-plan.ts from the facts (`facts`);
 // every setter here changes a fact and calls `settle`, which brings the device to the plan: the microphone is
 // reopened only when the capture must change, else only its processing does.
@@ -16,7 +22,7 @@ import { PictureWatch } from './picture.ts';
 import { engine } from './engine.ts';
 import { audioConstraints, videoConstraints, type SoundMode, type VideoQuality } from './constraints.ts';
 import { capturePlan, chainPlan, musicSafe, type Canceller, type Capture, type MicFacts } from './mic-plan.ts';
-import { isMobile } from '../app/platform.ts';
+import { browser, isMobile } from '../app/platform.ts';
 import type { Slot } from '../net/peer.ts';
 
 export type MediaProblem = 'denied' | 'none' | 'busy' | 'insecure' | 'unsupported' | 'other';
@@ -43,18 +49,39 @@ export interface OpenMic {
   echo: boolean;
 }
 
-/** `was`: what is in use until the new one opens (its track may be stopped already: other processing needs that). */
+/**
+ * `was`: what is in use until the new one opens (its track may be stopped already: other processing needs that).
+ * `silent`: the system has silenced it, for longer than a moment. `again`: tried once more by itself, very soon.
+ */
 export type MicState =
   | { is: 'off' }
   | { is: 'opening'; was: OpenMic | null }
-  | { is: 'open'; mic: OpenMic }
-  | { is: 'lost'; why: MediaProblem };
+  | { is: 'open'; mic: OpenMic; silent: boolean }
+  | { is: 'lost'; why: MediaProblem; again: boolean };
 
 export type CamState =
   | { is: 'off' }
   | { is: 'opening'; was: MediaStreamTrack | null }
   | { is: 'open'; track: MediaStreamTrack }
   | { is: 'lost'; why: MediaProblem };
+
+/** The second picture this side sends. */
+export type ExtraState =
+  | { is: 'off' }
+  | { is: 'screen'; track: MediaStreamTrack }
+  | { is: 'camera'; track: MediaStreamTrack };
+
+/**
+ * Whoever opens the microphone here shares one capture, and one processing, with everyone who has it open: Chrome on
+ * a phone gives the second one what the first asked for (echo cancelling included), and in Safari what the second one
+ * asks for holds for the first too, from then on.
+ */
+const ONE_CAPTURE = isMobile || browser === 'safari';
+
+/** a microphone something else had is tried again after this long */
+const AGAIN_MS = 1500;
+/** a microphone silenced by the system for this long is said to be (phones silence it for moments) */
+const SILENT_MS = 3000;
 
 /**
  * The background blur: wanted and working (`on`, by the app or by the system's own), on its way, or why it is not:
@@ -74,8 +101,9 @@ async function openMicrophone(asked: Capture, id: string): Promise<OpenMic | Med
     return await get(id);
   } catch (e) {
     const why = problemOf(e);
-    // a device that is gone: the default one instead (not when refused: the browser would ask again)
-    if (id && why !== 'denied') {
+    // a device that is gone: the default one instead. Only then: one that another app has is still the one chosen, and
+    // the laptop's own microphone in its place would go unnoticed here, not by the others
+    if (id && why === 'none') {
       try {
         return await get('');
       } catch {
@@ -108,9 +136,13 @@ export class LocalMedia {
   readonly mode = computed<SoundMode>(() => this.micNow.value?.asked.mode ?? 'pure');
   /** the microphone delivers stereo */
   readonly stereo = computed(() => (this.micNow.value?.track.getSettings().channelCount ?? 1) >= 2);
-  readonly audioProblem = computed<MediaProblem | null>(() =>
-    this.mic.value.is === 'lost' ? this.mic.value.why : null,
-  );
+  /** why there is no microphone (once that is sure) */
+  readonly audioProblem = computed<MediaProblem | null>(() => {
+    const m = this.mic.value;
+    return m.is === 'lost' && !m.again ? m.why : null;
+  });
+  /** it is open, and the system gives nothing of it */
+  readonly micSilent = computed(() => this.mic.value.is === 'open' && this.mic.value.silent);
 
   /** the camera itself (what is sent may have its background blurred: sentVideo) */
   readonly video = computed<MediaStreamTrack | null>(() => {
@@ -123,14 +155,19 @@ export class LocalMedia {
     this.cam.value.is === 'lost' ? this.cam.value.why : null,
   );
 
-  readonly extra = signal<MediaStreamTrack | null>(null);
-  readonly extraKind = signal<'screen' | 'camera' | null>(null);
+  readonly extra = signal<ExtraState>({ is: 'off' });
+  readonly extraTrack = computed<MediaStreamTrack | null>(() =>
+    this.extra.value.is === 'off' ? null : this.extra.value.track,
+  );
   /** what the camera sends (and the previews show): the camera itself, or with its background blurred */
   readonly sentVideo = signal<MediaStreamTrack | null>(null);
   readonly blur = signal<BlurState>('off');
   /** the shared screen's sound (a tab or the whole system, where the browser offers it) */
   readonly screenAudio = signal<MediaStreamTrack | null>(null);
+  /** not muted by the person (whether or not there is a microphone) */
   readonly micOn = signal(true);
+  /** the others hear it, or will as soon as it is open: not muted, and not lost */
+  readonly micLive = computed(() => this.micOn.value && !this.audioProblem.value);
   /** the speakers' echo is cancelled in what is sent (by the engine, or by the browser) */
   readonly echo = signal(false);
   /** the sound plays on headphones (no echo to cancel then): as the person said for this output, else as far as
@@ -175,6 +212,12 @@ export class LocalMedia {
   private camAsk = 0;
   /** when each opened last, and how many times in a row it ended at once */
   private readonly flaps = { mic: { at: 0, n: 0 }, cam: { at: 0, n: 0 } };
+  /** the microphone is not tried again by itself after this attempt: it was already, or someone asked and waits for
+   * the answer */
+  private lastTry = false;
+  private silenceTimer: ReturnType<typeof setTimeout> | null = null;
+  /** who listens to the microphone beside the lesson (the tuner), and the copy each has now */
+  private readonly listeners = new Map<(track: MediaStreamTrack | null) => void, MediaStreamTrack | null>();
   private busy = Promise.resolve();
   private emitting = 0;
   private emitQueue: Promise<void> = Promise.resolve();
@@ -231,7 +274,7 @@ export class LocalMedia {
       if (era !== this.era) return;
       if (!this.supported) {
         const why = window.isSecureContext ? 'unsupported' : 'insecure';
-        if (needMic()) this.mic.value = { is: 'lost', why };
+        if (needMic()) this.mic.value = { is: 'lost', why, again: false };
         if (needCam()) this.cam.value = { is: 'lost', why };
         return;
       }
@@ -277,80 +320,195 @@ export class LocalMedia {
 
   /**
    * Bring the microphone to what it should be now (src/media/mic-plan.ts). Nothing happens before it was asked for,
-   * after it was released, or while it is lost (`reopen`: try again, whatever its state).
+   * after it was released, or while it is lost (`reopen`: try again, whatever its state). Resolves to why the
+   * microphone asked for is not the one in use, if so.
    */
-  private settle(reopen = false): Promise<void> {
-    const is = this.mic.peek().is;
-    if (is === 'off' || (is === 'lost' && !reopen)) return Promise.resolve();
+  private settle(reopen = false): Promise<MediaProblem | null> {
+    const idle = (m: MicState) => m.is === 'off' || (m.is === 'lost' && !reopen);
+    if (idle(this.mic.peek())) return Promise.resolve(null);
     const era = this.era;
     return this.run(async () => {
       const now = this.mic.peek();
-      if (era !== this.era || now.is === 'off') return;
+      // (also when it was lost while this waited its turn: asking again at once gets the same answer)
+      if (era !== this.era || idle(now)) return null;
       const asked = capturePlan(this.allFacts());
       const cur = now.is === 'open' ? now.mic : null;
       const other = !!cur && (cur.asked.mode !== asked.mode || cur.asked.echo !== asked.echo);
       const dead = !cur || cur.track.readyState !== 'live';
-      if (!reopen && !dead && !other && cur.id === this.micId) return void this.emitAudio();
+      if (!reopen && !dead && !other && cur.id === this.micId) {
+        void this.emitAudio();
+        return null;
+      }
       // Other processing: close the microphone first. While it is open, a browser may hand the new request the
-      // same capture, with the old processing (no echo cancelling), and phones capture once at a time.
-      if (cur && other) {
-        // every copy of it too (the level's frame path holds one): one still open keeps the old processing
-        engine.release();
-        cur.track.stop();
-      }
-      this.mic.value = { is: 'opening', was: cur };
-      const next = await openMicrophone(asked, this.micId);
-      if (era !== this.era) {
-        if (typeof next !== 'string') next.track.stop();
-        return;
-      }
-      // another microphone could not open: the one in use stays, if it still runs
-      if (typeof next === 'string' && cur?.track.readyState === 'live') {
-        this.micId = cur.id;
-        this.mic.value = { is: 'open', mic: cur };
-        return;
-      }
-      this.setMic(next);
+      // same capture, with the old processing (no echo cancelling), and phones capture once at a time. One that the
+      // system has silenced would be handed out silent again, too.
+      if (cur && (other || (now.is === 'open' && now.silent))) this.close(cur);
+      return this.open(cur);
     });
   }
 
-  private setMic(m: OpenMic | MediaProblem): void {
-    const old = this.audio.peek();
+  /** (In the queue.) Open the microphone as it should be now, in place of `was`. */
+  private async open(was: OpenMic | null): Promise<MediaProblem | null> {
+    const era = this.era;
+    this.mic.value = { is: 'opening', was };
+    const next = await openMicrophone(capturePlan(this.allFacts()), this.micId);
+    if (era !== this.era) {
+      if (typeof next !== 'string') next.track.stop();
+      return null;
+    }
+    // another microphone could not open: the one in use stays, if it still runs
+    if (typeof next === 'string' && was?.track.readyState === 'live') {
+      this.micId = was.id;
+      this.mic.value = { is: 'open', mic: was, silent: false };
+      this.lookSilent();
+      return next;
+    }
+    this.setMic(next);
+    return typeof next === 'string' ? next : null;
+  }
+
+  /**
+   * `what` opens the microphone for itself, with no processing at all (the sound check). Where there is only one
+   * capture for everybody, the lesson's microphone is closed meanwhile if the browser cancels echo in it, or neither
+   * would have what it asked for; and opened again afterwards, whatever happened.
+   */
+  async apart<T>(what: () => Promise<T>): Promise<T> {
+    if (!ONE_CAPTURE) return what();
+    const era = this.era;
+    return this.run(async () => {
+      if (era !== this.era) throw new Error('the lesson is over');
+      const now = this.mic.peek();
+      if (now.is !== 'open' || !now.mic.echo) return what();
+      this.close(now.mic);
+      this.mic.value = { is: 'opening', was: now.mic };
+      try {
+        return await what();
+      } finally {
+        if (era === this.era) await this.open(now.mic);
+      }
+    });
+  }
+
+  /** Close a microphone, with every copy of it (the level's frame path holds one, the tuner another): one still open
+   * keeps the capture, and its processing, for whoever opens the microphone next. */
+  private close(m: OpenMic): void {
+    engine.release();
+    this.takeBack();
+    m.track.stop();
+  }
+
+  /** `flapped`: it opens, and ends at once each time: trying again by itself would never end. */
+  private setMic(m: OpenMic | MediaProblem, flapped = false): void {
+    const old = this.micNow.peek();
     if (typeof m === 'string') {
-      engine.release();
-      old?.stop();
-      this.mic.value = { is: 'lost', why: m };
+      if (old) this.close(old);
+      const again = (m === 'busy' || m === 'other') && !this.lastTry && !flapped;
+      const lost: MicState = { is: 'lost', why: m, again };
+      this.mic.value = lost;
       this.echo.value = false;
       void this.emitAudio();
+      if (!again) return;
+      this.lastTry = true;
+      setTimeout(() => {
+        // (in the background it would be refused; back on the page, it is tried anyway: watchDevices)
+        if (this.mic.peek() === lost && !document.hidden) void this.settle(true);
+      }, AGAIN_MS);
       return;
     }
     if (m.track.readyState !== 'live') return this.setMic('busy');
+    this.lastTry = false;
     m.track.enabled = this.micOn.peek();
     this.echo.value = m.echo;
     this.flaps.mic.at = Date.now();
     m.track.addEventListener('ended', () => {
       // unplugged, or taken by the system: open it again (the default one when it is gone)
       if (this.audio.peek() !== m.track) return;
-      if (this.flapping('mic')) this.setMic('busy');
+      if (this.flapping('mic')) this.setMic('busy', true);
       else void this.settle();
     });
-    this.mic.value = { is: 'open', mic: m };
+    for (const e of ['mute', 'unmute']) m.track.addEventListener(e, () => this.lookSilent());
+    this.takeBack();
+    this.mic.value = { is: 'open', mic: m, silent: false };
+    this.lookSilent();
+    this.handOut();
     void this.emitAudio();
-    if (old && old !== m.track) old.stop();
+    if (old && old !== m) old.track.stop();
     // what decides may have changed while it opened (the engine started, headphones were plugged in)
     void this.settle();
   }
 
-  /** Use this microphone ('' = the system's default); asked again, a new attempt. */
-  setMicrophone(id: string): Promise<void> {
+  /** Use this microphone ('' = the system's default). One that cannot be had leaves the present one in use, if there
+   * is one: resolves to the reason then, else to null. */
+  setMicrophone(id: string): Promise<MediaProblem | null> {
     this.micId = id;
     this.flaps.mic.n = 0;
+    this.lastTry = true;
     return this.settle(true);
   }
 
-  private change(patch: Partial<typeof this.facts>): Promise<void> {
+  /** Open the microphone again: it was lost, or gives nothing. */
+  async retryMicrophone(): Promise<void> {
+    await this.setMicrophone(this.micId);
+  }
+
+  /** Has the system silenced the microphone (a call, another app, a mute key)? The browser knows (`muted`); it is said
+   * once it has lasted, with the page in view: phones do it for moments, and whenever the page is not. */
+  private lookSilent(): void {
+    if (this.silenceTimer) clearTimeout(this.silenceTimer);
+    this.silenceTimer = null;
+    const now = this.mic.peek();
+    if (now.is !== 'open') return;
+    if (!now.mic.track.muted) {
+      if (now.silent) this.mic.value = { ...now, silent: false };
+      return;
+    }
+    if (now.silent || document.hidden) return;
+    this.silenceTimer = setTimeout(() => {
+      this.silenceTimer = null;
+      const still = this.mic.peek();
+      if (still.is === 'open' && still.mic === now.mic && still.mic.track.muted && !document.hidden)
+        this.mic.value = { ...still, silent: true };
+    }, SILENT_MS);
+  }
+
+  /**
+   * The microphone for something here that listens to it beside the lesson (the tuner): `use` is given a copy, which
+   * runs while muted too (nothing of it is sent), and another each time the microphone is opened anew; null when
+   * there is none. The copies are kept here because each of them holds the capture open (`close`). Returns how to stop.
+   */
+  listen(use: (track: MediaStreamTrack | null) => void): () => void {
+    this.listeners.set(use, null);
+    this.handOut();
+    return () => {
+      this.listeners.get(use)?.stop();
+      this.listeners.delete(use);
+    };
+  }
+
+  private handOut(): void {
+    const m = this.mic.peek();
+    if (m.is !== 'open') return;
+    for (const [use, has] of this.listeners) {
+      if (has) continue;
+      const copy = m.mic.track.clone();
+      copy.enabled = true;
+      this.listeners.set(use, copy);
+      use(copy);
+    }
+  }
+
+  private takeBack(): void {
+    for (const [use, has] of this.listeners) {
+      if (!has) continue;
+      has.stop();
+      this.listeners.set(use, null);
+      use(null);
+    }
+  }
+
+  private async change(patch: Partial<typeof this.facts>): Promise<void> {
     this.facts = { ...this.facts, ...patch };
-    return this.settle();
+    await this.settle();
   }
 
   setSoundMode(mode: SoundMode): Promise<void> {
@@ -419,9 +577,11 @@ export class LocalMedia {
     if (engine.ctx || waits || (want && (want.voices || want.own || want.level))) engine.ensure();
   }
 
+  /** Mute, or not. Unmuted without a microphone (it was lost), it is asked for again. */
   setMicOn(on: boolean): void {
     this.micOn.value = on;
     this.applyMute();
+    if (on && this.mic.peek().is === 'lost') void this.retryMicrophone();
   }
 
   /**
@@ -493,6 +653,7 @@ export class LocalMedia {
   private watchDevices(): void {
     if (typeof navigator === 'undefined' || typeof document === 'undefined') return;
     const again = () => {
+      this.lookSilent();
       if (document.hidden) return;
       this.retryLost('mic', ['none', 'busy', 'other']);
       this.retryLost('cam', ['none', 'busy', 'other']);
@@ -651,7 +812,7 @@ export class LocalMedia {
       }
       const t = s.getVideoTracks()[0];
       t.contentHint = 'detail';
-      this.setExtra(t, 'screen');
+      this.setExtra({ is: 'screen', track: t });
       const a = s.getAudioTracks()[0] ?? null;
       if (a) a.contentHint = 'music';
       this.setScreenAudio(a);
@@ -778,33 +939,28 @@ export class LocalMedia {
         return false;
       }
       t.contentHint = 'motion';
-      this.setExtra(t, 'camera');
+      this.setExtra({ is: 'camera', track: t });
       return true;
     } catch {
       return false;
     }
   }
 
-  private setExtra(t: MediaStreamTrack, kind: 'screen' | 'camera'): void {
-    const old = this.extra.value;
+  private setExtra(next: ExtraState): void {
+    const old = this.extraTrack.peek();
     // a screen's sound ends with that screen
     if (this.screenAudio.peek()) this.setScreenAudio(null);
-    t.addEventListener('ended', () => {
-      if (this.extra.value === t) this.stopExtra();
+    this.extra.value = next;
+    const t = this.extraTrack.peek();
+    t?.addEventListener('ended', () => {
+      if (this.extraTrack.peek() === t) this.stopExtra();
     });
-    this.extra.value = t;
-    this.extraKind.value = kind;
     this.onTrack('extra', t);
     old?.stop();
   }
 
   stopExtra(): void {
-    const t = this.extra.value;
-    this.extra.value = null;
-    this.extraKind.value = null;
-    this.onTrack('extra', null);
-    t?.stop();
-    if (this.screenAudio.peek()) this.setScreenAudio(null);
+    this.setExtra({ is: 'off' });
   }
 
   get cameraId(): string {
@@ -819,8 +975,8 @@ export class LocalMedia {
   stopAll(): void {
     this.era++;
     this.camAsk++;
-    engine.release();
-    this.audio.peek()?.stop();
+    const mic = this.micNow.peek();
+    if (mic) this.close(mic);
     this.video.peek()?.stop();
     this.mic.value = { is: 'off' };
     this.cam.value = { is: 'off' };

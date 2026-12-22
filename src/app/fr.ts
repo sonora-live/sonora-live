@@ -977,4 +977,12 @@ export const FR: Record<string, string> = spaced({
     '{n} anciens enregistrements ont été supprimés pour faire de la place à celui-ci',
   'Only spare copies kept here are removed: the files you saved stay where they are.':
     'Seules les copies de secours gardées ici sont supprimées : les fichiers que vous avez sauvegardés restent où ils sont.',
+  'The others do not hear you': 'Les autres ne vous entendent pas',
+  'Your system has silenced the microphone: a call, another app, or a key that mutes it.':
+    'Votre système a coupé le micro : un appel, une autre application, ou une touche qui le coupe.',
+  'Stay muted': 'Laisser le micro coupé',
+  'The check could not tell. Please choose yourself: headphones or speakers.':
+    'Le test n’a pas pu trancher. Choisissez vous-même : casque ou haut-parleurs.',
+  'No sound can be played for the check right now. Try again in a moment.':
+    'Aucun son ne peut être joué pour le test en ce moment. Réessayez dans un instant.',
 });

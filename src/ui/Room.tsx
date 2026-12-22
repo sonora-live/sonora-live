@@ -62,6 +62,7 @@ import { LessonTimer } from './Timer.tsx';
 import { YouTubeView, videoShown } from './Video.tsx';
 import { ShortcutsSheet, useShortcuts } from './Shortcuts.tsx';
 import { PhoneCamSheet } from './PhoneCam.tsx';
+import { problemText } from './devices.ts';
 
 /** MediaRecorder and a canvas's stream: every current browser (not some embedded web views) */
 const canRecord =
@@ -247,6 +248,7 @@ function Banners() {
           </button>
         </div>
       )}
+      <MicTrouble />
       {relayFailed && (
         <div class="banner">
           <WifiOff />
@@ -271,6 +273,33 @@ function Banners() {
           </button>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** The microphone was lost, or the system has silenced it: nobody would notice here, playing on. (Someone who joined
+ * without one closes it, and is muted. An observer is not expected to be heard.) */
+function MicTrouble() {
+  const media = session.media;
+  const why = media.audioProblem.value;
+  if (!media.micOn.value || session.self.value.role === 'observer' || !(why || media.micSilent.value)) return null;
+  return (
+    <div class="banner" data-testid="mic-trouble">
+      <MicOff />
+      <div class="grow">
+        <b>{t('The others do not hear you')}</b>
+        <small>
+          {why
+            ? problemText(why, 'microphone')
+            : t('Your system has silenced the microphone: a call, another app, or a key that mutes it.')}
+        </small>
+      </div>
+      <button class="btn btn-sm btn-primary" onClick={() => void media.retryMicrophone()}>
+        {t('Try again')}
+      </button>
+      <button class="icon-btn" aria-label={t('Stay muted')} onClick={() => media.setMicOn(false)}>
+        <X />
+      </button>
     </div>
   );
 }
@@ -384,13 +413,13 @@ function listeningNote(): string {
 
 function ControlBar() {
   const media = session.media;
-  const mic = media.micOn.value;
+  const mic = media.micLive.value;
   const cam = media.camOn.value;
   const mode = session.soundMode.value;
   const choice = soundChoice.value;
   const unread = session.chat.unread.value;
   const midiOn = session.midi.devices.connected.value;
-  const sharing = media.extraKind.value === 'screen';
+  const sharing = media.extra.value.is === 'screen';
   const music = stripShown.value;
   const open = menu.value;
   const recording = session.recorder.state.value !== 'idle';

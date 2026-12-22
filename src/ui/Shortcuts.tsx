@@ -98,7 +98,7 @@ export function handleKey(e: KeyboardEvent): boolean {
   const letter = letterOf(e);
   switch (letter || e.code) {
     case 'm':
-      media.setMicOn(!media.micOn.peek());
+      media.setMicOn(!media.micLive.peek());
       return true;
     case 'v': {
       const cam = media.camOn.peek();

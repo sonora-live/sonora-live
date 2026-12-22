@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { findSweep, heard, makeSweep } from '../../src/media/soundcheck-core.ts';
+import { find, NoSound, runSoundCheck } from '../../src/media/soundcheck.ts';
 
 const rate = 48000;
 let seed = 3;
@@ -47,5 +48,53 @@ describe('sound check', () => {
     const f = findSweep(makeSweep(rate), rec, start, rate);
     expect(heard(f)).toBe(true);
     expect(Math.abs(f.lag - 0.08)).toBeLessThan(2 / rate);
+  });
+});
+
+describe('what the sound check concludes', () => {
+  /** the two sweeps as played, and what a microphone made of them */
+  const played = new Float32Array(1.6 * rate);
+  for (const at of [0.25, 0.9]) played.set(makeSweep(rate), at * rate);
+  const hears = (gain: number, noiseLevel = 0.002) =>
+    played.map((_, i) => (played[i - 2400] ?? 0) * gain + noise(noiseLevel));
+  const check = (recorded: Float32Array, cancelled = false) => find([played], [recorded], rate, cancelled);
+
+  it('speakers when they are heard, headphones when they are not', () => {
+    expect(check(hears(0.2))).toMatchObject({ heard: true, unsure: false, roundTripMs: 50 });
+    expect(check(hears(0))).toMatchObject({ heard: false, unsure: false });
+  });
+
+  it('never headphones because the browser took the speakers’ sound out of the microphone', () => {
+    expect(check(hears(0), true)).toMatchObject({ heard: false, unsure: true });
+    // (heard all the same: speakers, for sure)
+    expect(check(hears(0.2), true)).toMatchObject({ heard: true, unsure: false });
+  });
+
+  it('never headphones because the microphone gives nothing at all (a mute key)', () => {
+    expect(check(hears(0, 0))).toMatchObject({ heard: false, unsure: true });
+  });
+
+  it('nothing when the sweeps were not played (the sound was interrupted)', () => {
+    expect(() => find([], [], rate, false)).toThrow(NoSound);
+  });
+});
+
+describe('a sound check that cannot be made', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('gives up when the sound does not start (a phone in a call), and closes the microphone', async () => {
+    vi.useFakeTimers();
+    const track = { readyState: 'live', stop: () => (track.readyState = 'ended'), getSettings: () => ({}) };
+    const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => stream } });
+    const ctx = { state: 'suspended', resume: () => new Promise(() => {}) } as unknown as AudioContext;
+    let why: unknown;
+    void runSoundCheck(ctx, {} as AudioNode).catch((e: unknown) => (why = e));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(why).toBeInstanceOf(NoSound);
+    expect(track.readyState).toBe('ended');
   });
 });

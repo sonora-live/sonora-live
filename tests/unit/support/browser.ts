@@ -76,7 +76,9 @@ export class Track extends EventTarget {
     tab?.tracks.push(this);
   }
   stop(): void {
+    if (this.readyState === 'ended') return;
     this.readyState = 'ended';
+    if (this.tab && this.kind === 'audio') this.tab.closedAt = Date.now();
   }
   /** The system took it, or it was unplugged: the page is told. */
   end(): void {
@@ -152,6 +154,9 @@ export class Tab {
   wantsTap = false;
   /** a microphone opened twice is one capture, with the processing it was opened with first (Chrome on a phone) */
   oneCapture = false;
+  /** a microphone that was closed cannot be opened again for this long, ms (some phones) */
+  lettingGoMs = 0;
+  closedAt = -Infinity;
   userAgent = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0.0.0';
   /** its AudioContext, for a test that needs one (audio.ts) */
   AudioContext: typeof FakeContext | undefined;
@@ -189,7 +194,7 @@ export class Tab {
     const id = (want.deviceId as { exact?: string } | undefined)?.exact;
     const mic = id ? this.mics.find((d) => d.deviceId === id) : this.mics[0];
     if (!mic) throw new DOMException('no such microphone', id ? 'OverconstrainedError' : 'NotFoundError');
-    if (mic.busy) throw new DOMException('in use', 'NotReadableError');
+    if (mic.busy || Date.now() - this.closedAt < this.lettingGoMs) throw new DOMException('in use', 'NotReadableError');
     const before = this.oneCapture ? this.open.find((t) => t.label === mic.label) : undefined;
     const echoCancellation = before?.settings.echoCancellation ?? want.echoCancellation !== false;
     return new Track('audio', mic.label, { deviceId: mic.deviceId, echoCancellation }, this);

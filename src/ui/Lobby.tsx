@@ -22,45 +22,17 @@ import {
 import { session, watching } from '../app/session.ts';
 import { askNotifications, notifyPermission } from '../app/notify.ts';
 import { settings, update } from '../app/settings.ts';
-import { browserName, os, REPO_URL } from '../app/platform.ts';
+import { os, REPO_URL } from '../app/platform.ts';
 import type { Picture } from '../media/picture.ts';
-import { listDevices, type DeviceLists, type MediaProblem } from '../media/local.ts';
+import { listDevices, type DeviceLists } from '../media/local.ts';
 import { normalizeRoomCode, prettyCode } from '../net/code.ts';
 import { LevelBars, Qr, Seg, VideoView } from './common.tsx';
 import { SoundCheckButton } from './Check.tsx';
 import { GitHubIcon, initials, Logo, RoleIcon, Wordmark } from './icons.tsx';
 import { installable, promptInstall } from '../app/pwa.ts';
 import { canShare, copyLink, roomLink, shareLink } from './share.ts';
-import { capital, lang, LANGUAGES, t, type Lang } from '../app/i18n.ts';
-
-export function problemText(p: MediaProblem, what: 'camera' | 'microphone'): string {
-  const cam = what === 'camera';
-  const name = browserName();
-  switch (p) {
-    case 'denied':
-      return cam
-        ? t("Camera blocked. Allow it from the icon in {browser}'s address bar: it starts at once.", { browser: name })
-        : t("Microphone blocked. Allow it from the icon in {browser}'s address bar: it starts at once.", {
-            browser: name,
-          });
-    case 'none':
-      return cam ? t('No camera found. You can join with sound only.') : t('No microphone found.');
-    case 'busy':
-      return cam
-        ? t('The camera is used by another app. Close it (Zoom, Teams, another tab), then try again.')
-        : t('The microphone is used by another app. Close it (Zoom, Teams, another tab), then try again.');
-    case 'insecure':
-      return t('Camera and microphone need a secure (https) page.');
-    case 'unsupported':
-      return capital(
-        cam
-          ? t('{browser} cannot use a camera here. Try Chrome, Edge, Safari or Firefox.', { browser: name })
-          : t('{browser} cannot use a microphone here. Try Chrome, Edge, Safari or Firefox.', { browser: name }),
-      );
-    default:
-      return cam ? t('The camera could not start.') : t('The microphone could not start.');
-  }
-}
+import { lang, LANGUAGES, t, type Lang } from '../app/i18n.ts';
+import { pickMicrophone, problemText } from './devices.ts';
 
 /** Why the camera shows no real picture, and what to do (see src/media/picture.ts). */
 function pictureHelp(p: Picture): string {
@@ -277,18 +249,18 @@ export function Lobby() {
                 title={clipping ? t('Too loud: lower the microphone level') : t('Microphone level')}
               >
                 <Mic />
-                <LevelBars level={session.meter.level} clipping={session.meter.clipping} on={media.micOn.value} />
+                <LevelBars level={session.meter.level} clipping={session.meter.clipping} on={media.micLive.value} />
                 {clipping ? t('Too loud') : t('Mic')}
               </div>
             )}
             <div class="preview-bar">
               <button
-                class={`round ${media.micOn.value ? '' : 'off'}`}
-                onClick={() => media.setMicOn(!media.micOn.value)}
-                aria-label={media.micOn.value ? t('Mute microphone') : t('Unmute microphone')}
-                aria-pressed={!media.micOn.value}
+                class={`round ${media.micLive.value ? '' : 'off'}`}
+                onClick={() => media.setMicOn(!media.micLive.value)}
+                aria-label={media.micLive.value ? t('Mute microphone') : t('Unmute microphone')}
+                aria-pressed={!media.micLive.value}
               >
-                {media.micOn.value ? <Mic /> : <MicOff />}
+                {media.micLive.value ? <Mic /> : <MicOff />}
               </button>
               <button
                 class={`round ${media.camOn.value ? '' : 'off'}`}
@@ -324,11 +296,7 @@ export function Lobby() {
                   class="select"
                   aria-label={t('Microphone')}
                   value={media.microphoneId}
-                  onChange={(e) => {
-                    const id = (e.currentTarget as HTMLSelectElement).value;
-                    update({ micId: id });
-                    void media.setMicrophone(id);
-                  }}
+                  onChange={(e) => void pickMicrophone((e.currentTarget as HTMLSelectElement).value)}
                 >
                   {devices.mics.map((d, i) => (
                     <option value={d.deviceId}>{d.label || t('Microphone {n}', { n: i + 1 })}</option>
