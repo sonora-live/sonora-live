@@ -3231,6 +3231,58 @@ emoji-picker {
   border-top: 3px solid #5b2a31;
 }
 
+/* on a phone, above the keys: the whole piano, small, and which part of it they are */
+.keys-range {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 6px;
+}
+
+.keys-range .icon-btn {
+  width: 40px;
+  height: 32px;
+}
+
+.keys-range .icon-btn:disabled {
+  opacity: 0.35;
+}
+
+.keys-whole {
+  position: relative;
+  flex: 1;
+  height: 28px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #e9e4da;
+  touch-action: none;
+}
+
+.keys-whole i {
+  position: absolute;
+  top: 0;
+  height: 62%;
+  background: #17141c;
+  pointer-events: none;
+}
+
+.keys-whole .here {
+  height: 100%;
+  border: 2px solid var(--gold);
+  border-radius: 5px;
+  background: none;
+  /* the rest of the piano, darker */
+  box-shadow: 0 0 0 100vw rgba(10, 9, 12, 0.6);
+}
+
+.keys-whole .lit {
+  background: var(--rc, var(--gold));
+}
+
+.keys-whole .lit.white {
+  height: 100%;
+}
+
 .wkey,
 .bkey {
   position: absolute;

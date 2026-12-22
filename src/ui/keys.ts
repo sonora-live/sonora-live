@@ -1,6 +1,23 @@
-// Which focused element keeps the letters of the computer keyboard for itself. Only where one types text: a
-// slider, a list, a checkbox or a button clicked a moment ago (the track's position, "In time with", the file
-// picker after choosing a track) must not take the piano's keys away until the page is clicked again.
+// Whose key it is, and which letter. The focused element keeps the letters of the computer keyboard only where one
+// types text: a slider, a list, a checkbox or a button clicked a moment ago (the track's position, "In time with",
+// the file picker after choosing a track) must not take the piano's keys away until the page is clicked again.
+
+/** Where the key was pressed. A component with its own inside (the emoji picker's search box) reports itself
+ *  as `e.target` to the page: the first of the path is the element one really types in. */
+export function pressedIn(e: Event): EventTarget | null {
+  return e.composedPath?.()[0] ?? e.target;
+}
+
+/**
+ * The letter of a key, as printed on it: 'm' is the key marked M on every layout (AZERTY has it where QWERTY has
+ * the semicolon). A keyboard in another alphabet has no such key: the one at its place on QWERTY then. '' when the
+ * key is not a letter.
+ */
+export function letterOf(e: Pick<KeyboardEvent, 'key' | 'code'>): string {
+  const k = e.key.toLowerCase();
+  if (/^[a-z]$/.test(k)) return k;
+  return /^\p{L}$/u.test(k) && /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : '';
+}
 
 const NOT_TEXT = new Set(['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'color', 'image']);
 

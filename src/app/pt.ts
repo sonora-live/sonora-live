@@ -521,8 +521,6 @@ export const PT: Record<string, string> = {
   'Their sustain pedal': 'Pedal de sustain dos outros',
   'Their pedal': 'Pedal dos outros',
   'Loading the grand piano · {pct}%': 'Carregando o piano de cauda · {pct}%',
-  'Play with the computer keyboard: A W S E D F T G Y H U J K, Z / X change octave, Space is the pedal':
-    'Toque com o teclado do computador: A W S E D F T G Y H U J K, Z / X mudam a oitava, Espaço é o pedal',
   'Computer keys on · {note}': 'Teclado do computador ativado · {note}',
   'Play with computer keys': 'Tocar com o teclado do computador',
   'Hide keyboard': 'Ocultar teclado',
@@ -931,4 +929,8 @@ export const PT: Record<string, string> = {
   'not sent': 'não enviado',
   'This camera is stopped': 'Esta câmera está parada',
   'Connected · sounds what the others play': 'Conectado · toca as notas dos outros',
+  'Play with the computer keyboard: the letters of the middle row are the white keys, those above them the black ones, the first two of the bottom row change the octave, and Space is the pedal':
+    'Toque com o teclado do computador: as letras da fileira do meio são as teclas brancas, as de cima as pretas, as duas primeiras da fileira de baixo mudam a oitava e Espaço é o pedal',
+  'Lower keys': 'Teclas mais graves',
+  'Higher keys': 'Teclas mais agudas',
 };

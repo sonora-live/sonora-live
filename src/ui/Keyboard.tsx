@@ -1,17 +1,19 @@
 // The 88 keys: what everyone plays lights up in their role colour (and the sustain pedals). The keys can be
 // played with the mouse, touch, or the computer keyboard; they sound on the built-in piano and reach the others.
+// On a phone, the keys a finger can hit, and above them the whole piano, small: what everyone plays still shows
+// there, and a tap goes to that part of it.
 
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { Keyboard as KeyboardIcon, X } from 'lucide-preact';
+import { signal } from '@preact/signals';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { ChevronLeft, ChevronRight, Keyboard as KeyboardIcon, X } from 'lucide-preact';
 import { session } from '../app/session.ts';
 import { settings, updateMidi } from '../app/settings.ts';
 import { isTouch } from '../app/platform.ts';
-import { typesText } from './keys.ts';
+import { KeyPointers, type Touch } from './key-pointers.ts';
+import { pressedIn, typesText } from './keys.ts';
+import { ALL, around, HIGH, layout, LOW, shift, start, whitesFor } from './keys-layout.ts';
 import { lang, t, type Lang } from '../app/i18n.ts';
 
-const LOW = 21;
-const HIGH = 108;
-const BLACK = new Set([1, 3, 6, 8, 10]);
 const NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
 /** the names musicians use in each language: solfège in the Romance languages, H for B in German */
 const NAMES_BY: Partial<Record<Lang, string[]>> = {
@@ -53,35 +55,10 @@ const QWERTY: Record<string, number> = {
   Quote: 17,
 };
 
-interface KeyGeom {
-  note: number;
-  black: boolean;
-  left: number;
-  width: number;
-}
-
-function layout(): KeyGeom[] {
-  let whites = 0;
-  for (let n = LOW; n <= HIGH; n++) if (!BLACK.has(n % 12)) whites++;
-  const w = 100 / whites;
-  const out: KeyGeom[] = [];
-  let wi = 0;
-  for (let n = LOW; n <= HIGH; n++) {
-    if (BLACK.has(n % 12)) {
-      // black keys sit a little off-centre, as on a real keyboard
-      const pc = n % 12;
-      const shift = pc === 1 || pc === 6 ? -0.12 : pc === 3 || pc === 10 ? 0.12 : 0;
-      out.push({ note: n, black: true, left: (wi + shift) * w - w * 0.31, width: w * 0.62 });
-    } else {
-      out.push({ note: n, black: false, left: wi * w, width: w });
-      wi++;
-    }
-  }
-  return out;
-}
+/** the first white key shown when they are not all (kept while the page lives; null: not chosen) */
+const from = signal<number | null>(null);
 
 export function PianoKeys({ onClose }: { onClose: () => void }) {
-  const keys = useMemo(layout, []);
   const hub = session.midi;
   void hub.version.value; // redraw on every change
   const peers = session.peers.value;
@@ -91,8 +68,20 @@ export function PianoKeys({ onClose }: { onClose: () => void }) {
   // read by the key handlers as it is now (changing octave must not reinstall them and cut held notes)
   const octaveRef = useRef(octave);
   octaveRef.current = octave;
-  const pointers = useRef(new Map<number, number>());
   const box = useRef<HTMLDivElement>(null);
+  // how many white keys: all with a mouse, as many as a finger can hit on a small touch screen
+  const [count, setCount] = useState(ALL);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!isTouch || !el) return;
+    const measure = () => setCount(whitesFor(el.clientWidth));
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
+  const first = start(from.value, count);
+  const keys = useMemo(() => layout(first, count), [first, count]);
   const pedals = hub.sustainHeld();
   const roleOf = (id: string | null) => peers.find((p) => p.id === id)?.info.role ?? 'player';
 
@@ -110,6 +99,8 @@ export function PianoKeys({ onClose }: { onClose: () => void }) {
     hub.fromScreen([0x90, note, vel]);
   };
   const stop = (note: number) => hub.fromScreen([0x80, note, 64]);
+  const pointers = useMemo(() => new KeyPointers(play, stop), []);
+  useEffect(() => () => pointers.allUp(), []);
 
   // computer keyboard
   useEffect(() => {
@@ -117,7 +108,7 @@ export function PianoKeys({ onClose }: { onClose: () => void }) {
     const held = new Map<string, number>();
     let pedal = false;
     const down = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || typesText(e.target)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || typesText(pressedIn(e))) return;
       if (e.repeat) {
         // held: no new note, and still not a list's letter
         if (QWERTY[e.code] !== undefined || e.code === 'Space') e.preventDefault();
@@ -148,8 +139,10 @@ export function PianoKeys({ onClose }: { onClose: () => void }) {
     };
     const up = (e: KeyboardEvent) => {
       if (e.code === 'Space') {
+        // (pressed in the chat, or elsewhere: not the pedal's)
+        if (!pedal) return;
         // a focused button would take the pedal's key-up as a press
-        if (!typesText(e.target)) e.preventDefault();
+        e.preventDefault();
         pedal = false;
         hub.fromScreen([0xb0, 64, 0]);
         return;
@@ -177,9 +170,9 @@ export function PianoKeys({ onClose }: { onClose: () => void }) {
     };
   }, [qwerty]);
 
-  const noteAt = (x: number, y: number): { note: number; vel: number } | null => {
-    const el = document.elementFromPoint(x, y) as HTMLElement | null;
-    const n = el?.dataset.note;
+  const noteAt = (x: number, y: number): Touch | null => {
+    // (the names written on the keys are part of them)
+    const n = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-note]')?.dataset.note;
     if (!n || !box.current) return null;
     const r = box.current.getBoundingClientRect();
     const depth = Math.max(0, Math.min(1, (y - r.top) / r.height));
@@ -220,7 +213,7 @@ export function PianoKeys({ onClose }: { onClose: () => void }) {
             class={`btn btn-sm ${qwerty ? 'btn-primary' : 'btn-ghost'}`}
             onClick={() => updateMidi({ qwerty: !qwerty })}
             title={t(
-              'Play with the computer keyboard: A W S E D F T G Y H U J K, Z / X change octave, Space is the pedal',
+              'Play with the computer keyboard: the letters of the middle row are the white keys, those above them the black ones, the first two of the bottom row change the octave, and Space is the pedal',
             )}
           >
             <KeyboardIcon />{' '}
@@ -233,35 +226,24 @@ export function PianoKeys({ onClose }: { onClose: () => void }) {
           <X size={16} />
         </button>
       </div>
+      {count < ALL && <WholePiano first={first} count={count} roleOf={roleOf} />}
       <div
         class="keyboard"
         ref={box}
         onPointerDown={(e) => {
+          // the first button only: another one opens a menu, which takes the release
+          if (e.button !== 0) return;
           const hit = noteAt(e.clientX, e.clientY);
-          if (!hit) return;
-          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-          pointers.current.set(e.pointerId, hit.note);
-          play(hit.note, hit.vel);
+          // (the box keeps the finger while it slides from key to key)
+          if (hit) (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          pointers.down(e.pointerId, hit);
         }}
         onPointerMove={(e) => {
-          const cur = pointers.current.get(e.pointerId);
-          if (cur === undefined) return;
-          const hit = noteAt(e.clientX, e.clientY);
-          if (!hit || hit.note === cur) return;
-          stop(cur);
-          pointers.current.set(e.pointerId, hit.note);
-          play(hit.note, hit.vel);
+          if (e.buttons & 1) pointers.move(e.pointerId, noteAt(e.clientX, e.clientY));
+          else pointers.up(e.pointerId);
         }}
-        onPointerUp={(e) => {
-          const cur = pointers.current.get(e.pointerId);
-          if (cur !== undefined) stop(cur);
-          pointers.current.delete(e.pointerId);
-        }}
-        onPointerCancel={(e) => {
-          const cur = pointers.current.get(e.pointerId);
-          if (cur !== undefined) stop(cur);
-          pointers.current.delete(e.pointerId);
-        }}
+        onPointerUp={(e) => pointers.up(e.pointerId)}
+        onPointerCancel={(e) => pointers.up(e.pointerId)}
       >
         {keys.map((k) => {
           const h = hub.holder(k.note);
@@ -284,5 +266,61 @@ export function PianoKeys({ onClose }: { onClose: () => void }) {
         })}
       </div>
     </section>
+  );
+}
+
+const WHOLE = layout();
+
+/** The whole piano, small: which part of it the keys below are, what sounds anywhere, and the way to another part. */
+function WholePiano({ first, count, roleOf }: { first: number; count: number; roleOf: (id: string | null) => string }) {
+  const hub = session.midi;
+  void hub.version.value;
+  const lit = WHOLE.map((k) => ({ k, h: hub.holder(k.note) })).filter(({ h }) => h.local || h.remote);
+  const go = (e: PointerEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    from.value = around((e.clientX - r.left) / r.width, count);
+  };
+  const blacks = useMemo(
+    () => WHOLE.filter((k) => k.black).map((k) => <i style={{ left: `${k.left}%`, width: `${k.width}%` }} />),
+    [],
+  );
+  return (
+    <div class="keys-range" data-testid="keys-range">
+      <button
+        class="icon-btn"
+        aria-label={t('Lower keys')}
+        disabled={first === 0}
+        onClick={() => (from.value = shift(first, count, false))}
+      >
+        <ChevronLeft />
+      </button>
+      <div
+        class="keys-whole"
+        aria-hidden="true"
+        onPointerDown={(e) => {
+          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          go(e);
+        }}
+        onPointerMove={(e) => e.buttons & 1 && go(e)}
+      >
+        {blacks}
+        <i class="here" style={{ left: `${(first / ALL) * 100}%`, width: `${(count / ALL) * 100}%` }} />
+        {lit.map(({ k, h }) => (
+          <i
+            class={`lit ${k.black ? '' : 'white'}`}
+            data-role={h.local ? 'self' : roleOf(h.remote)}
+            style={{ left: `${k.left}%`, width: `${k.width}%` }}
+          />
+        ))}
+      </div>
+      <button
+        class="icon-btn"
+        aria-label={t('Higher keys')}
+        disabled={first === ALL - count}
+        onClick={() => (from.value = shift(first, count, true))}
+      >
+        <ChevronRight />
+      </button>
+    </div>
   );
 }

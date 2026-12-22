@@ -537,8 +537,6 @@ export const FR: Record<string, string> = spaced({
   'Their sustain pedal': 'Leur pédale de sustain',
   'Their pedal': 'Leur pédale',
   'Loading the grand piano · {pct}%': 'Chargement du piano à queue · {pct} %',
-  'Play with the computer keyboard: A W S E D F T G Y H U J K, Z / X change octave, Space is the pedal':
-    'Jouer avec le clavier de l’ordinateur : Q Z S E D F T G Y H U J K sur un clavier AZERTY, W / X changent d’octave, Espace est la pédale',
   'Computer keys on · {note}': 'Clavier de l’ordinateur activé · {note}',
   'Play with computer keys': 'Jouer avec le clavier de l’ordinateur',
   'Hide keyboard': 'Masquer le clavier',
@@ -951,4 +949,8 @@ export const FR: Record<string, string> = spaced({
   'not sent': 'non envoyé',
   'This camera is stopped': 'Cette caméra est arrêtée',
   'Connected · sounds what the others play': 'Connecté · joue les notes des autres',
+  'Play with the computer keyboard: the letters of the middle row are the white keys, those above them the black ones, the first two of the bottom row change the octave, and Space is the pedal':
+    'Jouer avec le clavier de l’ordinateur : les lettres de la rangée du milieu sont les touches blanches, celles au-dessus les noires, les deux premières de la rangée du bas changent d’octave et Espace est la pédale',
+  'Lower keys': 'Touches plus graves',
+  'Higher keys': 'Touches plus aiguës',
 });
