@@ -36,18 +36,36 @@ const ENDED = 0;
 const PLAYING = 1;
 const BUFFERING = 3;
 
+/** This side's player:
+ *    away     there is none: no video, or it is hidden here. Nobody waits for it
+ *    coming   YouTube is loading it. Whoever presses Play meanwhile waits for theirs, and so do the others
+ *    ready    it is there
+ *    failed   YouTube does not play the video here (`why`): it says so once, and answers nothing after that. The one who
+ *             pressed Play may still start and stop it for the others */
+export type PlayerState =
+  | { is: 'away' }
+  | { is: 'coming' }
+  | { is: 'ready'; player: YtPlayer }
+  | { is: 'failed'; why: WhyNot };
+
+/** its owner lets it be played on YouTube only; it is no longer there; another error; YouTube is out of reach */
+export type WhyNot = 'owner' | 'gone' | 'error' | 'unreachable';
+
 /** What this side's player is about, while the video plays for everyone:
  *    there     it plays, where everyone is (or waits where the video is to start)
  *    loading   on its way to `to`, and not playing there yet. It is left alone meanwhile. `again`: it did not get there
  *              in PATIENCE_MS, and nobody waits for it any more
  *    early     further on than everyone: paused, until they are there too
- *    moved     someone went elsewhere in the video: it is to be sent there */
-export type PlayerState =
+ *    moved     someone went elsewhere in the video: it is to be sent there. `late`: or the player came when the video was
+ *              playing for the others, and nobody waits for it */
+type WayState =
   | { at: 'there' }
   | { at: 'loading'; to: number; since: number; again: boolean; learn: { by: By; ahead: number } | null }
   | { at: 'early' }
-  | { at: 'moved' };
-const THERE: PlayerState = { at: 'there' };
+  | { at: 'moved'; late: boolean };
+const THERE: WayState = { at: 'there' };
+const MOVED: WayState = { at: 'moved', late: false };
+const LATE: WayState = { at: 'moved', late: true };
 
 /** How a player gets to where everyone is: a seek to what it has yet to load, one within what it has, or going on after
  * a pause. Each takes its time, which is learned (`ahead`: how much further on than everyone it was sent, in seconds of
@@ -120,15 +138,13 @@ export class SharedVideo {
   /** where this side's player is (s), and how long the video is */
   readonly position = signal(0);
   readonly duration = signal(0);
-  /** the player is ready here */
-  readonly ready = signal(false);
+  readonly player = signal<PlayerState>({ is: 'away' });
   /** how far behind whoever pressed Play this side plays it (ms): their sound's way here */
   readonly delay;
-  private player: YtPlayer | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private startTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly later = new SoundDelay();
-  private way: PlayerState = THERE;
+  private way: WayState = THERE;
   /** how long this side's player takes to get going (s) */
   private took: Record<By, number> = { far: 0.5, near: 0.2, pause: 0.1 };
   /** the video was started here (not: ready where it is going to start) */
@@ -272,11 +288,13 @@ export class SharedVideo {
     this.refLoads = 0;
     if (s.id !== was.id) {
       // nothing is known of another video until the view gives its player
-      this.detach();
+      this.become({ is: 'away' });
+      if (this.timer) clearInterval(this.timer);
+      this.timer = s.id ? setInterval(() => this.reconcile(), TICK_MS) : null;
       this.duration.value = 0;
       this.position.value = 0;
     } else if (Math.abs(timelinePos(this.timeline(s), now) - timelinePos(this.timeline(was), now)) > SEEK_ABOVE_S) {
-      this.way = { at: 'moved' };
+      this.way = MOVED;
       this.started = false;
       this.tries = 0;
     }
@@ -292,33 +310,55 @@ export class SharedVideo {
 
   /** Where this side's player is right now (s), or null without one. */
   currentTime(): number | null {
+    const here = this.player.peek();
     try {
-      return this.player ? this.player.getCurrentTime() : null;
+      return here.is === 'ready' ? here.player.getCurrentTime() : null;
     } catch {
       return null;
     }
   }
 
-  /** The view's player is ready (or gone: null). */
-  attach(p: YtPlayer | null): void {
-    this.player = p;
-    this.ready.value = !!p;
-    if (p) {
-      if (!this.timer) this.timer = setInterval(() => this.reconcile(), TICK_MS);
-      this.reconcile();
-    } else this.detach();
+  /** The view asks YouTube for a player. */
+  coming(): void {
+    this.become({ is: 'coming' });
+    // (the video plays already: nobody is stopped for a player that comes later)
+    if (this.leading()) this.way = LATE;
+    this.reconcile();
   }
 
-  private detach(): void {
-    if (this.timer) clearInterval(this.timer);
+  /** The view's player is ready (or gone: null). */
+  attach(p: YtPlayer | null): void {
+    const { is } = this.player.peek();
+    const way = this.way;
+    this.become(p ? { is: 'ready', player: p } : { is: 'away' });
+    // the others waited: it begins where it was to begin. Or they did not (any more): it goes where they are
+    if (is === 'coming' && way.at === 'loading') this.lead(way.to, 'loading');
+    else if ((is === 'coming' || is === 'failed') && this.leading()) this.way = LATE;
+    this.reconcile();
+  }
+
+  /** YouTube does not play the video here: the others do not wait for it. */
+  failed(why: WhyNot): void {
+    const waited = this.way.at === 'loading';
+    this.become({ is: 'failed', why });
+    if (waited && this.leading())
+      this.lead(timelinePos(this.timeline(this.shared.peek()), performance.now()), 'started');
+  }
+
+  /** The video plays, and this is where Play was pressed: the others are in time with this side. */
+  private leading(): boolean {
+    const s = this.shared.peek();
+    return s.playing && s.ref === this.host.selfId();
+  }
+
+  /** Another player, or none: nothing is known of what it does. */
+  private become(here: PlayerState): void {
     if (this.startTimer) clearTimeout(this.startTimer);
-    this.timer = null;
     this.startTimer = null;
-    this.player = null;
     this.way = THERE;
     this.started = false;
     this.rate = 1;
-    this.ready.value = false;
+    this.player.value = here;
   }
 
   private timeline(s: Video): Timeline {
@@ -347,11 +387,29 @@ export class SharedVideo {
     }, ms);
   }
 
+  /** There is no player here, or not yet. */
+  private without(coming: boolean): void {
+    const now = performance.now();
+    if (!coming || !this.leading()) this.way = THERE;
+    else if (this.way.at !== 'loading' && this.way !== LATE)
+      this.way = { at: 'loading', to: this.shared.peek().pos, since: now, again: false, learn: null };
+    if (this.way.at === 'loading') {
+      if (now - this.way.since < PATIENCE_MS) this.lead(this.way.to, 'loading');
+      else this.way = LATE;
+    }
+    // the controls show where the others are
+    const { pos, ended } = localTarget(this.timeline(this.shared.peek()), now, this.delay.peek());
+    this.position.value = pos;
+    if (ended && this.shared.peek().playing) this.state.settle({ playing: false, pos, anchor: now });
+  }
+
   /** Bring the player to where the shared timeline says it is now, here. */
   private reconcile(): void {
-    const p = this.player;
+    const here = this.player.peek();
     const s = this.shared.peek();
-    if (!p || !s.id) return;
+    if (!s.id) return;
+    if (here.is !== 'ready') return this.without(here.is === 'coming');
+    const p = here.player;
     try {
       const dur = p.getDuration();
       if (dur > 0) this.duration.value = dur;
@@ -406,8 +464,11 @@ export class SharedVideo {
     const way = this.way;
     const moved = way.at === 'moved';
     const isRef = s.ref === this.host.selfId();
+    /** nobody waits for this player (any more) */
+    const alone =
+      (way.at === 'loading' && way.again) || (way.at === 'moved' && way.late) || (isRef && way.at === 'early');
     // whoever pressed Play is not sent after the others: they wait for them
-    const leads = isRef && !(way.at === 'loading' && way.again);
+    const leads = isRef && !alone;
     /** (in seconds of the clock) */
     const late = (target - cur) / s.rate;
     const early = -late > SEEK_ABOVE_S && -late < MAX_EARLY_S;
@@ -450,7 +511,7 @@ export class SharedVideo {
       if (at === PLAYING) this.tried(now);
       else this.start(p);
       if (send) this.position.value = target;
-      const again = way.at === 'loading' && (way.again || at !== PLAYING);
+      const again = alone || (way.at === 'loading' && at !== PLAYING);
       // (how long the very first start takes says nothing about the next)
       const learn = send || way.at === 'early' ? { by, ahead } : null;
       this.way = { at: 'loading', to, since: now, again, learn };

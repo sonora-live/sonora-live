@@ -435,6 +435,22 @@ describe('when something goes wrong', () => {
     expect(await text(0)).toBe(pieces(4));
   });
 
+  it('the browser closes its database in the middle (Safari): it goes on, and no piece is missing', async () => {
+    h.noOpfs = true;
+    const { rec } = await tab();
+    await rec.start();
+    await wait(3000);
+    h.db.close(false);
+    await wait(2000);
+    h.db.close(true);
+    await wait(2000);
+    expect(rec.state.value).toBe('recording');
+    expect(h.db.stores.get('sonora-recordings/parts')!.size).toBe(7);
+    void rec.stop();
+    await wait(500);
+    expect(await text(0)).toBe(pieces(7));
+  });
+
   it('where the private file system is refused, it goes to the database, and is found there', async () => {
     h.noOpfs = true;
     const { rec } = await tab();

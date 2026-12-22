@@ -54,14 +54,19 @@ describe('the page on the screen', () => {
   function book(shapes: [number, number][]) {
     const asked: number[] = [];
     const draws: { page: number; end: () => void; cancelled: boolean }[] = [];
+    /** the pages whose pictures are in memory */
+    const held = new Set<number>();
+    const pages = new Map<number, Awaited<ReturnType<PdfPages['getPage']>>>();
     const pdf: PdfPages = {
       numPages: shapes.length,
       getPage: async (n) => {
         asked.push(n);
         const [w, h] = shapes[n - 1];
-        return {
+        const page = pages.get(n) ?? {
           getViewport: ({ scale }) => ({ width: w * scale, height: h * scale }),
+          cleanup: () => held.delete(n),
           render: () => {
+            held.add(n);
             let end!: () => void;
             const d = { page: n, end: () => end(), cancelled: false };
             const promise = new Promise<void>((r) => (end = r));
@@ -70,9 +75,11 @@ describe('the page on the screen', () => {
             return { promise, cancel: () => (d.cancelled = true) };
           },
         };
+        pages.set(n, page);
+        return page;
       },
     };
-    return { pdf, asked, draws };
+    return { pdf, asked, draws, held };
   }
   const canvas = () => {
     const drawn: string[] = [];
@@ -101,6 +108,24 @@ describe('the page on the screen', () => {
     expect(doc.aspect(3)).toBeCloseTo(1.4);
     await doc.measure(3);
     expect(doc.aspect(3)).toBeCloseTo(100 / 140);
+  });
+
+  it('a scanned book leafed through does not fill the memory: only this page and the one before are kept', async () => {
+    const { pdf, draws, held } = book(Array.from({ length: 30 }, () => [100, 140] as [number, number]));
+    const doc = await pdfDoc(async () => ({ pages: pdf, lacks: () => undefined, close: () => {} }));
+    const c = canvas();
+    const show = async (page: number) => {
+      const shown = doc.render(page, c, 300);
+      await later();
+      draws.at(-1)!.end();
+      expect(await shown).toBe(true);
+    };
+    for (let i = 0; i < 30; i++) await show(i);
+    expect([...held]).toEqual([29, 30]);
+    // turned back; and larger
+    await show(28);
+    await show(28);
+    expect([...held].sort()).toEqual([29, 30]);
   });
 
   it('turned twice quickly: a slow page does not come back over the one that is shown', async () => {

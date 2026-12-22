@@ -377,18 +377,20 @@ export class Score {
   }
 
   private put(list: Ink[]): void {
-    const fresh = list.filter((k) => !this.gone.has(k.id));
-    if (!fresh.length) return;
-    const ids = new Set(fresh.map((k) => k.id));
-    this.ink.value = [...this.ink.peek().filter((k) => !ids.has(k.id)), ...fresh];
+    const given = list.filter((k) => !this.gone.has(k.id));
+    // (what is here already is said again after every reconnection: the ink is the same, and as saved as it was)
+    const here = new Set(this.ink.peek().map((k) => k.id));
+    const fresh = given.filter((k) => !here.has(k.id));
+    if (fresh.length) this.ink.value = [...this.ink.peek(), ...fresh];
     // a finished stroke replaces its live version
+    const ids = new Set(given.map((k) => k.id));
     if (this.live.peek().some((s) => ids.has(s.id))) this.live.value = this.live.peek().filter((s) => !ids.has(s.id));
   }
 
   private remove(ids: string[]): void {
     for (const id of ids) this.gone.add(id);
     const set = new Set(ids);
-    this.ink.value = this.ink.peek().filter((k) => !set.has(k.id));
+    if (this.ink.peek().some((k) => set.has(k.id))) this.ink.value = this.ink.peek().filter((k) => !set.has(k.id));
     this.live.value = this.live.peek().filter((s) => !set.has(s.id));
   }
 

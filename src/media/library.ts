@@ -3,7 +3,7 @@
 // least recently used go first past a size budget.
 
 import { signal } from '@preact/signals';
-import { lazy } from './lazy.ts';
+import { database } from './idb.ts';
 
 export type LibKind = 'track' | 'score';
 
@@ -20,34 +20,10 @@ export interface LibItem {
 /** what the library may take of this device (the oldest go beyond it) */
 export const LIBRARY_BUDGET = 600 * 1024 * 1024;
 
-const DB = 'sonora-library';
-
-function open(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const r = indexedDB.open(DB, 1);
-    r.onupgradeneeded = () => {
-      r.result.createObjectStore('items', { keyPath: 'id' });
-      r.result.createObjectStore('blobs');
-    };
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-  });
-}
-
-const conn = lazy(open);
-
-function tx<T>(stores: string[], mode: IDBTransactionMode, f: (t: IDBTransaction) => IDBRequest<T> | void): Promise<T> {
-  return conn().then(
-    (d) =>
-      new Promise<T>((resolve, reject) => {
-        const t = d.transaction(stores, mode);
-        const req = f(t);
-        t.oncomplete = () => resolve(req ? req.result : (undefined as T));
-        t.onerror = () => reject(t.error);
-        t.onabort = () => reject(t.error);
-      }),
-  );
-}
+const tx = database('sonora-library', (db) => {
+  db.createObjectStore('items', { keyPath: 'id' });
+  db.createObjectStore('blobs');
+});
 
 /** The items, most recently used first (shown in the panels). */
 export const libraryItems = signal<LibItem[]>([]);

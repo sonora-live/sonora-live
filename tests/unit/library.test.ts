@@ -44,6 +44,19 @@ describe('the library', () => {
   });
 });
 
+describe('the library, after the browser closed it (Safari, a page long in the background)', () => {
+  for (const told of [true, false])
+    it(`still has the scores, and keeps new ones${told ? '' : ' (the page was not told)'}`, async () => {
+      await lib.keep('score', 'Etude.pdf', pdf('bars 1-8'));
+      const [item] = lib.libraryItems.value;
+      db.close(told);
+      expect(await (await lib.fetchItem(item))?.text()).toBe('bars 1-8');
+      db.close(told);
+      await lib.keep('score', 'Sonata.pdf', pdf('another one'));
+      expect(lib.libraryItems.value.map((x) => x.name).sort()).toEqual(['Etude.pdf', 'Sonata.pdf']);
+    });
+});
+
 describe('how long a backing track may be', () => {
   it('follows the memory it takes once it is decoded: less on a phone', async () => {
     const { maxTrackMinutes } = await import('../../src/media/track-length.ts');

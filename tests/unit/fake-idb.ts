@@ -7,12 +7,26 @@ export interface FakeDb {
   /** the disk is full; the browser refuses it altogether */
   full: boolean;
   refused: boolean;
+  /** the browser closes every connection (`told`: the page hears of it) */
+  close(told: boolean): void;
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function fakeIndexedDb(): FakeDb {
   const g = globalThis as any;
-  const fake: FakeDb = { stores: new Map(), full: false, refused: false };
+  const open = new Set<{ closed: boolean; onclose?: () => void }>();
+  const fake: FakeDb = {
+    stores: new Map(),
+    full: false,
+    refused: false,
+    close(told) {
+      for (const db of open) {
+        db.closed = true;
+        if (told) db.onclose?.();
+      }
+      open.clear();
+    },
+  };
   g.IDBKeyRange = { bound: (a: string, b: string) => ({ a, b }) };
   const inside = (r: any, k: string) => (typeof r === 'string' ? k === r : !r || (k >= r.a && k <= r.b));
   const known = new Set<string>();
@@ -56,12 +70,16 @@ export function fakeIndexedDb(): FakeDb {
 
   g.indexedDB = {
     open(db: string) {
-      const r: any = {
-        result: {
-          createObjectStore: (n: string) => fake.stores.set(`${db}/${n}`, new Map()),
-          transaction: (names: string | string[], mode: string) => transaction(db, names, mode),
+      const connection = {
+        closed: false,
+        createObjectStore: (n: string) => fake.stores.set(`${db}/${n}`, new Map()),
+        transaction(names: string | string[], mode: string) {
+          if (connection.closed) throw new DOMException('the connection is closed', 'InvalidStateError');
+          return transaction(db, names, mode);
         },
       };
+      open.add(connection);
+      const r: any = { result: connection };
       queueMicrotask(() => {
         if (fake.refused) {
           r.error = new Error('UnknownError');

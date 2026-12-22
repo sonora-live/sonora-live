@@ -80,8 +80,15 @@ export interface PdfPages {
   getPage(n: number): Promise<{
     getViewport(o: { scale: number }): { width: number; height: number };
     render(o: { canvas: HTMLCanvasElement; viewport: never }): { promise: Promise<unknown>; cancel(): void };
+    /** let go of its pictures and what was read of it, once it is not being drawn */
+    cleanup(): unknown;
   }>;
 }
+type PdfPage = Awaited<ReturnType<PdfPages['getPage']>>;
+
+/** pdf.js keeps the pictures of every page it has drawn: tens of megabytes for each page of a scan, and a tablet ends
+ * the whole lesson when a book has filled its memory. So the last pages only: this one, and the one to turn back to. */
+const KEPT_PAGES = 2;
 
 export interface OpenPdf {
   pages: PdfPages;
@@ -105,6 +112,12 @@ export async function pdfDoc(open: () => Promise<OpenPdf>): Promise<ScoreDoc> {
     return p;
   };
   const aspects = new Map<number, number>();
+  /** the pages drawn last, the latest first */
+  let recent: PdfPage[] = [];
+  const drawn = (p: PdfPage) => {
+    recent = [p, ...recent.filter((x) => x !== p)];
+    for (const old of recent.splice(KEPT_PAGES)) old.cleanup();
+  };
   const page = async (i: number) => {
     const from = await opened();
     const p = await from.pages.getPage(i + 1);
@@ -132,6 +145,7 @@ export async function pdfDoc(open: () => Promise<OpenPdf>): Promise<ScoreDoc> {
       const { width: w, height: h } = p.getViewport({ scale: 1 });
       const vp = p.getViewport({ scale: (width * (ratio ?? pixelRatio(width, (width * h) / w))) / w });
       // drawn off screen, then swapped in: no blank flash while turning pages
+      drawn(p);
       const off = document.createElement('canvas');
       off.width = Math.round(vp.width);
       off.height = Math.round(vp.height);

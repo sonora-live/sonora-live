@@ -169,7 +169,8 @@ function Messages({ stick }: { stick: { current: boolean } }) {
   useLayoutEffect(() => {
     toEnd();
     chat.markRead();
-  }, [messages.length]);
+    // (the number of messages stands still at the most that are kept)
+  }, [messages.length, messages.at(-1)?.id]);
   return (
     <div
       class="chat-list"

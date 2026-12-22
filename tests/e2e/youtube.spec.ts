@@ -8,7 +8,7 @@ import { openTool } from './sim.ts';
 
 test.afterEach(closeAll);
 
-type W = { made: number; YT: unknown; refuse?: number };
+type W = { made: number; YT?: unknown };
 
 /** Someone alone in a room, with a video shared; `refuse`: the number of the error YouTube answers with. */
 async function watching(browser: Browser, refuse?: number): Promise<Page> {
@@ -21,7 +21,11 @@ async function watching(browser: Browser, refuse?: number): Promise<Page> {
       constructor(el: HTMLElement, o: { events: { onReady(): void; onError(e: { data: number }): void } }) {
         w.made++;
         el.textContent = 'video';
-        setTimeout(() => (error ? o.events.onError({ data: error }) : o.events.onReady()), 50);
+        // (the real one says that it is ready before it says what is wrong)
+        setTimeout(() => {
+          o.events.onReady();
+          if (error) o.events.onError({ data: error });
+        }, 50);
       }
       playVideo = () => (this.state = 1);
       pauseVideo = () => (this.state = 2);
@@ -50,6 +54,9 @@ test('a score opened while a video plays: the video goes on, small in its corner
   const made = () => p.evaluate(() => (window as unknown as W).made);
   const width = async () => (await p.getByTestId('youtube').boundingBox())!.width;
   await expect.poll(made).toBe(1);
+  await p.setViewportSize({ width: 1280, height: 800 });
+  // (on a phone the chat would lie over the stage)
+  if (await p.locator('.room[data-chat="true"]').count()) await p.getByTestId('btn-chat').click();
   const large = await width();
   const { PDFDocument } = await import('pdf-lib');
   const src = await PDFDocument.create();
@@ -61,6 +68,21 @@ test('a score opened while a video plays: the video goes on, small in its corner
   await (await chooser).setFiles({ name: 'Etude.pdf', mimeType: 'application/pdf', buffer });
   await expect(p.getByTestId('score-page')).toHaveText('1 of 1', { timeout: 20_000 });
   expect(await width()).toBeLessThan(large * 0.6);
+  // whole, also on a phone: not under one's own picture, not cut off where there is hardly any stage (on its side)
+  for (const [w, h] of [
+    [390, 844],
+    [844, 390],
+  ]) {
+    await p.setViewportSize({ width: w, height: h });
+    const seen = () =>
+      p.getByTestId('youtube').evaluate((yt) => {
+        const { left, right, top, bottom } = yt.getBoundingClientRect();
+        const at = (x: number, y: number) => yt.contains(document.elementFromPoint(x, y));
+        return [at((left + right) / 2, top + 4), at((left + right) / 2, bottom - 4), at(right - 4, (top + bottom) / 2)];
+      });
+    await expect.poll(seen).toEqual([true, true, true]);
+  }
+  await p.setViewportSize({ width: 1280, height: 800 });
   // hidden, and shown again
   await p.getByTestId('chip-score').click();
   await expect(p.getByTestId('score')).toHaveCount(0);
@@ -77,4 +99,29 @@ test('a video that may not be played here says why, and the recording says that 
   await expect(p.getByTestId('youtube')).toContainText('Its owner lets this video be played on YouTube only');
   await p.getByTestId('btn-rec').click();
   await expect(p.getByTestId('rec-no-video')).toBeVisible();
+});
+
+test('YouTube out of reach for a moment: it says so, and Try again plays the video', async ({ browser }) => {
+  const p = await watching(browser);
+  const made = () => p.evaluate(() => (window as unknown as W).made);
+  await expect.poll(made).toBe(1);
+  // the internet is away as the next one is shared
+  await p.evaluate(() => {
+    const w = window as unknown as W & { was: unknown };
+    w.was = w.YT;
+    delete w.YT;
+  });
+  await p.route('https://www.youtube.com/**', (r) => r.abort());
+  await p.getByRole('button', { name: 'Close the video for everyone' }).click();
+  await p.getByTestId('yt-toggle').click();
+  await p.getByTestId('yt-link').fill('https://youtu.be/9bZkp7q19f0');
+  await p.getByTestId('yt-open').click();
+  await expect(p.getByTestId('youtube')).toContainText('YouTube could not be reached from here');
+  await p.evaluate(() => {
+    const w = window as unknown as W & { was: unknown };
+    w.YT = w.was;
+  });
+  await p.getByTestId('yt-again').click();
+  await expect.poll(made).toBe(2);
+  await expect(p.getByTestId('youtube')).not.toContainText('YouTube could not be reached');
 });

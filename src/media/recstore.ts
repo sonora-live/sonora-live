@@ -8,6 +8,7 @@
 //   being made (its lock is held, by this tab or another) ──► saved (`done`: given to the browser as a file)
 //        └── the tab closed, a crash, the disk full: interrupted, until the person saves or deletes it ──┘
 
+import { database } from './idb.ts';
 import { lazy } from './lazy.ts';
 
 export interface RecMeta {
@@ -117,28 +118,12 @@ class OpfsBackend implements Backend {
 
 /** IndexedDB: one store of pieces (keyed id/n), one of descriptions. */
 class IdbBackend implements Backend {
-  private db = lazy(
-    () =>
-      new Promise<IDBDatabase>((resolve, reject) => {
-        const r = indexedDB.open('sonora-recordings', 1);
-        r.onupgradeneeded = () => {
-          r.result.createObjectStore('parts');
-          r.result.createObjectStore('meta', { keyPath: 'id' });
-        };
-        r.onsuccess = () => resolve(r.result);
-        r.onerror = () => reject(r.error);
-      }),
-  );
-  private async tx<T>(store: string, mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-    const db = await this.db();
-    return new Promise((resolve, reject) => {
-      const t = db.transaction(store, mode);
-      const req = f(t.objectStore(store));
-      t.oncomplete = () => resolve(req.result);
-      t.onerror = () => reject(t.error);
-      // a full disk ends it here, and only here
-      t.onabort = () => reject(t.error ?? new Error('storage refused'));
-    });
+  private ask = database('sonora-recordings', (db) => {
+    db.createObjectStore('parts');
+    db.createObjectStore('meta', { keyPath: 'id' });
+  });
+  private tx<T>(store: string, mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+    return this.ask(store, mode, (t) => f(t.objectStore(store)));
   }
   private range(id: string): IDBKeyRange {
     return IDBKeyRange.bound(`${id}/`, `${id}/￿`);

@@ -1012,6 +1012,116 @@ describe('the video, as YouTube’s player really is: it takes seconds to load',
     expect(sp.at() - at).toBeGreaterThan(25);
   });
 
+  /** the link is shared, and YouTube gives each their player after this long (null: it never does) */
+  const sharing = async (teacher: number | null, student: number | null, load = 600) => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    t.video.open('dQw4w9WgXcQ');
+    await wait(50);
+    const players: { t?: Player; s?: Player } = {};
+    for (const [k, p, ms] of [
+      ['t', t, teacher],
+      ['s', s, student],
+    ] as const) {
+      p.video.coming();
+      if (ms !== null) setTimeout(() => (players[k] = attach(p.video, load)), ms);
+    }
+    return { t, s, players };
+  };
+
+  for (const [teacher, student] of [
+    [1000, 1500],
+    [3000, 100],
+    [100, 3000],
+    [8000, 8000],
+  ])
+    it(`Play pressed before the players are there (${teacher}, ${student} ms): it is heard from its beginning`, async () => {
+      const { t, s, players } = await sharing(teacher, student);
+      await wait(50);
+      t.video.play();
+      await wait(25_000);
+      together(s, players.t!, players.s!);
+      expect([players.t!.seeks, players.t!.heard]).toEqual([0, []]);
+      if (student <= teacher) expect(players.s!.heard[0]?.[0] ?? 0).toBeLessThan(0.3);
+      // not a moment earlier than when the teacher's could play it
+      expect(players.t!.at()).toBeGreaterThan(25 - teacher / 1000 - 1);
+    });
+
+  it('moved before the players are there: it begins there', async () => {
+    const { t, s, players } = await sharing(3000, 2000);
+    t.video.play();
+    await wait(500);
+    t.video.seek(120);
+    await wait(15_000);
+    together(s, players.t!, players.s!);
+    expect(players.t!.at()).toBeGreaterThan(120 + 15 - 3 - 1.5);
+    expect(players.t!.heard).toEqual([]);
+  });
+
+  it('YouTube does not play it for the one who pressed Play (not in their country): the others do not wait', async () => {
+    const { t, players } = await sharing(null, 300, 300);
+    await wait(500);
+    // (the player says that it is ready, and then that it will not play this: measured on the real one)
+    attach(t.video, 1e9);
+    t.video.failed('owner');
+    const s = () => players.s!;
+    const soon = async (what: () => void) => {
+      what();
+      await wait(2500);
+      expect(s().plays()).toBe(true);
+    };
+    await soon(() => t.video.play());
+    expect(s().at()).toBeGreaterThan(1);
+    await soon(() => t.video.seek(200));
+    expect(s().at()).toBeGreaterThan(200.5);
+    t.video.pause();
+    await wait(500);
+    expect(s().plays()).toBe(false);
+    await soon(() => t.video.play());
+    // the teacher's controls show where the student is
+    expect(Math.abs(t.video.position.value - s().at())).toBeLessThan(0.6);
+  });
+
+  it('it fails after Play was pressed: the others go on at once, from the beginning', async () => {
+    const { t, players } = await sharing(null, 100, 300);
+    t.video.play();
+    await wait(4000);
+    expect(players.s!.plays()).toBe(false);
+    t.video.failed('unreachable');
+    await wait(1500);
+    expect(players.s!.plays()).toBe(true);
+    expect(players.s!.at()).toBeLessThan(1.6);
+  });
+
+  it('the player of the one who pressed Play comes at last: the others are not stopped for it', async () => {
+    const { t, s, players } = await sharing(null, 100);
+    t.video.play();
+    await wait(60_000);
+    expect(players.s!.plays()).toBe(true);
+    const seeks = players.s!.seeks;
+    const breaks = players.s!.heard.length;
+    const tp = attach(t.video, 2000);
+    await wait(15_000);
+    together(s, tp, players.s!);
+    expect(players.s!.seeks - seeks).toBe(0);
+    expect(players.s!.heard.length - breaks).toBe(0);
+  });
+
+  it('hidden and shown again by the one who pressed Play: the others are not stopped', async () => {
+    const { t, s, players } = await sharing(100, 100);
+    t.video.play();
+    await wait(20_000);
+    const breaks = players.s!.heard.length;
+    t.video.attach(null);
+    await wait(5000);
+    t.video.coming();
+    await wait(1000);
+    const tp = attach(t.video, 2000);
+    await wait(15_000);
+    together(s, tp, players.s!);
+    expect(players.s!.heard.length - breaks).toBe(0);
+  });
+
   it('whoever comes later is brought to where everyone is', async () => {
     const { t, tp } = await watching(500, 500);
     t.video.play();
@@ -1041,6 +1151,21 @@ describe('the score', () => {
     expect([t.score.unsaved.value, s.score.unsaved.value]).toEqual([false, true]);
     t.score.add(stroke('k2', 'teacher'));
     expect(t.score.unsaved.value).toBe(true);
+  });
+
+  it('that was saved is still saved after the connection was repaired', async () => {
+    const { t, s } = await opened();
+    t.score.add(stroke('k1', 'teacher'));
+    s.score.add(stroke('k2', 'student'));
+    await wait(100);
+    h.saves = true;
+    await t.score.save();
+    w.drop('teacher', 'student');
+    await wait(2000);
+    w.repair('teacher', 'student');
+    await wait(1000);
+    expect(t.score.ink.value).toHaveLength(2);
+    expect(t.score.unsaved.value).toBe(false);
   });
 
   const opened = async () => {

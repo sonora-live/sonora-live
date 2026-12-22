@@ -6,7 +6,7 @@ import { computed, effect, signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Pause, Play, TvMinimalPlay as Youtube, X } from 'lucide-preact';
 import { session } from '../app/session.ts';
-import { loadYouTube, YT_RATES, youtubeId, type YtPlayer } from '../app/youtube.ts';
+import { loadYouTube, YT_RATES, youtubeId, type WhyNot, type YtPlayer } from '../app/youtube.ts';
 import { clockOf } from '../media/backing-core.ts';
 import { t } from '../app/i18n.ts';
 import { SeekBar } from './SeekBar.tsx';
@@ -28,24 +28,30 @@ effect(() => {
 type YT = { Player: new (el: HTMLElement, o: Record<string, unknown>) => YtPlayer };
 
 /** What YouTube's error number means (developers.google.com/youtube/iframe_api_reference#onError). */
-function whyNot(code: number): string {
-  if (code === 101 || code === 150)
-    return t('Its owner lets this video be played on YouTube only. Another one of the piece may work.');
-  if (code === 100) return t('This video is no longer on YouTube, or it is private.');
-  return t('This video cannot be played here.');
-}
+const whyNot = (code: number): WhyNot => (code === 101 || code === 150 ? 'owner' : code === 100 ? 'gone' : 'error');
+const words: Record<WhyNot, () => string> = {
+  owner: () => t('Its owner lets this video be played on YouTube only. Another one of the piece may work.'),
+  gone: () => t('This video is no longer on YouTube, or it is private.'),
+  error: () => t('This video cannot be played here.'),
+  unreachable: () => t('YouTube could not be reached from here.'),
+};
+/** a player that is not there after this long: YouTube is blocked here, or as good as (ms) */
+const UNREACHABLE_MS = 20_000;
 
 export function YouTubeView({ small = false }: { small?: boolean }) {
   const id = videoId.value;
   const host = useRef<HTMLDivElement>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  /** how often it was tried again */
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     if (!id || !host.current) return;
     let player: YtPlayer | null = null;
     let alive = true;
     const el = document.createElement('div');
     host.current.replaceChildren(el);
-    setFailed(null);
+    video.coming();
+    const failed = (why: WhyNot) => alive && video.failed(why);
+    const late = setTimeout(() => video.player.peek().is === 'coming' && failed('unreachable'), UNREACHABLE_MS);
     loadYouTube().then(
       (yt) => {
         if (!alive) return;
@@ -57,14 +63,15 @@ export function YouTubeView({ small = false }: { small?: boolean }) {
           events: {
             onReady: () => alive && video.attach(player),
             onStateChange: () => alive && video.stateChanged(),
-            onError: (e: { data: number }) => alive && setFailed(whyNot(e.data)),
+            onError: (e: { data: number }) => failed(whyNot(e.data)),
           },
         });
       },
-      () => alive && setFailed(t('YouTube could not be reached from here.')),
+      () => failed('unreachable'),
     );
     return () => {
       alive = false;
+      clearTimeout(late);
       video.attach(null);
       try {
         player?.destroy();
@@ -72,14 +79,20 @@ export function YouTubeView({ small = false }: { small?: boolean }) {
         // gone
       }
     };
-  }, [id]);
+  }, [id, tries]);
+  const here = video.player.value;
   return (
     <section class={`yt ${small ? 'small' : ''}`} data-testid="youtube" aria-label={t('YouTube video')}>
       <div class="yt-frame" ref={host} />
-      {failed && (
-        <p class="yt-fail" role="alert">
-          {failed}
-        </p>
+      {here.is === 'failed' && (
+        <div class="yt-fail" role="alert">
+          {words[here.why]()}
+          {(here.why === 'error' || here.why === 'unreachable') && (
+            <button class="btn btn-sm btn-ghost" onClick={() => setTries((n) => n + 1)} data-testid="yt-again">
+              {t('Try again')}
+            </button>
+          )}
+        </div>
       )}
     </section>
   );
