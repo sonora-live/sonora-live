@@ -1,7 +1,7 @@
 // The lesson: one room, the direct connections to everyone in it, this side's camera, microphone and instrument,
 // and the chat. The UI reads its signals and calls its methods; everything below it is framework-free.
 
-import { computed, effect, signal } from '@preact/signals';
+import { computed, effect, signal, type ReadonlySignal } from '@preact/signals';
 import { AUDIO_QUALITY, VIDEO_QUALITY, type SoundMode } from '../media/constraints.ts';
 import { chosenSpeaker, LocalMedia } from '../media/local.ts';
 import { engine } from '../media/engine.ts';
@@ -11,7 +11,7 @@ import { isMobile } from './platform.ts';
 import { Meter, resumeMeters } from '../media/meter.ts';
 import { MidiHub } from '../midi/hub.ts';
 import { newRoomCode, normalizeRoomCode } from '../net/code.ts';
-import { hasBuiltInTurn, iceServers } from '../net/ice.ts';
+import { iceServers } from '../net/ice.ts';
 import { PeerLink, type SignalData, type Slot } from '../net/peer.ts';
 import { createRelay, type Relay } from '../net/relay.ts';
 import {
@@ -191,15 +191,25 @@ export class Session {
   readonly code = signal('');
   /** the code was created here and nobody has been told yet */
   readonly fresh = signal(true);
-  readonly roomPhase = signal<RoomPhase>('idle');
-  readonly denied = signal<DenyReason | null>(null);
+  /** where this browser stands with the room, for the screen (until the room is being entered: a new one is ours) */
+  readonly roomPhase = computed<RoomPhase>(() => {
+    const { at } = this.room.state.value;
+    if (at !== 'idle' && at !== 'entering') return at;
+    if (this.phase.value !== 'room') return 'idle';
+    return this.fresh.value ? 'in' : 'joining';
+  });
+  readonly denied = computed<DenyReason | null>(() => {
+    const s = this.room.state.value;
+    return s.at === 'knocking' ? s.reason : null;
+  });
   readonly policy = signal<Policy>(initialPolicy(this.selfId));
   readonly peers = signal<PeerView[]>([]);
   readonly knocks = signal<MemberInfo[]>([]);
   readonly reactions = signal<Reaction[]>([]);
   readonly relayUp = signal(0);
   readonly relayTotal = signal(0);
-  readonly relayFailed = signal(false);
+  /** nobody new can find us: no broker reachable for a while */
+  readonly relayFailed: ReadonlySignal<boolean>;
   /** sound could not start without a tap (autoplay rules) */
   readonly needsTap = signal(false);
   /** an observer chose to send its playing too (MIDI sheet) */
@@ -297,7 +307,6 @@ export class Session {
   );
   /** chat files chosen while nobody was here, for whoever comes first */
   private waitingFiles: { head: FileHead; file: File }[] = [];
-  private iceCache: RTCIceServer[] | null = null;
   private disposers: (() => void)[] = [];
   private typingSentAt = 0;
 
@@ -306,8 +315,8 @@ export class Session {
     this.relayTotal.value = this.relay.total;
     this.relay.onChange = () => {
       this.relayUp.value = this.relay.up;
-      if (this.relay.up) this.relayFailed.value = false;
     };
+    this.relayFailed = this.relay.unreachable;
     this.parts = new Participants<PeerLink>(
       {
         createLink: (info, initiator) => this.connect(info, initiator),
@@ -342,13 +351,6 @@ export class Session {
       onDeny: (reason, policy) => {
         log('denied', reason, policy);
         this.policy.value = policy;
-        this.denied.value = reason;
-        this.roomPhase.value = this.room.phase;
-      },
-      onFounded: () => {
-        log('founded the room');
-        this.roomPhase.value = 'in';
-        this.denied.value = null;
       },
       onAdmitted: (info, again) => {
         log('admitted', info.name, again ? '(again)' : '');
@@ -385,9 +387,8 @@ export class Session {
       history.replaceState(null, '', `#${this.code.value}`);
     }
     setTitleRoom(this.code.value);
-    this.relay.start().catch(() => {
-      this.relayFailed.value = true;
-    });
+    // (it goes on trying: relayFailed says when it takes too long)
+    void this.relay.start().catch(() => {});
     window.addEventListener('hashchange', () => {
       const c = normalizeRoomCode(location.hash.slice(1));
       if (c && c !== this.code.peek() && this.phase.peek() !== 'room') {
@@ -417,7 +418,8 @@ export class Session {
       if (this.phase.peek() === 'room') this.markInLesson(true);
     });
     window.addEventListener('online', () => {
-      (this.relay as { kick?: () => void }).kick?.();
+      // (all of them: a socket from the network before looks open, and carries nothing)
+      this.relay.kick(true);
       for (const l of this.parts.links()) l.restartIce();
     });
     window.addEventListener('pagehide', () => this.sayBye());
@@ -426,7 +428,7 @@ export class Session {
       this.tellState();
       if (!document.hidden && this.phase.peek() === 'room') void this.lockScreen();
     });
-    void this.warmIce();
+    void iceServers(settings.peek().turn);
     // recordings kept on this device (one interrupted by a closed tab is offered back)
     void this.recorder.refresh();
     // any tap may be the one a browser waits for to start audio processing (Safari)
@@ -471,15 +473,6 @@ export class Session {
     log('duplicated tab: new id', id);
   }
 
-  private async warmIce(): Promise<RTCIceServer[]> {
-    if (this.iceCache) return this.iceCache;
-    const list = await iceServers(settings.peek().turn);
-    // a relay that could not be fetched this time is asked for again by the next connection
-    const relay = list.some((s) => [s.urls].flat().some((u) => /^turns?:/i.test(u)));
-    if (relay || !hasBuiltInTurn()) this.iceCache = list;
-    return list;
-  }
-
   /** Use another room code (typed, or from a link). */
   useCode(code: string): void {
     this.code.value = code;
@@ -504,18 +497,29 @@ export class Session {
   private resume(away: number): void {
     if (away < 3000) return;
     log('back after', Math.round(away / 1000), 's');
-    (this.relay as { kick?: (all?: boolean) => void }).kick?.(away >= RECONNECT_AFTER_AWAY_MS);
+    this.relay.kick(away >= RECONNECT_AFTER_AWAY_MS);
     this.room.announce();
     this.parts.resume(away);
   }
 
   /** This tab was in this room's lesson a moment ago (a reload, or the phone closed the tab in the background). */
   wasInLesson(): boolean {
+    return !!this.lessonBefore();
+  }
+
+  /** That lesson, with the room's rules as they were: whoever comes back to an empty room keeps them (its limit, and
+   * who its host is: someone reloading while the host is out of touch would be the host otherwise). */
+  private lessonBefore(): { policy: Policy | null } | null {
     try {
-      const v = JSON.parse(sessionStorage.getItem(LESSON_KEY) ?? 'null') as { code?: string; at?: number } | null;
-      return !!v && v.code === this.code.peek() && Date.now() - (v.at ?? 0) < 20 * 60_000;
+      const v = JSON.parse(sessionStorage.getItem(LESSON_KEY) ?? 'null') as {
+        code?: string;
+        at?: number;
+        policy?: unknown;
+      } | null;
+      if (!v || v.code !== this.code.peek() || Date.now() - (v.at ?? 0) >= 20 * 60_000) return null;
+      return { policy: validPolicy(v.policy) };
     } catch {
-      return false;
+      return null;
     }
   }
 
@@ -551,7 +555,8 @@ export class Session {
   private markInLesson(on: boolean): void {
     if (this.phase.peek() === 'room') this.noteLesson();
     try {
-      if (on) sessionStorage.setItem(LESSON_KEY, JSON.stringify({ code: this.code.peek(), at: Date.now() }));
+      const lesson = { code: this.code.peek(), at: Date.now(), policy: this.policy.peek() };
+      if (on) sessionStorage.setItem(LESSON_KEY, JSON.stringify(lesson));
       else sessionStorage.removeItem(LESSON_KEY);
     } catch {
       // private mode: no automatic rejoin
@@ -566,6 +571,7 @@ export class Session {
     this.visit = visit;
     /** left meanwhile (the button is there from the first moment) */
     const over = () => this.visit !== visit;
+    const before = this.lessonBefore();
     this.markInLesson(true);
     unlockChimes();
     resumeMeters();
@@ -577,18 +583,16 @@ export class Session {
     if (over()) return;
     this.since = Date.now();
     this.room.setSelf(this.self.peek());
-    this.policy.value = initialPolicy(this.selfId);
-    this.denied.value = null;
+    this.policy.value = before?.policy ?? initialPolicy(this.selfId);
     // a code made here is new, unless it was shared already: then someone may be waiting inside
     const fresh = this.fresh.peek();
-    this.roomPhase.value = fresh ? 'in' : 'joining';
     this.phase.value = 'room';
     // the built-in piano, ready before anyone plays (after the call has had a few seconds to connect)
     setTimeout(() => {
       if (!over()) this.midi.piano.preload();
     }, 3000);
     void this.lockScreen();
-    if (!(await this.relayReady(12_000))) this.relayFailed.value = true;
+    await this.relayReady(12_000);
     if (over()) return;
     visit.enteredAt = Date.now();
     trackEvent(fresh ? 'room_created' : 'room_joined', {
@@ -596,9 +600,7 @@ export class Session {
       has_video: this.media.camOn.peek(),
       has_audio: this.media.micOn.peek(),
     });
-    await this.room.enter(this.code.peek(), fresh, this.since);
-    if (over()) return;
-    this.roomPhase.value = this.room.phase;
+    if (!(await this.room.enter(this.code.peek(), fresh, this.since))) return;
     this.fresh.value = false;
     let tick = 0;
     visit.stats = setInterval(() => {
@@ -640,7 +642,6 @@ export class Session {
     this.sayBye();
     this.parts.clear();
     this.room.leave(false);
-    this.roomPhase.value = 'idle';
     this.phase.value = 'left';
     this.media.stopAll();
     this.meter.detach();
@@ -677,8 +678,6 @@ export class Session {
     );
     // the room's rules, not our own defaults
     this.policy.value = policy;
-    this.denied.value = null;
-    this.roomPhase.value = 'in';
     for (const m of members) this.parts.remember(m);
     for (const m of members) {
       if (m.id === this.selfId || this.parts.link(m.id)) continue;
@@ -779,7 +778,7 @@ export class Session {
 
   /** A new WebRTC link to `info`, its events routed to the participant (src/app/participants.ts). */
   private async connect(info: MemberInfo, initiator: boolean): Promise<PeerLink> {
-    const servers = await this.warmIce();
+    const servers = await iceServers(settings.peek().turn);
     log('link', initiator ? 'to' : 'from', `${info.name}#${info.id.slice(0, 4)}`);
     const link = new PeerLink({
       id: info.id,
@@ -1158,6 +1157,12 @@ export class Session {
   private startEffects(): void {
     // (one field of the settings: any other change of them, and a slider makes many a second, does not concern it)
     const field = <T>(read: (s: Settings) => T) => computed(() => read(settings.value));
+    // (the room's rules are remembered as they are now: a page that crashes has no time for it)
+    this.disposers.push(
+      effect(() => {
+        if (this.phase.value === 'room' && this.policy.value) this.markInLesson(true);
+      }),
+    );
     const echo = field((s) => s.echo);
     const sound = field((s) => s.sound);
     const autoLevel = field((s) => s.autoLevel);
@@ -1855,12 +1860,6 @@ export class Session {
       if (Math.abs(want - this.midi.delayOf(p.id)) > 8 || (want === 0 && this.midi.delayOf(p.id) !== 0))
         this.midi.setDelay(p.id, want);
     }
-  }
-
-  /** The connection settings changed (TURN server): new connections use them. */
-  refreshIce(): void {
-    this.iceCache = null;
-    void this.warmIce();
   }
 
   get isLeader(): boolean {

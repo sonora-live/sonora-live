@@ -147,6 +147,62 @@ describe('a lesson', () => {
   });
 });
 
+describe('what the screen says of the room', () => {
+  it('someone waiting outside a full room is in it once everyone inside has left', async () => {
+    const app = new App();
+    const { ana, ben } = await pair(app);
+    app.brokers.latency = 100;
+    const cleo = await app.open('Cleo', ana.code);
+    await pass(1000);
+    void cleo.do((s) => s.enter());
+    await app.until(() => cleo.session.roomPhase.peek() === 'joining', 100);
+    await app.until(() => cleo.session.denied.peek() === 'full');
+    expect(cleo.session.roomPhase.peek()).toBe('knocking');
+    for (const v of [ana, ben]) {
+      v.do((s) => s.leave());
+      expect(v.session.roomPhase.peek()).toBe('idle');
+      app.people.delete(v.name);
+    }
+    await app.until(() => cleo.session.roomPhase.peek() === 'in', 20_000);
+    expect(cleo.session.denied.peek()).toBe(null);
+  });
+
+  it('that nobody can be reached: after five seconds without any broker, until there is one', async () => {
+    const app = new App();
+    const { ana } = await pair(app);
+    await pass(10_000);
+    ana.page.online = false;
+    app.brokers.drop(ana.page);
+    await pass(3000);
+    expect(ana.session.relayFailed.peek()).toBe(false);
+    await pass(3000);
+    expect(ana.session.relayFailed.peek()).toBe(true);
+    ana.page.online = true;
+    ana.tell('window', 'online');
+    // (an attempt that began without a network takes its time to fail)
+    await app.until(() => ana.session.relayUp.peek() > 0);
+    expect(ana.session.relayFailed.peek()).toBe(false);
+  });
+
+  it('its limit and its host stay the same when the only one in it reloads the page', async () => {
+    const app = new App();
+    const { ana, ben } = await pair(app);
+    ana.do((s) => s.setPolicy({ locked: true, limit: 5 }));
+    await pass(1000);
+    ana.close(true);
+    app.people.delete('Ana');
+    // (nobody hears of it at once: whoever reloads now finds nobody who answers)
+    await ben.reload();
+    await app.until(() => ben.session.roomPhase.peek() === 'in');
+    expect(ben.session.policy.peek()).toMatchObject({ limit: 5, host: ana.session.selfId });
+    // left by the button, and entered again: a new lesson, with one's own rules
+    ben.do((s) => s.leave());
+    ben.comeBack();
+    await app.until(() => ben.session.roomPhase.peek() === 'in');
+    expect(ben.session.policy.peek()).toMatchObject({ limit: 2, host: ben.session.selfId });
+  });
+});
+
 // The same idea as in lesson.test.ts, with everything the session holds on to: fewer, for they take longer.
 describe('anything, in any order, with the whole app', () => {
   const NAMES = ['Ana', 'Ben', 'Cleo'];

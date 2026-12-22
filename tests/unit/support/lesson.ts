@@ -99,7 +99,6 @@ export class Person implements Someone {
           if (m.id !== name && !this.parts.link(m.id)) void this.parts.open(m, true, { quiet: unsure.has(m.id) });
       },
       onDeny: (_reason, policy) => (this.policy = policy),
-      onFounded: () => {},
       onAdmitted: (info, again) => {
         this.parts.remember(info);
         if (again) this.parts.expectBack(info.id);

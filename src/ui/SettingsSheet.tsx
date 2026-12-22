@@ -681,14 +681,7 @@ function ConnectionTab() {
               aria-label={t('TURN credential')}
             />
           </div>
-          <button
-            class="btn btn-sm"
-            style="justify-self:start"
-            onClick={() => {
-              update({ turn });
-              session.refreshIce();
-            }}
-          >
+          <button class="btn btn-sm" style="justify-self:start" onClick={() => update({ turn })}>
             {t('Save (used for new connections)')}
           </button>
         </div>

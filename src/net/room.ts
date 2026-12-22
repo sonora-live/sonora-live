@@ -90,8 +90,6 @@ export interface RoomHooks {
    * any more, or not yet: nothing is shown of them until they connect */
   onWelcome(members: MemberInfo[], policy: Policy, unsure: ReadonlySet<string>): void;
   onDeny(reason: DenyReason, policy: Policy): void;
-  /** nobody answered: this browser founds the room */
-  onFounded(): void;
   /** the leader admitted `info` (seen by every member; `again`: it was already a member, e.g. it reloaded) */
   onAdmitted(info: MemberInfo, again: boolean): void;
   /** someone was refused because the room is full (shown as a knock on the door) */
@@ -244,7 +242,6 @@ export class Room {
 
   private found(): void {
     this.inside(false);
-    this.hooks.onFounded();
     this.hello();
   }
 

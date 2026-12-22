@@ -31,7 +31,6 @@ class Member {
           for (const m of members) if (m.id !== this.id) link(this, all.get(m.id)!);
         },
         onDeny: (reason) => (this.denied = reason),
-        onFounded: () => {},
         onAdmitted: (info, again) => {
           if (again) this.admittedAgain.push(info.id);
         },
