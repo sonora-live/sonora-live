@@ -101,7 +101,9 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
   Choose who plays or sings along: they hear the track on time, and everyone else hears it later by exactly how
   long that person's sound takes to reach them, so voice and track arrive together (measured within 25 ms at 200 ms
   each way, see below). On speakers, the track is always taken out of the microphone (a canceller that knows exactly
-  what the track plays), whichever echo cancelling is chosen.
+  what the track plays), whichever echo cancelling is chosen. It is played from memory: up to 40 minutes, 15
+  on a phone, a tablet or a computer with 4 GB. Whoever reloads the page, or comes later, gets it from anyone who has
+  it.
 - **Kept in time for the whole lesson**: whoever the track and the metronome follow tells everyone where they are
   every two seconds, so two computers' clocks drifting apart (tens of milliseconds an hour) never add up. On
   speakers, the delay of your speakers and microphone is measured once by itself (two short sweeps) and remembered
@@ -159,13 +161,16 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
 - **Reactions** (👏 🎵 🔥…) floating over the video.
 - **A shared score**: open a PDF or a photo of the page and everyone sees it large, on the same page, and writes on it
   (a pen, a highlighter, text) in their own colour, seen while it is drawn, with the writer's name at the pen's tip.
-  Undo, an eraser, your own zoom, and a PDF saved with everyone's annotations (pdf.js and pdf-lib, loaded only then).
+  Undo (also for closing a score with writing on it), an eraser, your own zoom, and a PDF saved with everyone's
+  annotations (pdf.js and pdf-lib, loaded only then).
 - **Record the lesson** on your own device: everyone's picture laid out as on screen (a shared screen or the score
   large) with everyone's sound, written a second at a time into the browser's storage, so a closed tab or a crash
   loses at most a second and the next visit offers the recording back. MP4 (H.264 and Opus) where the browser offers
-  it, WebM otherwise; optionally each person's sound in a file of its own, for editing. Everyone sees a red chip while
-  anyone records. No length limit of its own: about 1.2 GB an hour at 720p (2.3 GB at 1080p), as much as the browser
-  lets a site store (Chrome and Edge: up to about 60 % of the free disk), with a warning before it runs short.
+  it, WebM otherwise; optionally each person's sound in a file of its own, for editing: from the moment they are first
+  heard (written in the name when that is later than the video) to the end, silent while they are muted. Everyone sees
+  a red chip while anyone records. No length limit of its own: about 1.2 GB an hour at 720p (2.3 GB at 1080p), as
+  much as the browser lets a site store (Chrome and Edge: up to about 60 % of the free disk), with a warning before it
+  runs short. If it does run out, the file has everything up to that moment.
 - **A phone as a camera**: scan a QR code and the phone becomes your camera on the hands, the bow or the pedals: no
   sound, nothing to set up, shown next to you, up to four. It joins a full room without taking a place.
 - **Share your screen with its sound** (a video, a recording, a score editor): the sound goes out in stereo on a

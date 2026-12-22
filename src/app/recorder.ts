@@ -81,7 +81,7 @@ export interface OtherRecording {
   since: number;
 }
 
-type Phase =
+type RecorderPhase =
   | { at: 'idle' }
   | { at: 'starting'; givenUp: boolean }
   | { at: 'recording'; take: Take }
@@ -89,7 +89,7 @@ type Phase =
   | { at: 'saving'; take: Take; left: boolean };
 
 export class Recorder {
-  private readonly phase = signal<Phase>({ at: 'idle' });
+  private readonly phase = signal<RecorderPhase>({ at: 'idle' });
   /** this side's recording */
   readonly state = computed(() => this.phase.value.at);
   readonly elapsed = signal(0);
@@ -133,7 +133,7 @@ export class Recorder {
   }
 
   private async begin(): Promise<boolean> {
-    const starting: Phase = { at: 'starting', givenUp: false };
+    const starting: RecorderPhase = { at: 'starting', givenUp: false };
     this.phase.value = starting;
     let take: Take;
     try {
@@ -217,7 +217,7 @@ export class Recorder {
   }
 
   private async saveAll(take: Take, left: boolean): Promise<void> {
-    const saving: Phase = { at: 'saving', take, left };
+    const saving: RecorderPhase = { at: 'saving', take, left };
     this.phase.value = saving;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;

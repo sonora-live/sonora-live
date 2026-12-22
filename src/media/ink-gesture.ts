@@ -36,7 +36,7 @@ export interface Point {
   y: number;
 }
 
-export type Gesture =
+export type GestureState =
   | { at: 'idle' }
   | { at: 'drawing'; sheet: Sheet; pointer: number; pen: boolean; stroke: Stroke }
   | { at: 'erasing'; sheet: Sheet; pointer: number; taken: Set<string> }
@@ -64,11 +64,11 @@ const ERASER = 0.012;
 /** a stroke this long (numbers: two a point) goes on as the next one: each is sent whole, and a message has a limit */
 const LONGEST = 4000;
 
-const IDLE: Gesture = { at: 'idle' };
+const IDLE: GestureState = { at: 'idle' };
 
 export class InkGesture {
   /** (a stroke's points and what is erased grow inside it: `paint` says when) */
-  readonly now = signal<Gesture>(IDLE);
+  readonly now = signal<GestureState>(IDLE);
 
   constructor(private host: GestureHost) {}
 
