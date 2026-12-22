@@ -352,10 +352,13 @@ export class Participants<L extends LinkLike> {
       // (We have nobody at all, and never heard of them: we came in again while they were out of reach, and took the
       // room for empty. They have been here all along, it is their room and their rules: we ask to come in.)
       if (!link && alive && !this.people.size && !this.known.has(from)) return this.host.askAgain();
-      if (!link && alive && p?.state !== 'awaiting' && this.host.acceptOffer(from))
-        void this.open(p?.info ?? this.stranger(from), true, { quiet: !p });
+      if (link || !alive || p?.state === 'awaiting') return;
+      if (this.host.acceptOffer(from)) void this.open(p?.info ?? this.stranger(from), true, { quiet: !p });
+      // (Their place was taken meanwhile. They are told, and ask to come in: the host is let in, whoever has it.)
+      else if (d.cid) this.host.signal(from, { gone: true, to: d.cid });
       return;
     }
+    if (d.gone) return link && d.to ? this.lost(link) : undefined;
     if (d.check) return; // it exists, and repairs itself if it has to
     // an offer from a new connection of theirs (they reloaded, or gave up on the old one): the old one is dead
     if (link && p && d.description?.type === 'offer') {

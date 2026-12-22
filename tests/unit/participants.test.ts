@@ -292,6 +292,29 @@ describe('the people in a lesson', () => {
     expect(w.last().received).toHaveLength(1);
   });
 
+  it('someone whose place was given to another meanwhile is told so, and does not wait for a dead connection', async () => {
+    // (at the end of who has no place for them)
+    const room = { accept: true };
+    const full = world(room);
+    await full.parts.signal('mia', offer('MIA', { cid: 'mia-1' }));
+    await full.connect(full.last(), 'Mia');
+    room.accept = false;
+    await full.parts.signal('leo', { check: true, cid: 'theirs-1', to: 'mine-1' });
+    expect(full.links).toHaveLength(1);
+    expect(full.signals).toEqual([{ to: 'theirs-1', gone: true }]);
+    // (at theirs) about an older connection of ours: nothing changes; about this one: it is over
+    await w.parts.signal('leo', offer('THEIRS', { cid: 'theirs-1' }));
+    await w.connect(w.last(), 'Leo');
+    await w.parts.signal('leo', { gone: true, to: 'an older one' });
+    expect(w.last().closed).toBe(false);
+    await w.parts.signal('leo', { gone: true, to: w.last().cid });
+    expect(w.last().closed).toBe(true);
+    expect(w.events).toContain('lost one');
+    // (we are not in touch with them at all: nothing)
+    await w.parts.signal('mia', { gone: true, to: 'x' });
+    expect(w.links).toHaveLength(1);
+  });
+
   it('someone we had given up on, back and still using the old connection, gets a new one from us', async () => {
     await w.parts.signal('mia', offer('MIA', { cid: 'mia-1' }));
     await w.connect(w.last(), 'Mia');

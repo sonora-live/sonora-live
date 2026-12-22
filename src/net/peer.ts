@@ -34,6 +34,8 @@ export interface SignalData {
   to?: string;
   /** back from a long sleep: does the connection `to` still exist at your end? (if not, they start a new one) */
   check?: true;
+  /** the connection `to` has no other end any more, and no new one follows: they are not in the room for us */
+  gone?: true;
 }
 
 export interface SendParams {

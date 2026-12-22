@@ -264,30 +264,32 @@ describe('the host', () => {
   });
 
   it('is never shut out of their own lesson by someone who took their place while they were out of touch', async () => {
-    for (const leaves of [false, true])
-      for (const away of [20_000, 50_000, 70_000]) {
-        const app = new App();
-        const [ana, ben] = await pair(app);
-        const host = ana.session.selfId;
-        // (the next student is early, and waits at the door)
-        const cleo = await comes(app, 'Cleo', ana.code);
-        await pass(5000);
-        ana.page.online = false;
-        if (leaves) {
-          await pass(8000);
-          ben.do((s) => s.leave());
-          await pass(1500);
-          ben.comeBack();
-        }
-        await pass(away - (leaves ? 9500 : 0));
-        ana.page.online = true;
-        ana.tell('window', 'online');
-        await pass(30_000);
-        const at = `he left: ${leaves}, she was away for ${away} ms\n${app.describe()}`;
-        expect(inside(ana) && inside(ben) && oneRoom([ana, ben, cleo]), at).toBe(true);
-        for (const v of [ana, ben]) expect(rules(v).host, at).toBe(host);
-        App.over();
+    // (several seeds: in what order the messages of all three arrive decides who learns what first)
+    for (const [leaves, away, seed] of [false, true].flatMap((l) =>
+      [20_000, 50_000, 70_000].flatMap((a) => [1, 2, 3, 4].map((s) => [l, a, s] as const)),
+    )) {
+      const app = new App(seed);
+      const [ana, ben] = await pair(app);
+      const host = ana.session.selfId;
+      // (the next student is early, and waits at the door)
+      const cleo = await comes(app, 'Cleo', ana.code);
+      await pass(5000);
+      ana.page.online = false;
+      if (leaves) {
+        await pass(8000);
+        ben.do((s) => s.leave());
+        await pass(1500);
+        ben.comeBack();
       }
+      await pass(away - (leaves ? 9500 : 0));
+      ana.page.online = true;
+      ana.tell('window', 'online');
+      await pass(30_000);
+      const at = `he left: ${leaves}, she was away for ${away} ms, seed ${seed}\n${app.describe()}`;
+      expect(inside(ana) && inside(ben) && oneRoom([ana, ben, cleo]), at).toBe(true);
+      for (const v of [ana, ben]) expect(rules(v).host, at).toBe(host);
+      App.over();
+    }
   });
 
   // (the teacher has one link for all lessons, the student was there first and is the host)
@@ -665,7 +667,8 @@ describe('anything, in any order, with someone at the door', () => {
       await pass(60_000);
       await app.until(() => oneRoom(all), 90_000);
       // the door opens: everyone comes in
-      const doorman = all.find(inside)!;
+      // (opened by whoever may: the host may hold the controls)
+      const doorman = all.find((v) => inside(v) && v.session.mayControl(v.session.selfId))!;
       doorman.do((s) => s.setPolicy({ locked: false, limit: 12 }));
       await app.until(() => app.whole(), 40_000);
       await pass(12_000);
