@@ -929,6 +929,8 @@ export const PT: Record<string, string> = {
   'not sent': 'não enviado',
   'This camera is stopped': 'Esta câmera está parada',
   'Connected · sounds what the others play': 'Conectado · toca as notas dos outros',
+  '{name} is an observer: their microphone is theirs to set.':
+    '{name} está como observador: o microfone só se ajusta no próprio dispositivo.',
   'Play with the computer keyboard: the letters of the middle row are the white keys, those above them the black ones, the first two of the bottom row change the octave, and Space is the pedal':
     'Toque com o teclado do computador: as letras da fileira do meio são as teclas brancas, as de cima as pretas, as duas primeiras da fileira de baixo mudam a oitava e Espaço é o pedal',
   'Lower keys': 'Teclas mais graves',

@@ -109,7 +109,7 @@ export function LockSheet() {
           class="icon-btn"
           aria-label={t('Allow one person fewer')}
           onClick={() => set(true, Math.max(2, policy.limit - 1))}
-          disabled={policy.limit <= 2}
+          disabled={policy.limit <= 2 || !policy.locked || held}
         >
           <Minus />
         </button>
@@ -120,7 +120,7 @@ export function LockSheet() {
           class="icon-btn"
           aria-label={t('Allow one more person')}
           onClick={() => set(true, Math.min(12, policy.limit + 1))}
-          disabled={policy.limit >= 12}
+          disabled={policy.limit >= 12 || !policy.locked || held}
         >
           <Plus />
         </button>

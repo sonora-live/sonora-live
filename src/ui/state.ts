@@ -1,19 +1,73 @@
 // What is open on screen (not part of the lesson itself).
+//
+//   sheet   null ⇄ one of the sheets: opening one replaces the other. The sound sheet carries the person it is
+//           about, and closes when they leave.
+//   menu    null ⇄ one of the bar's menus, the question before leaving among them. A sheet that opens closes it.
+//   panel   null ⇄ 'chat' ⇄ 'sound': the side panel, and its tab. The chat is on screen in 'chat' only.
+//
+// Leaving the lesson closes all of it (closeAll); the panel comes back as it was kept in the settings.
 
-import { effect, signal } from '@preact/signals';
-import { settings, updateMidi } from '../app/settings.ts';
+import { computed, effect, signal } from '@preact/signals';
+import { settings, update, updateMidi } from '../app/settings.ts';
 
-export type SheetName = 'midi' | 'settings' | 'share' | 'lock' | 'peer-sound' | 'shortcuts' | 'phone-cam' | null;
-/** the side panel's tab: the chat, or everyone's sound settings */
-export const sideTab = signal<'chat' | 'sound'>('chat');
-/** whose sound the 'peer-sound' sheet is about */
-export const peerSound = signal<string | null>(null);
+export type SheetName = 'midi' | 'settings' | 'share' | 'lock' | 'shortcuts' | 'phone-cam';
+/** the sheet with one person's sound, as this side hears it */
+export type PersonSheet = { soundFrom: string };
 export type SettingsTab = 'audio' | 'video' | 'room' | 'connection' | 'about';
 
-export const sheet = signal<SheetName>(null);
+export const sheet = signal<SheetName | PersonSheet | null>(null);
 export const settingsTab = signal<SettingsTab>('audio');
+
+export function openSettings(tab: SettingsTab = 'audio'): void {
+  settingsTab.value = tab;
+  sheet.value = 'settings';
+}
+
+/** whose sound the open sheet is about */
+export const soundFrom = computed(() => {
+  const s = sheet.value;
+  return s && typeof s === 'object' ? s.soundFrom : null;
+});
+
+/** These people are in the lesson: a sheet about someone else (they left) has nothing to show. */
+export function closeSheetOfOthers(here: readonly string[]): void {
+  const id = soundFrom.peek();
+  if (id && !here.includes(id)) sheet.value = null;
+}
+
+/** 'sound', 'rec': under their own button; 'sound-more', 'rec-more': the same, opened from More (small screens) */
+export type MenuName = 'sound' | 'sound-more' | 'more' | 'rec' | 'rec-more' | 'leave';
+export const menu = signal<MenuName | null>(null);
+/** open this menu, or close it when it is the open one */
+export const toggleMenu = (m: MenuName) => (menu.value = menu.peek() === m ? null : m);
+effect(() => {
+  if (sheet.value) menu.value = null;
+});
+
+export type PanelTab = 'chat' | 'sound';
 const wide = typeof window !== 'undefined' && window.matchMedia('(min-width: 901px)').matches;
-export const chatOpen = signal<boolean>(wide && settings.peek().chatOpen);
+const kept = (): PanelTab | null => (wide && settings.peek().chatOpen ? 'chat' : null);
+export const panel = signal<PanelTab | null>(kept());
+
+/** Open the panel at a tab, or close it (null); open or not is kept for the next lesson. */
+export function showPanel(tab: PanelTab | null): void {
+  panel.value = tab;
+  update({ chatOpen: tab !== null });
+}
+/** The Chat button and its key: to the chat, from the Sound tab too; away when the chat is there already. */
+export const toggleChat = () => showPanel(panel.peek() === 'chat' ? null : 'chat');
+
+/** what is typed in the chat and not sent yet: there again when the panel is */
+export const draft = signal('');
+
+/** The lesson is left: nothing of it stays open for the next one. */
+export function closeAll(): void {
+  sheet.value = null;
+  menu.value = null;
+  panel.value = kept();
+  draft.value = '';
+}
+
 /** the on-screen keys, opened by hand (kept for next time) */
 export const keyboardOpen = signal(settings.peek().midi.keysOpen);
 effect(() => {
@@ -28,10 +82,3 @@ export const metroOpen = signal<boolean | null>(null);
 export const tunerOpen = signal(false);
 /** the Music strip opened from the bar (it also shows while any of its tools does) */
 export const musicOpen = signal(false);
-export const menu = signal<'sound' | 'sound-more' | 'react' | 'more' | 'rec' | 'rec-more' | null>(null);
-// 'sound': the sound menu under its own button; 'sound-more': the same, opened from More (small screens)
-
-export function openSettings(tab: SettingsTab = 'audio'): void {
-  settingsTab.value = tab;
-  sheet.value = 'settings';
-}

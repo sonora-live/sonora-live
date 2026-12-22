@@ -7,10 +7,11 @@ import { t } from '../app/i18n.ts';
 import { session, watching } from '../app/session.ts';
 import { settings, type EchoSetting } from '../app/settings.ts';
 import { Seg, Sheet, ToggleRow } from './common.tsx';
-import { peerSound, sheet } from './state.ts';
+import { HeldNote } from './Host.tsx';
+import { sheet, soundFrom } from './state.ts';
 
 export function PeerSoundSheet() {
-  const id = peerSound.value;
+  const id = soundFrom.value;
   const peer = session.peers.value.find((p) => p.id === id);
   void settings.value.cleanNoise;
   const close = () => (sheet.value = null);
@@ -20,7 +21,9 @@ export function PeerSoundSheet() {
   const observer = watching();
   // older versions do not say their settings: nothing to change then
   const known = !!r?.soundSetting && !!r.echoSetting;
-  const locked = observer || !known;
+  // an observer sends no sound; and while the host holds the shared controls, only the host changes someone's sound
+  const theirs = peer.info.role !== 'observer';
+  const locked = observer || !known || !theirs || session.controlsHeld.value;
   const mic = r?.soundSetting === 'voice' ? 'voice' : 'pure';
   return (
     <Sheet title={t('Sound from {name}', { name })} icon={<AudioWaveform />} onClose={close}>
@@ -92,8 +95,12 @@ export function PeerSoundSheet() {
         />
       </div>
 
+      {!observer && !theirs && (
+        <p class="lead">{t('{name} is an observer: their microphone is theirs to set.', { name })}</p>
+      )}
+      {!observer && theirs && <HeldNote />}
       {observer && <p class="lead">{t('As an observer, you can only change what you hear.')}</p>}
-      {!observer && !known && (
+      {!observer && theirs && !known && (
         <p class="lead">
           {t('{name} uses an older version: reload it to change their microphone from here.', { name })}
         </p>

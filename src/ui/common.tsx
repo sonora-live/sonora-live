@@ -16,6 +16,7 @@ import {
 import { encode } from 'uqr';
 import { dismiss, toasts, type ToastKind } from '../app/notify.ts';
 import { t } from '../app/i18n.ts';
+import { keepTabIn } from './focus.ts';
 
 /**
  * A translated sentence with a little markup in it: <b>…</b>, <code>…</code> and <a>…</a>, whose addresses are
@@ -54,18 +55,30 @@ export function Sheet(props: {
   // the latest onClose, without reinstalling the listener at every render (callers pass a new arrow each time)
   const close = useRef(props.onClose);
   close.current = props.onClose;
+  const box = useRef<HTMLElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   // as soon as it is on screen (an effect waits for the next frame: an Escape pressed at once was missed)
   useLayoutEffect(() => {
+    // the keys are the sheet's while it is open: they scroll it, and Tab stays inside. What had them gets them back,
+    // when it was reached with them (after a click, Space is for the backing track, not for that button again)
+    const last = document.activeElement as HTMLElement | null;
+    const before = last?.matches(':focus-visible') ? last : null;
+    body.current?.focus({ preventScroll: true });
     const k = (e: KeyboardEvent) => {
       if (e.key === 'Escape') close.current();
+      else if (e.key === 'Tab' && box.current) keepTabIn(box.current, e);
     };
     window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
+    return () => {
+      window.removeEventListener('keydown', k);
+      if (before?.isConnected) before.focus({ preventScroll: true });
+    };
   }, []);
   return (
     <>
       <div class="scrim" onClick={props.onClose} />
       <section
+        ref={box}
         class={`sheet ${props.wide ? 'wide' : ''}`}
         role="dialog"
         aria-modal="true"
@@ -81,13 +94,15 @@ export function Sheet(props: {
           </header>
           {props.tabs}
         </div>
-        <div class="sheet-body">{props.children}</div>
+        <div class="sheet-body" ref={body} tabIndex={-1}>
+          {props.children}
+        </div>
       </section>
     </>
   );
 }
 
-export function Switch(props: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+export function Switch(props: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
     <button
       type="button"
@@ -95,6 +110,7 @@ export function Switch(props: { checked: boolean; onChange: (v: boolean) => void
       class="switch"
       aria-checked={props.checked}
       aria-label={props.label}
+      disabled={props.disabled}
       onClick={(e) => {
         e.stopPropagation();
         props.onChange(!props.checked);
@@ -120,11 +136,13 @@ export function ToggleRow(props: {
         <div class="row-title">{props.title}</div>
         {props.sub && <div class="row-sub">{props.sub}</div>}
       </div>
-      <Switch checked={props.checked} onChange={props.onChange} label={props.title} />
+      <Switch checked={props.checked} onChange={props.onChange} label={props.title} disabled={props.disabled} />
     </div>
   );
 }
 
+/** One of a few. The one already chosen does nothing when clicked again: what is shown can stand for more than one
+ *  value ("Instrument and voice" with or without the voice only during MIDI), and that difference must not be lost. */
 export function Seg<T extends string | number>(props: {
   value: T;
   options: { value: T; label: ComponentChildren; title?: string }[];
@@ -140,7 +158,7 @@ export function Seg<T extends string | number>(props: {
           aria-pressed={o.value === props.value}
           title={o.title}
           disabled={props.disabled}
-          onClick={() => props.onChange(o.value)}
+          onClick={() => o.value !== props.value && props.onChange(o.value)}
         >
           {o.label}
         </button>

@@ -1,6 +1,6 @@
 import { computed } from '@preact/signals';
 import { PeerSoundSheet } from './PeerSoundSheet.tsx';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import {
   AudioWaveform,
   Check,
@@ -37,7 +37,17 @@ import { isMobile } from '../app/platform.ts';
 import { prettyCode } from '../net/code.ts';
 import { SignalBars } from './common.tsx';
 import { Logo, Wordmark } from './icons.tsx';
-import { chatOpen, menu, openSettings, sheet, sideTab } from './state.ts';
+import {
+  closeAll,
+  closeSheetOfOthers,
+  menu,
+  openSettings,
+  panel,
+  sheet,
+  soundFrom,
+  toggleChat,
+  toggleMenu,
+} from './state.ts';
 import { MusicStrip, stripShown, toggleMusic } from './Music.tsx';
 import { SoundPanel } from './SoundPanel.tsx';
 import { PeerTile, SelfPip, Waiting } from './Tiles.tsx';
@@ -83,13 +93,12 @@ export function Room() {
   const denied = session.denied.value;
   const withScore = (scoreShown.value || videoShown.value) && !denied && rp !== 'joining';
 
-  useEffect(() => {
-    chatOpenTracker();
-  }, [chatOpen.value]);
+  useLayoutEffect(() => closeSheetOfOthers(peers.map((p) => p.id)), [peers]);
+  useEffect(() => closeAll, []);
   useShortcuts();
 
   return (
-    <div class="room" data-chat={chatOpen.value} data-testid="room">
+    <div class="room" data-chat={!!panel.value} data-testid="room">
       <div class="atmos" />
       <TopBar />
       <main class={`stage ${withScore ? 'with-score' : ''}`}>
@@ -120,21 +129,17 @@ export function Room() {
       </main>
       {stripShown.value && <MusicStrip />}
       <ControlBar />
-      {chatOpen.value && (sideTab.value === 'sound' ? <SoundPanel /> : <ChatPanel />)}
+      {panel.value === 'sound' && <SoundPanel />}
+      {panel.value === 'chat' && <ChatPanel />}
       {sheet.value === 'midi' && <MidiSheet />}
       {sheet.value === 'settings' && <SettingsSheet />}
       {sheet.value === 'share' && <ShareSheet />}
       {sheet.value === 'lock' && <LockSheet />}
-      {sheet.value === 'peer-sound' && <PeerSoundSheet />}
+      {soundFrom.value && <PeerSoundSheet />}
       {sheet.value === 'shortcuts' && <ShortcutsSheet />}
       {sheet.value === 'phone-cam' && <PhoneCamSheet />}
     </div>
   );
-}
-
-function chatOpenTracker(): void {
-  session.chat.visible = chatOpen.peek();
-  if (chatOpen.peek()) session.chat.markRead();
 }
 
 function TileGrid() {
@@ -395,21 +400,16 @@ function ControlBar() {
   const sharing = media.extraKind.value === 'screen';
   const music = stripShown.value;
   const open = menu.value;
-  const [confirmLeave, setConfirmLeave] = useState(false);
   const recording = session.recorder.state.value !== 'idle';
-  const toggleMenu = (m: typeof open) => (menu.value = open === m ? null : m);
 
   useEffect(() => {
-    if (!open && !confirmLeave) return;
+    if (!open) return;
     const close = (e: PointerEvent) => {
-      if (!(e.target as HTMLElement).closest('.menu, .ctl')) {
-        menu.value = null;
-        setConfirmLeave(false);
-      }
+      if (!(e.target as HTMLElement).closest('.menu, .ctl')) menu.value = null;
     };
     window.addEventListener('pointerdown', close);
     return () => window.removeEventListener('pointerdown', close);
-  }, [open, confirmLeave]);
+  }, [open]);
 
   const soundMenu = (
     <div class="menu" role="menu" style="min-width:300px" data-testid="sound-menu">
@@ -550,17 +550,14 @@ function ControlBar() {
           </div>
         )}
         <button
-          class={`ctl ${chatOpen.value ? 'active' : ''}`}
-          onClick={() => {
-            chatOpen.value = !chatOpen.value;
-            update({ chatOpen: chatOpen.value });
-          }}
-          aria-pressed={chatOpen.value}
+          class={`ctl ${panel.value === 'chat' ? 'active' : ''}`}
+          onClick={toggleChat}
+          aria-pressed={panel.value === 'chat'}
           data-testid="btn-chat"
         >
           <MessageSquare />
           <span>{t('Chat')}</span>
-          {unread > 0 && !chatOpen.value && <span class="badge">{unread}</span>}
+          {unread > 0 && panel.value !== 'chat' && <span class="badge">{unread}</span>}
         </button>
         <button class="ctl hide-sm" onClick={() => openSettings('audio')} data-testid="btn-settings">
           <Settings />
@@ -572,7 +569,7 @@ function ControlBar() {
             onClick={() => toggleMenu('more')}
             data-testid="btn-more"
             aria-haspopup="menu"
-            aria-expanded={open === 'more'}
+            aria-expanded={open === 'more' || open === 'sound-more' || open === 'rec-more'}
           >
             <Ellipsis />
             <span>{t('More')}</span>
@@ -697,13 +694,15 @@ function ControlBar() {
       <div style="position:relative">
         <button
           class="ctl leave"
-          onClick={() => (session.peers.peek().length ? setConfirmLeave(!confirmLeave) : session.leave())}
+          onClick={() => (session.peers.peek().length ? toggleMenu('leave') : session.leave())}
+          aria-haspopup={session.peers.value.length ? 'menu' : undefined}
+          aria-expanded={open === 'leave'}
           data-testid="btn-leave"
         >
           <LogOut />
           <span>{t('Leave')}</span>
         </button>
-        {confirmLeave && (
+        {open === 'leave' && (
           <div class="menu" role="menu" style="left:auto;right:0;transform:none;min-width:220px">
             <button class="menu-item" onClick={() => session.leave()} data-testid="confirm-leave">
               <LogOut color="var(--red)" />
@@ -712,7 +711,7 @@ function ControlBar() {
                 <small>{t('Camera and microphone turn off.')}</small>
               </span>
             </button>
-            <button class="menu-item" onClick={() => setConfirmLeave(false)}>
+            <button class="menu-item" onClick={() => (menu.value = null)}>
               <X />
               <span>
                 <b>{t('Stay')}</b>

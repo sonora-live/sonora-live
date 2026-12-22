@@ -1931,6 +1931,8 @@ a:hover {
 }
 
 .sheet-body {
+  /* takes the focus when the sheet opens (the arrow keys scroll it): nothing to point out */
+  outline: none;
   overflow: auto;
   padding: 18px 22px 22px;
   display: grid;
@@ -4546,6 +4548,17 @@ button.chip-btn:hover {
 .side-tabs button.on {
   background: var(--surface-3, rgba(255, 255, 255, 0.08));
   color: var(--text);
+}
+
+.side-tabs .badge {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--red);
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
 }
 
 /* the Sound tab */

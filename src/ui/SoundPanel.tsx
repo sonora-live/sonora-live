@@ -11,11 +11,13 @@ import { session, watching, type PeerView, type TheirSettings } from '../app/ses
 import { settings, update, updateMidi, type EchoSetting, type SoundSetting } from '../app/settings.ts';
 import type { PlayOn } from '../midi/hub.ts';
 import { initials } from './icons.tsx';
-import { chatOpen, sideTab } from './state.ts';
+import { panel, showPanel, type PanelTab } from './state.ts';
 
 /** The panel's header: the two tabs, and close. */
 export function SideHead({ extra }: { extra?: ComponentChildren }) {
-  const tab = sideTab.value;
+  const tab = panel.value;
+  const unread = session.chat.unread.value;
+  const go = (to: PanelTab) => () => showPanel(to);
   return (
     <header class="chat-head">
       <div class="side-tabs" role="tablist">
@@ -23,30 +25,24 @@ export function SideHead({ extra }: { extra?: ComponentChildren }) {
           role="tab"
           aria-selected={tab === 'chat'}
           class={tab === 'chat' ? 'on' : ''}
-          onClick={() => (sideTab.value = 'chat')}
+          onClick={go('chat')}
           data-testid="tab-chat"
         >
           <MessageSquare size={16} /> {t('Chat')}
+          {unread > 0 && tab !== 'chat' && <span class="badge">{unread}</span>}
         </button>
         <button
           role="tab"
           aria-selected={tab === 'sound'}
           class={tab === 'sound' ? 'on' : ''}
-          onClick={() => (sideTab.value = 'sound')}
+          onClick={go('sound')}
           data-testid="tab-sound"
         >
           <SlidersHorizontal size={16} /> {t('Sound')}
         </button>
       </div>
       {extra}
-      <button
-        class="icon-btn"
-        aria-label={t('Close')}
-        onClick={() => {
-          chatOpen.value = false;
-          update({ chatOpen: false });
-        }}
-      >
+      <button class="icon-btn" aria-label={t('Close')} onClick={() => showPanel(null)}>
         <X />
       </button>
     </header>
@@ -96,7 +92,8 @@ function Choice<T extends string>(props: {
           aria-pressed={o.value === props.value}
           title={o.tip}
           disabled={props.disabled || props.value === undefined}
-          onClick={() => props.onChange(o.value)}
+          // (the one shown can stand for more than one value: clicked again, it changes nothing)
+          onClick={() => o.value !== props.value && props.onChange(o.value)}
         >
           {o.label}
         </button>
@@ -131,7 +128,8 @@ function mine(): View {
     musicEcho: session.musicSafe.value,
     autoLevel: s.autoLevel,
     playOn: s.midi.playOn,
-    send: s.midi.send,
+    // an observer plays along only when they say so, for this lesson
+    send: watching() ? session.observerPlays.value : s.midi.send,
     device: d.present.value ? d.currentName.value : '',
     headphones: m.headphones.value,
     mic: m.micOn.value,
@@ -177,8 +175,9 @@ function Card({ peer }: { peer: PeerView | null }) {
     if (me) {
       const { playOn, send, ...rest } = patch;
       if (Object.keys(rest).length) update(rest);
-      if (playOn !== undefined || send !== undefined)
-        updateMidi({ ...(playOn !== undefined ? { playOn } : {}), ...(send !== undefined ? { send } : {}) });
+      if (playOn !== undefined) updateMidi({ playOn });
+      if (send !== undefined && watching()) session.observerPlays.value = send;
+      else if (send !== undefined) updateMidi({ send });
     } else session.setTheirSound(peer.id, patch);
   };
   const name = me ? t('You') : peer.info.name;
@@ -398,17 +397,11 @@ function useLongPressTips(root: { current: HTMLElement | null }) {
 }
 
 export function SoundPanel() {
-  // people (their phones used as cameras carry no sound)
+  // people (their phones used as cameras carry no sound); drawn again with each measure of the connections, which
+  // is when the delays shown here move
   const peers = session.peers.value.filter((p) => p.link !== 'closed' && !p.info.of);
-  void session.midi.version.value;
   const root = useRef<HTMLElement>(null);
   const tip = useLongPressTips(root);
-  // the delays move with the network: redraw now and then
-  const [, tick] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => tick((n) => n + 1), 2000);
-    return () => clearInterval(id);
-  }, []);
   return (
     <aside class="chat sound-panel" aria-label={t('Sound')} data-testid="sound-panel" ref={root}>
       <SideHead />

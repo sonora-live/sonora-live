@@ -72,7 +72,15 @@ export function SettingsSheet() {
   const tab = settingsTab.value;
   const [devices, setDevices] = useState<DeviceLists>({ mics: [], cams: [], speakers: [] });
   useEffect(() => {
-    void listDevices().then(setDevices);
+    let open = true;
+    const list = () => void listDevices().then((d) => open && setDevices(d));
+    list();
+    // plugged in or taken out while the settings are open
+    navigator.mediaDevices?.addEventListener?.('devicechange', list);
+    return () => {
+      open = false;
+      navigator.mediaDevices?.removeEventListener?.('devicechange', list);
+    };
   }, []);
   return (
     <Sheet
@@ -487,6 +495,7 @@ function VideoTab({ devices }: { devices: DeviceLists }) {
 function RoomTab() {
   const s = settings.value;
   const policy = session.policy.value;
+  const held = session.controlsHeld.value;
   const perm = notifyPermission.value;
   return (
     <>
@@ -494,8 +503,13 @@ function RoomTab() {
         <h3>{t('This room')}</h3>
         <ToggleRow
           title={t('Limit to {n} people', { n: policy.limit })}
-          sub={t('Others have to knock; someone inside can let them in. Change the size from the lock in the top bar.')}
+          sub={
+            held
+              ? t('The host decides who can join while holding the controls.')
+              : t('Others have to knock; someone inside can let them in. Change the size from the lock in the top bar.')
+          }
           checked={policy.locked}
+          disabled={held}
           onChange={(v) => {
             session.setPolicy({ locked: v, limit: policy.limit });
             update({ lockRooms: v });

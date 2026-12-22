@@ -949,6 +949,8 @@ export const FR: Record<string, string> = spaced({
   'not sent': 'non envoyé',
   'This camera is stopped': 'Cette caméra est arrêtée',
   'Connected · sounds what the others play': 'Connecté · joue les notes des autres',
+  '{name} is an observer: their microphone is theirs to set.':
+    '{name} est là en observateur : son micro ne se règle que sur son appareil.',
   'Play with the computer keyboard: the letters of the middle row are the white keys, those above them the black ones, the first two of the bottom row change the octave, and Space is the pedal':
     'Jouer avec le clavier de l’ordinateur : les lettres de la rangée du milieu sont les touches blanches, celles au-dessus les noires, les deux premières de la rangée du bas changent d’octave et Espace est la pédale',
   'Lower keys': 'Touches plus graves',

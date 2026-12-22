@@ -24,7 +24,7 @@ export async function copyLink(code: string, watch = false): Promise<void> {
           title: t('Link copied'),
           body: t('Send it to your teacher or student. They open it and they are in.'),
         }
-      : { kind: 'warn', title: t('Could not copy'), body: roomLink(code) },
+      : { kind: 'warn', title: t('Could not copy'), body: roomLink(code, watch) },
   );
 }
 

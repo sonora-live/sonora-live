@@ -937,6 +937,8 @@ export const DE: Record<string, string> = {
   'not sent': 'nicht gesendet',
   'This camera is stopped': 'Diese Kamera ist angehalten',
   'Connected · sounds what the others play': 'Verbunden · spielt die Töne der anderen',
+  '{name} is an observer: their microphone is theirs to set.':
+    '{name} schaut nur zu: das Mikrofon lässt sich nur auf dem eigenen Gerät einstellen.',
   'Play with the computer keyboard: the letters of the middle row are the white keys, those above them the black ones, the first two of the bottom row change the octave, and Space is the pedal':
     'Mit der Computertastatur spielen: Die Buchstaben der mittleren Reihe sind die weißen Tasten, die darüber die schwarzen, die ersten beiden der unteren Reihe wechseln die Oktave, und die Leertaste ist das Pedal',
   'Lower keys': 'Tiefere Tasten',

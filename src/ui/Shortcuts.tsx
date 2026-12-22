@@ -8,9 +8,9 @@ import { session } from '../app/session.ts';
 import { settings, update } from '../app/settings.ts';
 import { t } from '../app/i18n.ts';
 import { Sheet } from './common.tsx';
-import { chatOpen, menu, sheet } from './state.ts';
+import { menu, sheet, toggleChat } from './state.ts';
 import { shown, toggleMusic } from './Music.tsx';
-import { typesText, usesArrows } from './keys.ts';
+import { letterOf, pressedIn, typesText, usesArrows } from './keys.ts';
 import { scoreShown, tool } from './Score.tsx';
 
 /** the computer keyboard plays the on-screen piano: its letters are notes */
@@ -19,7 +19,7 @@ const keysPlay = () => shown.peek().keys && settings.peek().midi.qwerty;
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 interface Shortcut {
-  keys: string[];
+  keys: () => string[];
   what: () => string;
 }
 
@@ -28,44 +28,53 @@ const LIST: { group: () => string; items: Shortcut[] }[] = [
   {
     group: () => t('In the lesson'),
     items: [
-      { keys: ['M'], what: () => t('Microphone on or off') },
-      { keys: ['V'], what: () => t('Camera on or off') },
-      { keys: ['C'], what: () => t('Chat') },
-      { keys: ['U'], what: () => t('Music tools') },
-      { keys: ['?'], what: () => t('These shortcuts') },
+      { keys: () => ['M'], what: () => t('Microphone on or off') },
+      { keys: () => ['V'], what: () => t('Camera on or off') },
+      { keys: () => ['C'], what: () => t('Chat') },
+      { keys: () => ['U'], what: () => t('Music tools') },
+      { keys: () => ['?'], what: () => t('These shortcuts') },
     ],
   },
   {
     group: () => t('Playing'),
     items: [
-      { keys: [t('Space')], what: () => t('Play or pause the backing track') },
-      { keys: ['T'], what: () => t('Start or stop the metronome') },
+      { keys: () => [t('Space')], what: () => t('Play or pause the backing track') },
+      { keys: () => ['T'], what: () => t('Start or stop the metronome') },
     ],
   },
   {
     group: () => t('On the score'),
     items: [
-      { keys: ['←', '→'], what: () => t('Previous or next page') },
-      { keys: ['P'], what: () => t('Pen') },
-      { keys: ['H'], what: () => t('Highlighter') },
-      { keys: ['E'], what: () => t('Eraser') },
-      { keys: ['Esc'], what: () => t('Back to scrolling') },
-      { keys: [mac ? '⌘ Z' : 'Ctrl Z'], what: () => t('Undo') },
-      { keys: [mac ? '⇧ ⌘ Z' : 'Ctrl Y'], what: () => t('Redo') },
+      { keys: () => ['←', '→'], what: () => t('Previous or next page') },
+      { keys: () => ['P'], what: () => t('Pen') },
+      { keys: () => ['H'], what: () => t('Highlighter') },
+      { keys: () => ['E'], what: () => t('Eraser') },
+      { keys: () => ['Esc'], what: () => t('Back to scrolling') },
+      { keys: () => [mac ? '⌘ Z' : 'Ctrl Z'], what: () => t('Undo') },
+      { keys: () => [mac ? '⇧ ⌘ Z' : 'Ctrl Y'], what: () => t('Redo') },
     ],
   },
 ];
 
 /** What a key does in the lesson (true: it was a shortcut). */
 export function handleKey(e: KeyboardEvent): boolean {
-  if (e.defaultPrevented || typesText(e.target) || e.altKey) return false;
+  if (e.defaultPrevented) return false;
+  // a menu open: Escape closes it (the focus, when it is in there, goes back to its button)
+  if (e.key === 'Escape' && menu.peek()) {
+    const button = document.querySelector<HTMLElement>('.bar [aria-expanded="true"]');
+    if (document.activeElement?.closest('.menu')) button?.focus();
+    menu.value = null;
+    return true;
+  }
+  const on = pressedIn(e);
+  if (typesText(on) || e.altKey) return false;
   // a sheet open: Escape is its own; the rest waits
   if (sheet.peek()) return false;
   const score = scoreShown.peek();
   const mod = e.ctrlKey || e.metaKey;
   if (mod) {
     if (!score) return false;
-    const k = e.key.toLowerCase();
+    const k = letterOf(e);
     if (k === 'z' && !e.shiftKey) session.score.undo();
     else if ((k === 'z' && e.shiftKey) || k === 'y') session.score.redo();
     else return false;
@@ -75,41 +84,41 @@ export function handleKey(e: KeyboardEvent): boolean {
     sheet.value = 'shortcuts';
     return true;
   }
-  if (score && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !usesArrows(e.target)) {
+  if (score && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !usesArrows(on)) {
     session.score.setPage((session.score.shared.peek()?.page ?? 0) + (e.key === 'ArrowLeft' ? -1 : 1));
     return true;
   }
-  if (score && e.key === 'Escape' && tool.peek() !== 'view' && !menu.peek()) {
+  if (score && e.key === 'Escape' && tool.peek() !== 'view') {
     tool.value = 'view';
     return true;
   }
   // letters and Space are notes and the pedal while the computer keyboard plays the piano
   if (keysPlay() || e.repeat) return false;
   const media = session.media;
-  switch (e.code) {
-    case 'KeyM':
+  const letter = letterOf(e);
+  switch (letter || e.code) {
+    case 'm':
       media.setMicOn(!media.micOn.peek());
       return true;
-    case 'KeyV': {
+    case 'v': {
       const cam = media.camOn.peek();
       update({ camOff: cam });
       void media.setCamOn(!cam);
       return true;
     }
-    case 'KeyC':
-      chatOpen.value = !chatOpen.peek();
-      update({ chatOpen: chatOpen.peek() });
+    case 'c':
+      toggleChat();
       return true;
-    case 'KeyU':
+    case 'u':
       toggleMusic();
       return true;
-    case 'KeyT':
+    case 't':
       if (!session.metronome.canControl || session.controlsHeld.peek()) return false;
       session.metronome.toggle();
       return true;
     case 'Space': {
       // a focused button keeps its own Space
-      if ((e.target as HTMLElement | null)?.closest?.('button, a, [role=button], [role=switch]')) return false;
+      if ((on as HTMLElement | null)?.closest?.('button, a, [role=button], [role=switch]')) return false;
       const b = session.backing;
       if (!b.track.peek() || !b.canControl || session.controlsHeld.peek()) return false;
       if (b.shared.peek()?.playing) b.pause();
@@ -118,7 +127,7 @@ export function handleKey(e: KeyboardEvent): boolean {
     }
   }
   if (score) {
-    const next = e.code === 'KeyP' ? 'pen' : e.code === 'KeyH' ? 'marker' : e.code === 'KeyE' ? 'eraser' : null;
+    const next = letter === 'p' ? 'pen' : letter === 'h' ? 'marker' : letter === 'e' ? 'eraser' : null;
     if (next) {
       tool.value = next;
       return true;
@@ -149,7 +158,7 @@ export function ShortcutsSheet() {
               {g.items.map((s) => (
                 <>
                   <dt>
-                    {s.keys.map((k) => (
+                    {s.keys().map((k) => (
                       <kbd>{k}</kbd>
                     ))}
                   </dt>

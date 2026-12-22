@@ -1,0 +1,36 @@
+// Tab inside an open sheet: from its last button to its first, and back. Everything between is the browser's own
+// (its order, radio groups, date fields): only the step that would leave the sheet is taken over.
+
+/**
+ * Where Tab must be led, among `n` things one can Tab to; null: the browser's own step stays inside. `at` is where
+ * the focus is: 0 to n - 1, or a half between two of them (on a text that takes no Tab, or before or after them
+ * all: -0.5, n - 0.5).
+ */
+export function wrapTab(at: number, n: number, back: boolean): number | null {
+  if (back) return at <= 0 ? n - 1 : null;
+  return at >= n - 1 ? 0 : null;
+}
+
+const TABBABLE =
+  'button, a[href], input, select, textarea, summary, audio[controls], video[controls], [tabindex]:not([tabindex="-1"])';
+
+/** Tab was pressed while `box` is open: it stays inside. */
+export function keepTabIn(box: HTMLElement, e: KeyboardEvent): void {
+  const list = [...box.querySelectorAll<HTMLElement>(TABBABLE)].filter(
+    (x) => !(x as HTMLButtonElement).disabled && x.getClientRects().length > 0,
+  );
+  const now = document.activeElement;
+  let at = now ? list.indexOf(now as HTMLElement) : -1;
+  if (at < 0) {
+    // outside (what had the focus is gone), or on something in between
+    const before = now && box.contains(now) ? list.filter((x) => follows(now, x)).length : e.shiftKey ? 0 : list.length;
+    at = before - 0.5;
+  }
+  const to = wrapTab(at, list.length, e.shiftKey);
+  if (to === null) return;
+  e.preventDefault();
+  list[to]?.focus();
+}
+
+/** `a` comes after `b` in the page */
+const follows = (a: Node, b: Node) => !!(b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING);
