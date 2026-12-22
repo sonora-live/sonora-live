@@ -143,7 +143,8 @@ test('the page turned by one while the other is writing: the stroke stays on its
   await expect(b.getByTestId('score-page')).toHaveText('1 of 3', { timeout: 20_000 });
   await b.getByTestId('ink-pen').click();
   await stroke(b, 0.2, 0.3);
-  await a.getByRole('button', { name: 'Next page' }).click();
+  // (with a key: the two windows of a Firefox share one mouse, and his page holds it)
+  await a.getByRole('button', { name: 'Next page' }).press('Enter');
   await expect(b.getByTestId('score-page')).toHaveText('2 of 3');
   // (his hand goes on, and is lifted)
   const box = (await b.getByTestId('score-ink').boundingBox())!;

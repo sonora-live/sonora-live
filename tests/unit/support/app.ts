@@ -49,6 +49,7 @@ export class Visitor implements Someone {
     this.settings = preferences.settings;
     this.do((s) => {
       s.boot();
+      if (this.tab.location.search.includes('cam=')) return void s.enterAsCamera();
       const back = s.wasInLesson();
       void this.lobby().then(() => {
         if (back) void s.enter();
@@ -168,6 +169,16 @@ export class App extends World<Visitor> {
   async open(name: string, code = '', settings: Partial<Settings> = {}, browser: Partial<Tab> = {}): Promise<Visitor> {
     const tab = Object.assign(new Tab(`https://lesson.test/?relay=public#${code}`), browser);
     tab.localStorage.setItem('sonora.settings.v1', JSON.stringify({ name, ...settings }));
+    const v = new Visitor(this, name, tab);
+    this.people.set(name, v);
+    await v.load();
+    return v;
+  }
+
+  /** `owner` points a phone at the code on their screen: it is in the lesson as their second camera. */
+  async phone(name: string, owner: Visitor): Promise<Visitor> {
+    const { selfId } = owner.session;
+    const tab = new Tab(`https://lesson.test/?relay=public&cam=${selfId}&of=${owner.name}#${owner.code}`);
     const v = new Visitor(this, name, tab);
     this.people.set(name, v);
     await v.load();

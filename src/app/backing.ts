@@ -198,10 +198,16 @@ export class BackingTrack {
     // a count-in: one bar at the metronome's tempo, then the track
     const m = settings.peek().metronome;
     const countIn = m.countIn ? { beats: Math.max(1, Math.min(12, m.beats)), bpm: clampBpm(m.bpm) } : null;
-    const lead = LEAD_MS + (countIn ? (countIn.beats * 60000) / countIn.bpm : 0);
+    const bar = countIn ? (countIn.beats * 60000) / countIn.bpm : 0;
     // whoever presses Play is about to sing or play along: the others hear the track in time with them (the
     // selector stays to change it by hand)
-    this.change({ playing: true, pos: from, anchor: performance.now() + lead, ref: this.host.selfId(), countIn });
+    this.change({ playing: true, pos: from, anchor: this.firstMoment() + bar, ref: this.host.selfId(), countIn });
+  }
+
+  /** When a start given now begins: in time for everyone, and for this side's own ears (headphones that play late would
+   * miss the first notes). */
+  private firstMoment(): number {
+    return Math.max(performance.now() + LEAD_MS, (this.files.doc.peek()?.earliest() ?? 0) + 20);
   }
 
   pause(): void {
@@ -220,7 +226,7 @@ export class BackingTrack {
     const s = this.shared.peek();
     const dur = this.duration.peek();
     const p = Math.max(0, dur > 0 ? Math.min(pos, dur) : pos);
-    this.change({ pos: p, anchor: performance.now() + (s.playing ? LEAD_MS : 0) });
+    this.change({ pos: p, anchor: s.playing ? this.firstMoment() : performance.now() });
   }
 
   setRate(rate: number): void {
@@ -344,6 +350,11 @@ export class BackingTrack {
   onConnected(id: string): void {
     this.files.connected(id);
     this.state.tell(id);
+  }
+
+  /** Said again, to everyone (see shared-state.ts). */
+  tell(): void {
+    this.state.tell();
   }
 
   // =========================================================================================== the file

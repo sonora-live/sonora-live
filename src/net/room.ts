@@ -342,7 +342,7 @@ export class Room {
         .filter((m) => !m.of)
         .map((m) => m.id),
     );
-    for (const id of this.pending.keys()) ids.add(id);
+    for (const [id, p] of this.pending) if (!p.info?.of) ids.add(id);
     return ids.size;
   }
 

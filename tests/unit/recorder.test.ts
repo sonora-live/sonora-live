@@ -655,6 +655,20 @@ describe('each person’s own sound', () => {
   });
 });
 
+describe('a phone used as someone’s camera', () => {
+  it('gets no file of its own: it has no sound', async () => {
+    const { rec, peers } = await tab(true);
+    const phone = person('phone', 'Leo');
+    Object.assign(phone.info, { of: 'leo' });
+    peers.value = [person('leo', 'Leo'), phone];
+    await rec.start();
+    await wait(3000);
+    void rec.stop();
+    await wait(500);
+    expect(h.saved.map((x) => x.name.replace(/.* - /, ''))).toEqual([h.saved[0].name, 'Clara.webm', 'Leo.webm']);
+  });
+});
+
 describe('room on the device', () => {
   const recorded = async (rec: Recorder, ms = 2000) => {
     await rec.start();
@@ -723,5 +737,36 @@ describe('room on the device', () => {
     await next.rec.refresh();
     expect(next.rec.kept.value.map((k) => k.saved)).toEqual([false]);
     expect(folders().size).toBe(1);
+  });
+});
+
+describe('who else records', () => {
+  const on = (since: number) => ({ t: 'rec', on: true, since });
+  const off = { t: 'rec', on: false };
+
+  it('is said once, though their connection is replaced', async () => {
+    const { rec, peers, chat } = await tab();
+    peers.value = [person('leo', 'Leo')];
+    rec.onControl('leo', on(1000));
+    rec.peerGone('leo');
+    expect(rec.others.value).toEqual([]);
+    rec.onControl('leo', on(1000));
+    expect(rec.others.value).toHaveLength(1);
+    rec.onControl('leo', off);
+    rec.onControl('leo', off);
+    rec.onControl('leo', on(5000));
+    expect(chat).toEqual(['Leo started recording.', 'Leo stopped recording.', 'Leo started recording.']);
+  });
+
+  it('that they stopped while the connection was down is said when it is back', async () => {
+    const { rec, peers, chat } = await tab();
+    peers.value = [person('leo', 'Leo')];
+    rec.onControl('leo', on(1000));
+    rec.peerGone('leo');
+    // (what his side says on every new connection)
+    const leo = await tab();
+    leo.rec.onConnected((m) => rec.onControl('leo', m));
+    expect(rec.others.value).toEqual([]);
+    expect(chat).toEqual(['Leo started recording.', 'Leo stopped recording.']);
   });
 });

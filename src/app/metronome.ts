@@ -7,7 +7,7 @@
 import { signal } from '@preact/signals';
 import { engine } from '../media/engine.ts';
 import { ClickVoice } from '../media/clicks.ts';
-import { ctxTimeAt } from '../media/clock.ts';
+import { ctxTimeAt, soonest } from '../media/clock.ts';
 import { timelinePos } from '../media/backing-core.ts';
 import {
   beatTimeline,
@@ -22,9 +22,11 @@ import { settings, update } from './settings.ts';
 import { arriving, leaving, SharedState, type Stamp, type ToolHost } from './shared-state.ts';
 import { oneWay, SoundDelay } from './sync.ts';
 
-/** a start begins this long after it is given, so it begins everywhere together */
+/** a start begins this long after it is given, so it begins everywhere together; or, on headphones that play late,
+ * this long after the first moment they can */
 const LEAD_MS = 200;
-/** clicks are scheduled this far ahead */
+const LEAD_LATE_MS = 60;
+/** clicks are scheduled this far ahead of what the audio thread has made already */
 const LOOKAHEAD_MS = 160;
 const TICK_MS = 25;
 
@@ -96,7 +98,9 @@ export class Metronome {
   /** Start it: whoever starts it is the one it is in time with. */
   start(): void {
     if (this.shared.peek().running) return;
-    this.change({ running: true, beat: 0, anchor: performance.now() + LEAD_MS, ref: this.host.selfId() });
+    const ctx = engine.ensure();
+    const anchor = Math.max(performance.now() + LEAD_MS, ctx ? soonest(ctx) + LEAD_LATE_MS : 0);
+    this.change({ running: true, beat: 0, anchor, ref: this.host.selfId() });
   }
 
   stop(): void {
@@ -199,6 +203,11 @@ export class Metronome {
     this.state.tell(id);
   }
 
+  /** Said again, to everyone (see shared-state.ts). */
+  tell(): void {
+    this.state.tell();
+  }
+
   /** Leaving the lesson. */
   clear(): void {
     const was = this.shared.peek();
@@ -226,7 +235,8 @@ export class Metronome {
     ) {
       this.voice?.cancel();
       for (const f of this.flashes.splice(0)) clearTimeout(f);
-      this.until = 0;
+      // (what the audio thread has made is on its way to the ears: a click in it is heard, and not given again)
+      this.until = this.voice && engine.ctx ? soonest(engine.ctx) : 0;
       this.lastIndex = -Infinity;
     }
     if (next.running && !this.timer) {
@@ -261,7 +271,8 @@ export class Metronome {
     if (!voice || !ctx) return;
     const now = performance.now();
     const from = Math.max(this.until, now);
-    const to = now + LOOKAHEAD_MS;
+    // Bluetooth headphones play a sound 150 ms or more after it is made: a click must be given that much earlier
+    const to = Math.max(now, soonest(ctx)) + LOOKAHEAD_MS;
     const delay = this.later.follow(this.host.peers(), this.host.selfId(), s.ref);
     const clicks = clicksBetween(timeline(s), s, from, to, delay);
     // sound asleep (no tap on this page yet, a phone call): the lights go on, but a click given to it now would

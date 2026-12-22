@@ -147,7 +147,7 @@ test('on a phone the keys are as wide as a finger, and one moves along the piano
   await p.getByRole('button', { name: 'Lower keys' }).click();
   await expect(p.locator('[data-note="48"]')).toBeVisible();
   // the left end of the small piano: the lowest keys
-  await p.locator('.keys-whole').click({ position: { x: 2, y: 10 } });
+  await p.locator('.keys-whole').tap({ position: { x: 2, y: 10 } });
   await expect(p.locator('[data-note="21"]')).toBeVisible();
 });
 

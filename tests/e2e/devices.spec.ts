@@ -108,8 +108,9 @@ test('the microphone is lost to another app: the room says so, and Unmute asks f
     const w = window as unknown as M;
     w.__taken = true;
     const track = w.sonora.media.audio.value!;
-    track.stop();
+    // (in this order: Firefox gives a track that was stopped no events)
     track.dispatchEvent(new Event('ended'));
+    track.stop();
   });
   const trouble = a.getByTestId('mic-trouble');
   await expect(trouble).toContainText('The others do not hear you');

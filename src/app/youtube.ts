@@ -197,6 +197,11 @@ export class SharedVideo {
     this.state.tell(id);
   }
 
+  /** Said again, to everyone (see shared-state.ts). */
+  tell(): void {
+    this.state.tell();
+  }
+
   clear(): void {
     const was = this.shared.peek().id;
     this.state.clear();

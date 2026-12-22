@@ -41,6 +41,9 @@ const SLICE_CHARS = 40 * 1024;
 const SLICE_IDS = 2000;
 /** ink that came before the word about its score: this many messages are kept for it */
 const MAX_AHEAD = 400;
+/** someone's ink still differs from this side's when they say again what they have: asked for (what was only on its way
+ * has arrived by then) */
+const ASK_INK_AFTER = 2;
 /** closing a score everyone wrote on can be undone for this long */
 const UNDO_CLOSE_MS = 15_000;
 
@@ -68,13 +71,15 @@ export class Score {
   private liveNextAt = 0;
   private liveTimer: ReturnType<typeof setTimeout> | null = null;
   private ahead: { from: string; msg: Record<string, unknown> }[] = [];
+  /** how much ink each person says they have, when it is not what is here, and how often they said so */
+  private differs = new Map<string, { ink: string; times: number }>();
 
   constructor(private host: ScoreHost) {
     this.state = new SharedState<Open>(host, {
       name: 'sc',
       nothing: () => ({ id: null, name: '', page: 0 }),
       // (whoever has not got the file asks someone who has)
-      write: ({ id, name, page }) => ({ id, name, page, has: this.files.has(id) }),
+      write: ({ id, name, page }) => ({ id, name, page, has: this.files.has(id), ink: this.inkSize() }),
       read: (msg) => {
         const id = msg.id === null ? null : typeof msg.id === 'string' ? msg.id.slice(0, 40) : undefined;
         if (id === undefined) return null;
@@ -244,6 +249,23 @@ export class Score {
     this.host.send({ t: 'sc-ink', score: this.shared.peek().id, ...msg }, to);
   }
 
+  /** How much ink there is, and how much was taken away: the same on every side when all of it arrived. */
+  private inkSize(): string {
+    return `${this.ink.peek().length}/${this.gone.size}`;
+  }
+
+  /** Someone said how much ink they have. What was written while a connection was down is missing here when its author
+   * left before it came back: those who have it are asked for it. Once for each difference: it may be one that asking
+   * does not settle. */
+  private compareInk(from: string, ink: unknown): void {
+    if (typeof ink !== 'string') return;
+    if (ink === this.inkSize()) return void this.differs.delete(from);
+    const was = this.differs.get(from);
+    const times = was?.ink === ink ? was.times + 1 : 1;
+    this.differs.set(from, { ink, times });
+    if (times === ASK_INK_AFTER) this.tellInk({ op: 'ask' }, from);
+  }
+
   /** All the ink there is, and what was taken away, in messages small enough for any browser. */
   private sendInk(to?: string): void {
     const gone = [...this.gone];
@@ -367,6 +389,7 @@ export class Score {
     this.ink.value = [];
     this.live.value = [];
     this.gone.clear();
+    this.differs.clear();
     this.undos = [];
     this.redos = [];
     this.flags();
@@ -393,6 +416,7 @@ export class Score {
       for (const a of this.ahead.splice(0)) if (a.msg.score === s.id) this.onInk(a.from, a.msg);
     }
     this.files.told(from, typeof msg.id === 'string' ? msg.id : null, msg.has === true);
+    if (s.id && msg.id === s.id) this.compareInk(from, msg.ink);
   }
 
   private onInk(from: string, msg: Record<string, unknown>): void {
@@ -422,6 +446,9 @@ export class Score {
         if (Array.isArray(msg.ids))
           this.remove(msg.ids.filter((x): x is string => typeof x === 'string').slice(0, 5000));
         break;
+      case 'ask':
+        this.sendInk(from);
+        break;
       case 'all': {
         // a newcomer's copy: what is deleted anywhere stays deleted
         if (msg.score !== id) return;
@@ -438,6 +465,11 @@ export class Score {
     this.files.connected(id);
     this.state.tell(id);
     if (this.shared.peek().id) this.sendInk(id);
+  }
+
+  /** Said again, to everyone (see shared-state.ts). */
+  tell(): void {
+    this.state.tell();
   }
 
   onNeed(from: string, id: string): void {
@@ -466,6 +498,7 @@ export class Score {
 
   peerGone(id: string): void {
     this.files.peerGone(id);
+    this.differs.delete(id);
     if (this.live.peek().some((s) => s.by === id)) this.live.value = this.live.peek().filter((s) => s.by !== id);
   }
 

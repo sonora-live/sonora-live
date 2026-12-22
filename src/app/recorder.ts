@@ -96,6 +96,8 @@ export class Recorder {
   readonly bytes = signal(0);
   /** others recording (everyone is told: nobody is recorded without knowing) */
   readonly others = signal<OtherRecording[]>([]);
+  /** whose recording the chat speaks of as going on, and when it began (on their clock: which one it is) */
+  private told = new Map<string, number>();
   /** the recordings on this device: interrupted ones to recover, finished ones to save again */
   readonly kept = signal<Kept[]>([]);
   /** why it could not start (shown where it was started) */
@@ -376,21 +378,24 @@ export class Recorder {
     const name = this.host.peers().find((p) => p.id === from)?.info.name ?? t('Someone');
     const list = this.others.peek().filter((o) => o.id !== from);
     if (msg.on === true) {
-      const was = this.others.peek().some((o) => o.id === from);
+      const since = Number(msg.since) || 0;
       this.others.value = [...list, { id: from, name, since: Date.now() }];
-      if (!was) this.host.note(t('{name} started recording.', { name }));
-    } else if (list.length !== this.others.peek().length) {
-      this.others.value = list;
-      this.host.note(t('{name} stopped recording.', { name }));
+      if (this.told.get(from) === since) return;
+      this.told.set(from, since);
+      this.host.note(t('{name} started recording.', { name }));
+    } else {
+      if (list.length !== this.others.peek().length) this.others.value = list;
+      if (this.told.delete(from)) this.host.note(t('{name} stopped recording.', { name }));
     }
   }
 
-  /** Someone new: tell them this side records. */
+  /** Someone new, or connected again: tell them whether this side records. */
   onConnected(send: (msg: Record<string, unknown>) => void): void {
     const p = this.phase.peek();
-    if (p.at === 'recording') send({ t: 'rec', on: true, since: p.take.started });
+    send(p.at === 'recording' ? { t: 'rec', on: true, since: p.take.started } : { t: 'rec', on: false });
   }
 
+  /** Their connection is gone, or replaced: whether they (still) record is theirs to say on the next one. */
   peerGone(id: string): void {
     if (this.others.peek().some((o) => o.id === id)) this.others.value = this.others.peek().filter((o) => o.id !== id);
   }

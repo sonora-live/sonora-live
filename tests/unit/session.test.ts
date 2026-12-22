@@ -204,6 +204,116 @@ describe('what the screen says of the room', () => {
 });
 
 // The same idea as in lesson.test.ts, with everything the session holds on to: fewer, for they take longer.
+describe('a phone used as a second camera', () => {
+  const pictures = (v: Visitor) => v.session.peers.peek().filter((p) => p.link === 'connected').length;
+
+  it('set up before the lesson: the student who comes then sees it', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    await pass(1000);
+    await app.phone('Ana’s phone', ana);
+    await app.until(() => pictures(ana) === 1);
+    const ben = await app.enter('Ben', ana.code);
+    await app.until(() => pictures(ben) === 2, 5000);
+    expect(pictures(ana)).toBe(2);
+    // (two people and a phone: the room is for two)
+    expect(ana.session.policy.peek()).toMatchObject({ locked: true, limit: 2 });
+  });
+
+  it('that is still connecting takes nobody’s place', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    await pass(1000);
+    app.paths.blocked = true;
+    await app.phone('Ana’s phone', ana);
+    const ben = await app.open('Ben', ana.code);
+    void ben.do((s) => s.enter());
+    await pass(2000);
+    expect(ben.screen).toMatch(/^room, in/);
+    expect(ana.session.knocks.peek()).toEqual([]);
+    app.paths.blocked = false;
+    await app.until(() => pictures(ben) === 2, 20_000);
+  });
+});
+
+describe('back after a crash', () => {
+  it('long into the lesson: straight into it again', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    const ben = await app.enter('Ben', ana.code);
+    await app.until(() => app.whole());
+    await pass(25 * 60_000);
+    await ben.reload(true);
+    await app.until(() => ben.sees('Ana'), 20_000);
+  });
+});
+
+describe('what everyone shares stays the same for everyone', () => {
+  const metronome = (v: Visitor) => {
+    const { running, bpm } = v.session.metronome.shared.peek();
+    return { running, bpm };
+  };
+
+  it('when someone changes the tempo on a page that has just reloaded, and does not know yet that it runs', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    const ben = await app.enter('Ben', ana.code);
+    await app.until(() => app.whole());
+    ana.do((s) => s.metronome.start());
+    await pass(3000);
+    app.brokers.latency = 150;
+    app.paths.latency = 60;
+    await ana.reload();
+    ana.do((s) => s.metronome.setBpm(72));
+    await app.until(() => app.whole());
+    await pass(10_000);
+    expect(metronome(ben)).toEqual(metronome(ana));
+  });
+
+  for (const then of ['leaves', 'reloads'] as const)
+    it(`when whoever changes it ${then} while someone’s connection is down`, async () => {
+      const app = new App();
+      const ana = await app.enter('Ana', '', { roomLimit: 3 });
+      const ben = await app.enter('Ben', ana.code);
+      const cleo = await app.enter('Cleo', ana.code);
+      await app.until(() => app.whole());
+      await pass(3000);
+      ben.page.online = false;
+      await pass(500);
+      ana.do((s) => s.metronome.start());
+      await pass(500);
+      if (then === 'reloads') await ana.reload();
+      else {
+        ana.do((s) => s.leave());
+        app.people.delete('Ana');
+      }
+      ben.page.online = true;
+      ben.tell('window', 'online');
+      await app.until(() => app.whole(), 90_000);
+      await pass(15_000);
+      expect(metronome(cleo).running).toBe(true);
+      expect(metronome(ben)).toEqual(metronome(cleo));
+    });
+
+  it('when the host takes the controls as someone else changes the size of the room', async () => {
+    // (which of the two changes counts is decided by who has the larger id: both ways)
+    const larger = new Set<boolean>();
+    for (let seed = 1; larger.size < 2; seed++) {
+      const app = new App(seed);
+      const ana = await app.enter('Ana');
+      const ben = await app.enter('Ben', ana.code);
+      await app.until(() => app.whole());
+      larger.add(ana.session.selfId > ben.session.selfId);
+      ana.do((s) => s.setPolicy({ locked: true, limit: 2, controls: true }));
+      ben.do((s) => s.setPolicy({ locked: true, limit: 4 }));
+      await pass(10_000);
+      expect(ana.session.policy.peek().controls).toBe(true);
+      expect(ben.session.policy.peek()).toEqual(ana.session.policy.peek());
+      App.over();
+    }
+  });
+});
+
 describe('anything, in any order, with the whole app', () => {
   const NAMES = ['Ana', 'Ben', 'Cleo'];
   const sequences = Number(process.env.SEQUENCES ?? 8);

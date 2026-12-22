@@ -351,7 +351,8 @@ export class Session {
           const info = this.parts.knownInfo(from);
           if (info?.of && all.some((m) => m.id === info.of)) return true;
           const others = all.filter((m) => m.id !== from && m.id !== this.selfId && !m.of).length;
-          return !p.locked || others + 1 < p.limit;
+          // (nor does this one, when it is the phone: it would keep the last person out of its picture)
+          return !p.locked || others + (this.camOf.peek() ? 0 : 1) < p.limit;
         },
         signal: (to, data) => this.sendSignal(to, data),
         onConnected: (link) => this.onConnected(link),
@@ -636,7 +637,12 @@ export class Session {
     let tick = 0;
     visit.stats = setInterval(() => {
       void this.pollStats();
-      if (++tick % 6 === 0) this.sendRoster();
+      if (++tick % 6 === 0) {
+        this.sendRoster();
+        for (const tool of [this.backing, this.score, this.video, this.metronome]) tool.tell();
+        // (how long ago one was last in it, should this page crash)
+        this.markInLesson(true);
+      }
     }, STATS_EVERY_MS);
   }
 
@@ -1433,6 +1439,10 @@ export class Session {
         // only the host takes or gives back the controls (an older version, or someone else, cannot)
         if (next !== cur && next.controls !== cur.controls && next.by !== cur.host)
           next = { ...next, controls: cur.controls, host: cur.host };
+        // and only they know whether they hold them: heard from them, it holds even when someone else's change of the
+        // limit, made at the same moment, is the one that counts
+        if (id === next.host && p.host === next.host && p.controls !== next.controls)
+          next = { ...next, controls: p.controls };
         if (next !== cur && next.controls !== cur.controls) {
           toast({
             kind: 'info',

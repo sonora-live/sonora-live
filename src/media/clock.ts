@@ -17,6 +17,12 @@ export function ctxTimeAt(ctx: AudioContext, perf: number): number {
   return c.ctx + (perf - c.perf) / 1000;
 }
 
+/** The earliest moment (performance.now(), ms) a sound given to the context now can be heard: 150 ms or more from now
+ * on Bluetooth headphones. */
+export function soonest(ctx: AudioContext): number {
+  return perfTimeOf(ctx, ctx.currentTime);
+}
+
 /** When (performance.now(), ms) context time `t` is heard. */
 export function perfTimeOf(ctx: AudioContext, t: number): number {
   const c = heardNow(ctx);

@@ -268,7 +268,8 @@ export class Take {
     own('self', this.host.mic(), { id: this.host.selfId(), name: this.host.selfName() });
     own('self:screen', this.host.screenSound());
     for (const p of this.host.peers()) {
-      stream(p.id, p.audio, { id: p.id, name: p.info.name });
+      // (a phone used as someone's camera says nothing: no silent file of its own)
+      stream(p.id, p.audio, p.info.of ? undefined : { id: p.id, name: p.info.name });
       // what their shared screen plays
       stream(`${p.id}:screen`, p.remote?.screenSound ? p.screenAudio : null);
     }

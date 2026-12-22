@@ -15,6 +15,8 @@ const h = vi.hoisted(() => {
     unreadable: new Set<string>(),
     /** how long a file's sound is, by its name (seconds) */
     lengths: new Map<string, number>(),
+    /** how soon the track can be heard here, ms (headphones without a wire: later) */
+    soon: 150,
   };
 });
 
@@ -57,7 +59,7 @@ vi.mock('../../src/media/stretch.ts', () => ({
       return new P();
     }
     earliest() {
-      return performance.now() + 150;
+      return performance.now() + h.soon;
     }
     toPerf(t: number) {
       return t;
@@ -251,6 +253,15 @@ class Lesson {
     this.connected(a, b);
   }
 
+  /** Everyone says again what they have (every few seconds in the app). */
+  async sayAgain(times = 1): Promise<void> {
+    for (let i = 0; i < times; i++) {
+      for (const p of this.people.values())
+        for (const k of ['backing', 'score', 'video', 'metronome'] as const) p[k].tell();
+      await wait(6000);
+    }
+  }
+
   leave(id: string): void {
     const gone = this.people.get(id)!;
     for (const [stop, pair] of [...this.running]) if (pair.split('|').includes(id)) stop();
@@ -284,6 +295,7 @@ beforeEach(() => {
   h.toasts.length = 0;
   h.unreadable.clear();
   h.lengths.clear();
+  h.soon = 150;
   settings.value = { ...settings.value, nudge: {} };
   metronome({ countIn: false, bpm: 100, beats: 4 });
   w = new Lesson();
@@ -611,6 +623,18 @@ describe('in time', () => {
     expect(Math.abs(t.backing.shared.value.anchor - s.backing.shared.value.anchor)).toBeLessThan(2);
   });
 
+  it('the first notes are heard on headphones that play late, too', async () => {
+    const t = w.join('teacher');
+    t.backing.load(track());
+    await wait(1000);
+    h.soon = 450;
+    t.backing.play();
+    expect(t.backing.shared.value.anchor - performance.now()).toBeGreaterThan(450);
+    await wait(2000);
+    t.backing.seek(30);
+    expect(t.backing.shared.value.anchor - performance.now()).toBeGreaterThan(450);
+  });
+
   it('Pause during the count-in stops its clicks', async () => {
     metronome({ countIn: true, bpm: 60, beats: 4 });
     const t = w.join('teacher');
@@ -839,6 +863,39 @@ describe('the score', () => {
     // what was erased stays erased there too
     s.score.onControl('teacher', { t: 'sc-ink', op: 'add', ink: stroke('x7', 'teacher') });
     expect(s.score.ink.value).toHaveLength(300);
+  });
+
+  it('what someone wrote and erased while a connection was down is on every page, even once they left', async () => {
+    const { t, s } = await opened();
+    const c = w.join('other');
+    s.score.add(stroke('kept', 'student'));
+    s.score.add(stroke('erased', 'student'));
+    await wait(1000);
+    w.drop('teacher', 'student');
+    t.score.add(stroke('new', 'teacher'));
+    t.score.erase(['erased']);
+    await wait(1000);
+    w.leave('teacher');
+    await w.sayAgain(2);
+    const ids = (p: Person) => p.score.ink.value.map((k) => k.id).sort();
+    expect(ids(c)).toEqual(['kept', 'new']);
+    expect(ids(s)).toEqual(['kept', 'new']);
+  });
+
+  it('ink is sent again only when it is missed', async () => {
+    const { t, s } = await opened();
+    for (let i = 0; i < 20; i++) t.score.add(stroke(`k${i}`, 'teacher'));
+    await wait(1000);
+    const sent = vi.spyOn(t.score as unknown as { sendInk(): void }, 'sendInk');
+    // (what is said while a stroke is on its way does not count as a difference)
+    t.score.add(stroke('on its way', 'teacher'));
+    await w.sayAgain(5);
+    expect(sent).not.toHaveBeenCalled();
+    // a difference that asking does not settle is asked about once
+    (s.score as unknown as { gone: Set<string> }).gone.add('never known to anyone');
+    vi.spyOn(s.score as unknown as { sendInk(): void }, 'sendInk').mockImplementation(() => {});
+    await w.sayAgain(10);
+    expect(sent).toHaveBeenCalledTimes(1);
   });
 
   it('a very long stroke being drawn leaves the connection to the sound', async () => {

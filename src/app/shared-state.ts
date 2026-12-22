@@ -14,6 +14,8 @@
 // A state reaches someone in two ways: as a change, from whoever made it (`by` is the sender), or passed on to
 // someone who joined, reloaded or reconnected, by anyone who has it (`by` is someone else). A page that reloads knows
 // nothing: it takes what it is told, whoever set it, or it would be on another page, silent, and ignored after.
+// Everyone says again what they have every few seconds (tell(), from the session): a change whose author left while
+// someone's connection was down reaches them from the others.
 
 import { signal, type Signal } from '@preact/signals';
 import { timelinePos, type Timeline } from '../media/backing-core.ts';
@@ -38,6 +40,9 @@ export interface Stamp {
   ver: number;
   /** who changed it last */
   by: string;
+  /** in which visit of theirs (the time of its first change). A page that reloads counts again from what it knows: two
+   * changes of the same person can have the same number, and the later visit's is the one that counts. */
+  run?: number;
 }
 
 /** how often the one the others are in time with tells them where it is */
@@ -47,6 +52,8 @@ export class SharedState<T extends object> {
   readonly now: Signal<T & Stamp>;
   /** the highest version heard of, even in a message not taken: the next change must be above it to be followed */
   private highest = 0;
+  /** this visit, once it changed something */
+  private run = 0;
   private reportedAt = 0;
 
   constructor(
@@ -72,7 +79,8 @@ export class SharedState<T extends object> {
   change(patch: Partial<T>): boolean {
     if (!this.canControl) return false;
     this.highest = Math.max(this.highest, this.now.peek().ver) + 1;
-    this.now.value = { ...this.now.peek(), ...patch, ver: this.highest, by: this.host.selfId() };
+    this.run ||= Date.now();
+    this.now.value = { ...this.now.peek(), ...patch, ver: this.highest, by: this.host.selfId(), run: this.run };
     this.tell();
     return true;
   }
@@ -82,11 +90,11 @@ export class SharedState<T extends object> {
     this.now.value = { ...this.now.peek(), ...patch };
   }
 
-  /** Tell everyone, or someone who joined or connected again. */
+  /** Tell everyone (a change; and what it is, every few seconds), or someone who joined or connected again. */
   tell(to?: string): void {
     const s = this.now.peek();
     if (!s.by) return;
-    this.host.send({ t: this.kind.name, ...this.kind.write(s), ver: s.ver, by: s.by }, to);
+    this.host.send({ t: this.kind.name, ...this.kind.write(s), ver: s.ver, by: s.by, run: s.run }, to);
   }
 
   /** A message from someone: what it replaced here, or null when it is not taken. */
@@ -98,7 +106,8 @@ export class SharedState<T extends object> {
     // an observer changes nothing, but passes on what the others set
     if (by === from && peer.info.role === 'observer') return null;
     const cur = this.now.peek();
-    const newer = ver > cur.ver || (ver === cur.ver && by > cur.by);
+    const run = Number(msg.run) || 0;
+    const newer = ver > cur.ver || (ver === cur.ver && (by > cur.by || (by === cur.by && run > (cur.run ?? 0))));
     this.highest = Math.max(this.highest, ver);
     // while the host holds the controls only their changes count, and what they pass on (someone else's, from before)
     if (cur.by && !this.host.mayControl(by) && !this.host.mayControl(from)) {
@@ -109,12 +118,13 @@ export class SharedState<T extends object> {
     if (!newer) return null;
     const next = this.kind.read(msg, from);
     if (!next) return null;
-    this.now.value = { ...next, ver, by };
+    this.now.value = { ...next, ver, by, run };
     return cur;
   }
 
   clear(): void {
     this.highest = 0;
+    this.run = 0;
     this.now.value = { ...this.kind.nothing(), ver: 0, by: '' };
   }
 
