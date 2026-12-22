@@ -33,6 +33,8 @@ const XFADE = 4;
 /** first undamped key on a grand piano (F#6) */
 const FIRST_UNDAMPED = 90;
 const MAX_VOICES = 96;
+/** keys pressed within this are one chord */
+const CHORD_MS = 300;
 
 /** Layers to sound for a velocity, with their gains (equal-power crossfade at zone edges). */
 export function layersFor(vel: number): { layer: LayerName; gain: number }[] {
@@ -137,6 +139,8 @@ export class Piano {
   private volume = 0.8;
   private reverbOn = true;
   private wave: PeriodicWave | null = null;
+  /** when the chord that waits for the sound to go on was begun (performance.now()) */
+  private waitingSince = -Infinity;
 
   /**
    * The audio engine's context (src/media/engine.ts: the piano is part of what the echo canceller knows the
@@ -245,6 +249,7 @@ export class Piano {
   noteOn(note: number, vel: number, player = 'local'): void {
     const ctx = this.context();
     if (!ctx || note < 21 || note > 108) return;
+    if (ctx.state !== 'running' && !this.waits(player)) return;
     const now = ctx.currentTime;
     const pedals = this.pedal(player);
     if (pedals.soft) vel = Math.max(1, Math.round(vel * 0.82));
@@ -284,6 +289,21 @@ export class Piano {
       this.track(note, player, { src, out, damper: damperOf(note) });
     }
     if (!played) this.fallbackNote(ctx, note, gain, player);
+  }
+
+  /**
+   * The sound stands still (a phone call; a page nobody has tapped yet), and its clock with it: whatever is played now is
+   * heard when it goes on, all at once. A minute of the teacher's playing would be one bang. So nothing of what others
+   * play; and of what is played here the last chord only (the first key pressed is what starts the sound).
+   */
+  private waits(player: string): boolean {
+    if (player !== 'local') return false;
+    const now = performance.now();
+    if (now - this.waitingSince > CHORD_MS) {
+      this.waitingSince = now;
+      for (const v of this.voices.splice(0)) this.cut(v, 0);
+    }
+    return true;
   }
 
   private pickBuffer(layer: LayerName, note: number): { buf: AudioBuffer; offset: number; sample: number } | null {
@@ -349,17 +369,22 @@ export class Piano {
         this.voices.findIndex((x) => x.releasing),
       );
       const [victim] = this.voices.splice(i, 1);
-      const now = this.ctx!.currentTime;
-      try {
-        victim.releasing = true;
-        victim.out.gain.cancelScheduledValues(now);
-        victim.out.gain.setValueAtTime(victim.out.gain.value, now);
-        victim.out.gain.linearRampToValueAtTime(0, now + 0.012);
-        victim.src.stop(now + 0.015);
-        for (const o of victim.others ?? []) o.stop(now + 0.015);
-      } catch {
-        // already stopped
-      }
+      this.cut(victim, 0.015);
+    }
+  }
+
+  /** Stop it `s` seconds from now, without a click. */
+  private cut(v: Voice, s: number): void {
+    const now = this.ctx!.currentTime;
+    try {
+      v.releasing = true;
+      v.out.gain.cancelScheduledValues(now);
+      v.out.gain.setValueAtTime(v.out.gain.value, now);
+      v.out.gain.linearRampToValueAtTime(0, now + s * 0.8);
+      v.src.stop(now + s);
+      for (const o of v.others ?? []) o.stop(now + s);
+    } catch {
+      // already stopped
     }
   }
 

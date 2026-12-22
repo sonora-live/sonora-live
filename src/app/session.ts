@@ -323,6 +323,8 @@ export class Session {
   /** everyone else in the lesson: one state machine each, with their connection (src/app/participants.ts) */
   private parts: Participants<PeerLink>;
   private since = Date.now();
+  /** what a lesson that this side hosts counts from: the same, or the end of an absence so long that it was over */
+  private hostSince = this.since;
   /** when we last heard from someone in the lesson (they say something every half minute): how long we have been out of
    * it. Not a state: it is looked at when we come back */
   private inTouch = 0;
@@ -659,7 +661,7 @@ export class Session {
     engine.ensure();
     await this.uniqueTab();
     if (over()) return;
-    this.since = Date.now();
+    this.since = this.hostSince = Date.now();
     this.room.setSelf(this.self.peek());
     this.policy.value = before?.policy ?? initialPolicy(this.selfId);
     // a code made here is new, unless it was shared already: then someone may be waiting inside
@@ -771,13 +773,26 @@ export class Session {
 
   /**
    * In touch with someone in the lesson. After a long absence (a page that slept since yesterday) the lesson we knew is
-   * over, and the one that goes on here is another: whoever hosted ours has opened nothing before today's host.
+   * over, and the one that goes on here is another: whoever hosted ours has opened nothing before today's host. (True: it
+   * was so long.)
    */
-  private heard(): void {
-    const { opened } = this.policy.peek();
-    if (opened && this.away() >= LESSON_KEPT_MS)
-      this.policy.value = { ...this.policy.peek(), opened: this.isHost.peek() ? Date.now() : undefined };
+  private heard(): boolean {
+    const rules = this.policy.peek();
+    const over = !!rules.opened && this.away() >= LESSON_KEPT_MS;
     this.inTouch = Date.now();
+    if (over) {
+      this.policy.value = { ...rules, opened: undefined };
+      this.hostSince = Date.now();
+    }
+    return over;
+  }
+
+  /** With someone here, the lesson of a host has begun. (A phone lent as a camera opens none.) */
+  private openLesson(): void {
+    const rules = this.policy.peek();
+    if (!this.isHost.peek() || rules.opened || this.camOf.peek()) return;
+    this.policy.value = { ...rules, opened: this.hostSince };
+    this.markInLesson(true);
   }
 
   /** Who is in the room as far as this browser knows: itself and the peers that introduced themselves. */
@@ -977,13 +992,10 @@ export class Session {
   private onConnected(link: PeerLink): void {
     // (told to this one alone: the next broadcast must not be taken for a repetition)
     this.stateSent = '';
-    if (!this.parts.knownInfo(link.id)?.of) this.heard();
-    // (a phone lent as a camera opens no lesson)
-    const rules = this.policy.peek();
-    if (this.isHost.peek() && !rules.opened && !this.camOf.peek()) {
-      this.policy.value = { ...rules, opened: this.since };
-      this.markInLesson(true);
-    }
+    const over = !this.parts.knownInfo(link.id)?.of && this.heard();
+    // (after a long absence the others may know better what holds here: the rules may have changed meanwhile. So not before
+    // they have said what they have)
+    if (!over) this.openLesson();
     link.sendControl(this.stateMessage());
     link.sendControl({ t: 'policy', policy: this.policy.peek() });
     // (in parts: a message larger than the browsers' limit would close the channel)
@@ -1561,9 +1573,10 @@ export class Session {
         const cur = this.policy.peek();
         const hostHere = this.isHost.peek() || this.peers.peek().some((x) => x.id === cur.host);
         const next = agree(cur, p, { mine: hostHere, theirs: p.host === id });
-        if (next === cur) return;
-        if (typeof msg.guest === 'string' && next.by === id) this.expect(msg.guest);
+        if (next !== cur && typeof msg.guest === 'string' && next.by === id) this.expect(msg.guest);
         this.policy.value = next;
+        this.openLesson();
+        if (next === cur) return;
         if (next.controls !== cur.controls) {
           toast({
             kind: 'info',

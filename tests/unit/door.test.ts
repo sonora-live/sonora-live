@@ -452,6 +452,29 @@ describe('the host', () => {
       }
   });
 
+  it('back from half an hour with the laptop shut does not put the old limit back', async () => {
+    for (const minutes of [10, 25]) {
+      const app = new App();
+      const [ana, ben] = await pair(app);
+      await pass(60_000);
+      const nap = ana.sleep(minutes * 60_000);
+      await pass(120_000);
+      ben.do((s) => s.setPolicy({ locked: false, limit: 12 }));
+      const cleo = await app.enter('Cleo', ana.code);
+      await nap;
+      await app.until(() => app.whole(), 60_000);
+      await pass(20_000);
+      for (const v of [ana, ben, cleo])
+        expect(v.session.policy.peek(), `${minutes} min\n${app.describe()}`).toMatchObject({
+          locked: false,
+          host: ana.session.selfId,
+        });
+      // still their lesson: a dropout does not shut them out of it
+      expect(ana.session.policy.peek().opened).toBeGreaterThan(0);
+      App.over();
+    }
+  });
+
   it('knows the limit someone set while they were out of reach, even when that person has left since', async () => {
     const app = new App();
     const [ana, ben] = await pair(app, { roomLimit: 3 });
@@ -504,6 +527,31 @@ describe('a room in two halves', () => {
     const app = new App();
     await split(app, 4);
     expect(await app.until(() => app.whole(), 60_000)).toBeLessThan(40_000);
+  });
+
+  it('the teacher’s, whose phone is their camera, is no half: back from a dropout they are in the lesson again', async () => {
+    const app = new App();
+    const ana = await app.enter('Teacher');
+    await app.enter('Ben', ana.code);
+    await app.until(() => app.whole());
+    const phone = await app.phone('Phone', ana);
+    await app.until(() => phone.session.camState.peek() === 'live', 20_000);
+    await pass(5000);
+    const cleo = await comes(app, 'Cleo', ana.code);
+    // the internet at home is away, the Wi-Fi is not. Ben, alone, lets in the next student
+    for (const v of [ana, phone]) {
+      v.page.lan = 'home';
+      v.page.online = false;
+    }
+    await pass(100_000);
+    expect(inside(cleo), app.describe()).toBe(true);
+    for (const v of [ana, phone]) {
+      v.page.online = true;
+      v.tell('window', 'online');
+    }
+    const others = () => ana.session.peers.peek().filter((p) => p.link === 'connected' && !p.info.of);
+    await app.until(() => others().length === 2, 60_000);
+    expect(ana.session.isHost.peek()).toBe(true);
   });
 
   it('that has no place for all of them any more: the host’s half stays, the others are at the door', async () => {

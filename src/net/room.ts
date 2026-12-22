@@ -318,8 +318,9 @@ export class Room {
     if (s.at === 'in' && s.settling) this.inside(null);
   }
 
+  /** Nobody else is here. (One's own phone, lent as a camera, is no company: with it alone, one is out of the lesson.) */
   private alone(): boolean {
-    return this.hooks.members().length <= 1;
+    return !this.hooks.members().some((m) => m.id !== this.self.id && !m.of);
   }
 
   private hello(): void {

@@ -1,10 +1,11 @@
 // How the built-in instrument's notes end (src/midi/piano.ts): dampers, pedals, and the sounds that are not a piano.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** A pretend audio context: remembers its sources, and what their level was told to do. */
 const { ctx, sources } = vi.hoisted(() => {
   interface Source {
+    started: number;
     stopped: number | null;
     level: Level | null;
   }
@@ -45,6 +46,7 @@ const { ctx, sources } = vi.hoisted(() => {
     return n;
   };
   const ctx = {
+    state: 'running',
     currentTime: 0,
     sampleRate: 8000,
     createGain: () => node(),
@@ -57,7 +59,9 @@ const { ctx, sources } = vi.hoisted(() => {
         stopped: null,
         level: null,
         setPeriodicWave() {},
-        start() {},
+        start(t: number) {
+          (s as unknown as Source).started = t;
+        },
         stop(t: number) {
           (s as unknown as Source).stopped = t;
         },
@@ -179,5 +183,46 @@ describe('how notes end', () => {
     // (its simpler tone here: a source ends by itself after some seconds, one that gives way at once)
     expect(sources.filter((s) => s.stopped! > 0.05).length).toBeLessThanOrEqual(96);
     expect(sources.at(-1)!.stopped).toBeGreaterThan(0.05);
+  });
+});
+
+describe('while the sound stands still (the phone rings, or nobody has tapped the page yet)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    sources.length = 0;
+    ctx.currentTime = 12;
+    ctx.state = 'interrupted';
+  });
+  afterEach(() => {
+    ctx.state = 'running';
+    vi.useRealTimers();
+  });
+  /** what is heard, all at once, when it goes on */
+  const waiting = () => sources.filter((s) => s.stopped === null || s.stopped > s.started);
+
+  it('what the teacher plays meanwhile is not heard all at once afterwards', () => {
+    const p = new Piano();
+    for (let i = 0; i < 60; i++) {
+      p.midi([0x90, 48 + (i % 24), 80], 'teacher');
+      vi.advanceTimersByTime(200);
+      p.midi([0x80, 48 + (i % 24), 0], 'teacher');
+    }
+    expect(waiting()).toHaveLength(0);
+    ctx.state = 'running';
+    p.midi([0x90, 60, 80], 'teacher');
+    expect(waiting()).toHaveLength(1);
+  });
+
+  it('of what is played here, the last chord: the first key pressed is what starts the sound', () => {
+    const p = new Piano();
+    for (const chord of [
+      [48, 52, 55],
+      [53, 57, 60],
+      [55, 59, 62],
+    ]) {
+      for (const n of chord) p.midi([0x90, n, 80], 'local');
+      vi.advanceTimersByTime(600);
+    }
+    expect(waiting()).toHaveLength(3);
   });
 });
