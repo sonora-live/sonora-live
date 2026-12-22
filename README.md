@@ -64,7 +64,8 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
   speakers play from the microphone (a linear echo canceller, [SpeexDSP](https://gitlab.xiph.org/xiph/speexdsp)'s MDF
   compiled to WebAssembly, full band at 48 kHz, in an AudioWorklet, no added delay) and never turns your playing down,
   but may leave some echo on small speakers. It only listens to a copy of the others' voices: what you hear of them
-  plays on its own shortest path, whatever the canceller costs. With headphones (chosen in the lobby or the _Sound_
+  plays on its own shortest path, whatever the canceller costs. It finds by itself how late the speakers are heard,
+  also through a drum beat or after a change of output. With headphones (chosen in the lobby or the _Sound_
   button, or guessed from the output's name), nothing is processed at all.
 - **Automatic level for music**: like a sound engineer setting the input gain once: slow, from the loudest moments
   of the last seconds, with a soft limiter; a quiet microphone is brought up, a crescendo stays a crescendo.
@@ -117,6 +118,9 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
   as a backing track: Play, seeking and speed are shared, and each side plays it as late as the sound of whoever
   pressed Play reaches it (measured: within 5 ms of that delay).
 - **Clip warning**: with automatic gain off, the meter tells you when a forte passage overloads your microphone.
+- **It comes back by itself**: a phone call that takes the sound, headphones unplugged, a microphone another app
+  held: the others are heard again, and your microphone opens again, without a reload. When it cannot, the room says
+  *The others do not hear you*, why, and what to do.
 
 ### Play together over MIDI
 
@@ -129,7 +133,8 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
   distorts. It can also be an **electric piano, an organ or strings**, synthesised on the spot: each player's choice
   travels with their notes, so the others hear it as they chose.
 - **An 88-key display** shows everyone's notes and pedals in their colour. Click, touch, or use the computer keyboard
-  (A W S E D… like a DAW) to play to the other side without an instrument.
+  (A W S E D… like a DAW, and the same places on other keyboard layouts) to play to the other side without an
+  instrument.
 - **Loss-proof**: MIDI travels unordered and unacknowledged like game inputs, with redundancy and state snapshots, so a
   lost packet never leaves a note hanging. **Loop-proof**: instruments that echo what they receive (MIDI thru) are
   recognised, so the teacher never hears their own notes back.
@@ -378,7 +383,7 @@ You need [Node.js](https://nodejs.org) 22.18 or newer.
 
 ```sh
 git clone https://github.com/sonora-live/sonora-live.git
-cd sonora-live.github.io
+cd sonora-live
 npm install
 npm run dev
 ```
@@ -465,6 +470,10 @@ Built with [Vite](https://vite.dev), [TypeScript](https://www.typescriptlang.org
 [signals](https://preactjs.com/guide/v10/signals), [Workbox](https://developer.chrome.com/docs/workbox) through
 [vite-plugin-pwa](https://vite-pwa-org.netlify.app), [emoji-picker-element](https://github.com/nolanlawson/emoji-picker-element),
 [Lucide](https://lucide.dev) icons, [linkifyjs](https://linkify.js.org) and [uqr](https://github.com/unjs/uqr).
+
+How the app is meant to work inside, for whoever changes it (coding agents included): [AGENTS.md](AGENTS.md), the rules
+that are not obvious from the code, and [docs/state-machines.md](docs/state-machines.md), every state each part of the
+app can be in and what changes it.
 
 ## Contributing
 

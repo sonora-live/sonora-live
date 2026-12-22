@@ -40,6 +40,7 @@ import denoiseWorkletUrl from './denoise.worklet.ts?worker&url';
 import levelWorkletUrl from './level.worklet.ts?worker&url';
 import LevelWorker from './level.worker.ts?worker';
 import aecWasmUrl from './aec.wasm?url';
+import { browser } from '../app/platform.ts';
 import type { EngineState, MicChain } from './mic-plan.ts';
 
 /** Chrome's frame path for a track (MediaStreamTrackProcessor / MediaStreamTrackGenerator): processing at the
@@ -67,6 +68,8 @@ const TAIL_S = 0.3;
 /** stopped for longer than this, the engine is not counted on any more (the microphone falls back to what works
  * without it); shorter interruptions are ridden out: opening a microphone can itself interrupt a phone's sound */
 const STOPPED_MS = 2000;
+/** up to this rate the canceller has time to spare (stereo, 0.3 s of echo: a third of a block at 96 kHz) */
+const MAX_RATE = 96_000;
 /** what could not be downloaded is asked for once more after this long */
 const RELOAD_MS = 20_000;
 
@@ -77,6 +80,19 @@ interface Voice {
   through: { src: MediaStreamAudioSourceNode; clean: AudioWorkletNode } | null;
   /** the canceller's copy, while they play from their element */
   copy: MediaStreamAudioSourceNode | null;
+}
+
+/**
+ * At the device's own rate: forcing another (48 kHz on a 44.1 kHz output) adds a resampler, and its delay. Except above
+ * 96 kHz (a studio interface set to 192): the echo canceller's work grows with the rate, and there it needs more than
+ * the time of a block, while everything sent is 48 kHz anyway. (Firefox takes no microphone into a context of another
+ * rate than the device's.)
+ */
+function openContext(AC: typeof AudioContext): AudioContext {
+  const own = new AC({ latencyHint: 'interactive' });
+  if (own.sampleRate <= MAX_RATE || browser === 'firefox') return own;
+  void own.close().catch(() => {});
+  return new AC({ latencyHint: 'interactive', sampleRate: 48_000 });
 }
 
 class AudioEngine {
@@ -139,9 +155,8 @@ class AudioEngine {
       const AC =
         window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AC) return null;
-      // at the device's own rate: forcing one (48 kHz on a 44.1 kHz output) adds a resampler, and its delay
-      this.ctx = new AC({ latencyHint: 'interactive' });
-      const ctx = this.ctx;
+      const ctx = openContext(AC);
+      this.ctx = ctx;
       this.out = ctx.createGain();
       // headroom: several sounds together (someone's playing, the built-in piano) may add up past full scale; a
       // soft clip above −1 dB instead of hard clipping (a wave shaper adds no delay)

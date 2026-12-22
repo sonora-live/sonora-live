@@ -137,3 +137,18 @@ describe('processors that cannot be downloaded', () => {
     expect(asked).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('a sound card at 192 kHz', () => {
+  const rateFor = async (userAgent: string) => {
+    await pair({ userAgent }, {}, () => (FakeContext.deviceRate = 192_000));
+    return FakeContext.engine.sampleRate;
+  };
+  it('the engine runs at 48 kHz, which its echo canceller has time for, and leaves no other running', async () => {
+    expect(await rateFor(PHONE.userAgent)).toBe(48_000);
+    const engines = FakeContext.all.filter((c) => c.options?.latencyHint);
+    expect(engines.filter((c) => c.sampleRate !== 48_000).map((c) => c.state)).toEqual(['closed']);
+  });
+  it('in Firefox at the card’s own rate: no microphone could be used at another', async () => {
+    expect(await rateFor('Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0')).toBe(192_000);
+  });
+});

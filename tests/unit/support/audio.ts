@@ -54,12 +54,14 @@ export class FakeContext extends EventTarget {
   }
   /** worklets that cannot be downloaded now */
   static offline = false;
+  /** the rate of the sound card */
+  static deviceRate = 48_000;
   /** asked to start, it does, or never answers (a phone in a call) */
   static starts: 'at once' | 'never' = 'at once';
 
   state: string = 'suspended';
   sinkId = '';
-  sampleRate = 48_000;
+  sampleRate: number;
   currentTime = 0;
   baseLatency = 0.01;
   destination = new FakeNode('destination');
@@ -74,6 +76,7 @@ export class FakeContext extends EventTarget {
 
   constructor(readonly options?: AudioContextOptions) {
     super();
+    this.sampleRate = options?.sampleRate ?? FakeContext.deviceRate;
     FakeContext.all.push(this);
     return new Proxy(this, {
       get: (t, p) => {
@@ -99,6 +102,10 @@ export class FakeContext extends EventTarget {
 
   async setSinkId(id: string): Promise<void> {
     this.sinkId = id;
+  }
+
+  async close(): Promise<void> {
+    this.change('closed');
   }
 }
 
@@ -143,7 +150,7 @@ export class FakeWorkletNode extends FakeNode {
 
 /** From here on, pages find all this in their browser (vi.unstubAllGlobals() ends it). */
 export function audioGlobals(): void {
-  Object.assign(FakeContext, { all: [], nodes: [], offline: false, starts: 'at once' });
+  Object.assign(FakeContext, { all: [], nodes: [], offline: false, starts: 'at once', deviceRate: 48_000 });
   vi.stubGlobal('AudioWorkletNode', FakeWorkletNode);
   const wasm = readFileSync(new URL('../../../src/media/aec.wasm', import.meta.url));
   vi.stubGlobal('fetch', async () => {

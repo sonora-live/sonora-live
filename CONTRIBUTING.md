@@ -26,7 +26,9 @@ npm install
 npm run dev          # http://localhost:5173, with a local relay (no internet needed)
 ```
 
-Two browser tabs can meet in the same room locally. Before sending a change:
+Two browser tabs can meet in the same room locally. [AGENTS.md](AGENTS.md) is the short tour, for people and coding
+agents alike: where things are, the commands, and the rules that are not obvious from the code.
+[docs/state-machines.md](docs/state-machines.md) lists every state the app can be in. Before sending a change:
 
 ```sh
 npm run typecheck
@@ -47,9 +49,9 @@ production build.
 - **Plain words in the interface.** Teachers and students are musicians, not network engineers.
 - **Every word on screen goes through `t()`** (or `tn()` for plurals) from [`src/app/i18n.ts`](src/app/i18n.ts), written
   in English as a whole sentence, with `{placeholders}` and, where needed, `<b>`, `<code>` or `<a>` (rendered by
-  `<Rich>`). Add its French in [`src/app/fr.ts`](src/app/fr.ts): `npm test` fails on a missing or left-over
-  translation. A new language is a new dictionary next to it.
-- Keep the code in the style of the files around it: TypeScript strict, small modules, comments that explain *why*.
+  `<Rich>`). Translate it in each of `src/app/{fr,es,de,it,pt}.ts`: `npm test` fails on a missing or left-over
+  translation. A new language is a new dictionary next to them.
+- Keep the code in the style of the files around it: TypeScript strict, small modules, comments that explain _why_.
 - Where it fits, write tests in `tests/unit` (Vitest) or `tests/e2e` (Playwright; `tests/e2e/fake-midi.ts` provides a
   pretend MIDI instrument).
 - What happens to people's connections (someone reloads, sleeps, changes networks, leaves while entering) is quickest
