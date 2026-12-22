@@ -16,8 +16,8 @@ if (new URLSearchParams(location.search).has('lab')) {
     document.getElementById('boot')?.remove();
   });
 } else {
-  // a page served from a cache right after a release reloads before anything else
-  watchForUpdates(() => session.phase.value);
+  // a page served from a cache right after a release reloads before anything else (never while a recording is saved)
+  watchForUpdates(() => (session.recorder.state.value === 'idle' ? session.phase.value : 'saving'));
   session.boot();
   // the first paint in the right language (its dictionary is a small file of its own)
   void langReady.then(() => {

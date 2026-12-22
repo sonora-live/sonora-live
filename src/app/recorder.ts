@@ -1,40 +1,36 @@
-// Recording the lesson, on the device of whoever presses Record. The picture is drawn as the lesson looks (src/
-// media/compositor.ts), the sound is everything this device hears mixed with its own microphone (the others, the
-// built-in piano, the backing track and the metronome), and MediaRecorder encodes both. Each second goes straight
-// into this browser's storage (src/media/recstore.ts): a closed tab or a crash loses at most that second, and the
-// next visit offers what was saved. Optionally, each person's sound in a file of its own too (for editing later).
-// Nothing is uploaded: the file is saved on this device when the recording stops.
+// Recording the lesson, on the device of whoever presses Record (what one recording is made of: src/app/take.ts).
+// While it is made it goes into this browser's own storage, a second at a time (src/media/recstore.ts): a closed tab
+// or a crash loses at most that second, and the next visit offers what was saved. Nothing is uploaded: the files are
+// saved on this device when the recording stops.
+//
+//            start()            it runs              stop(), end(), storage full, the encoder died
+//   idle ─────────────► starting ─────► recording ────────────────────────────────────────────────► saving ──► idle
+//    ▲                   │  │                                                                       (always: whatever
+//    └───────────────────┘  └── stop() or end() meanwhile: nothing was recorded yet, it is given up    fails there)
+//      it could not start
 
-import { batch, effect, signal } from '@preact/signals';
+import { batch, computed, signal } from '@preact/signals';
 import { withDuration } from '../media/webm-duration.ts';
-import { Compositor, type CompSource } from '../media/compositor.ts';
 import {
   assemble,
+  keptBytes,
   listRecordings,
+  liveOver,
+  liveRecordings,
   markDone,
-  RecWriter,
+  removable,
   removeRecording,
   storageLeft,
+  type Kept,
   type RecMeta,
 } from '../media/recstore.ts';
-import type { PeerView } from './participants.ts';
+import { pickMime, SLICE_MS, Take, type TakeHost } from './take.ts';
+import { toast } from './notify.ts';
 import { settings } from './settings.ts';
-import { t } from './i18n.ts';
+import { t, tn } from './i18n.ts';
 import { log } from './log.ts';
 
-export interface RecorderHost {
-  selfId(): string;
-  selfName(): string;
-  peers(): PeerView[];
-  /** this side's camera, its second picture (a shared screen or a second camera), and the sound it sends */
-  camera(): MediaStreamTrack | null;
-  extra(): { track: MediaStreamTrack; kind: 'screen' | 'camera' } | null;
-  mic(): MediaStreamTrack | null;
-  /** this side's shared screen's sound, when it does not already play through the engine */
-  screenSound(): MediaStreamTrack | null;
-  /** the audio context and what it plays besides the others' sound (the piano; the track and metronome) */
-  context(): AudioContext | null;
-  localSources(): AudioNode[];
+export interface RecorderHost extends TakeHost {
   /** tell everyone (a 'rec' control message) */
   send(msg: Record<string, unknown>): void;
   note(text: string): void;
@@ -42,39 +38,15 @@ export interface RecorderHost {
   allowed(): boolean;
 }
 
-export const QUALITY = {
-  '720p': { w: 1280, h: 720, video: 2_500_000 },
-  '1080p': { w: 1920, h: 1080, video: 5_000_000 },
-} as const;
-const AUDIO_BPS = 160_000;
-const VOICE_BPS = 128_000;
-const FPS = 30;
-const SLICE_MS = 1000;
-/** under this much room left, recording warns first (about 20 minutes of 720p) */
+/** with less room than this, spare copies of recordings already saved make room (about an hour of 720p) */
+const ROOM_WANTED = 1200 * 1024 * 1024;
+/** with less than this, the person is told (about 20 minutes of 720p) */
 const LOW_SPACE = 400 * 1024 * 1024;
+/** looked at again this often while recording */
+const ROOM_EVERY_MS = 60_000;
+const TICK_MS = 500;
+const NOTE_EVERY_MS = 2000;
 const SAVED_DAYS = 14;
-
-/**
- * The best format this browser records in. MP4 with H.264 and Opus first (H.264 plays everywhere; Opus is the
- * sound encoder every browser has, the same as in WebM); WebM next; MP4 with AAC last (Safari's only one: the AAC
- * path of other browsers once wrote files without their sound).
- */
-export function pickMime(audioOnly = false): string {
-  const can = (m: string) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m);
-  const list = audioOnly
-    ? ['audio/webm;codecs=opus', 'audio/mp4;codecs=opus', 'audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm']
-    : [
-        'video/mp4;codecs=avc1.640028,opus',
-        'video/mp4;codecs=avc1,opus',
-        'video/webm;codecs=vp9,opus',
-        'video/webm;codecs=vp8,opus',
-        'video/webm',
-        'video/mp4;codecs=avc1.640028,mp4a.40.2',
-        'video/mp4;codecs=avc1,mp4a.40.2',
-        'video/mp4',
-      ];
-  return list.find(can) ?? '';
-}
 
 export function extensionOf(mime: string): string {
   return mime.startsWith('audio/webm')
@@ -86,26 +58,20 @@ export function extensionOf(mime: string): string {
         : 'webm';
 }
 
-/** "Lesson 2026-11-13 18.05.mp4", or "Lesson 2026-11-13 18.05 - Clara.webm" for one person's sound */
+/** a voice that starts later than this after the video says so in its name */
+const LATER_MS = 2000;
+
+/** "Lesson 2026-11-13 18.05.mp4"; "Lesson 2026-11-13 18.05 - Clara.webm" for one person's sound, and "- Clara (from
+ * 12.30)" when it starts later than the video (they came later), to lay it at the right place. */
 export function fileName(meta: RecMeta): string {
   const d = new Date(meta.started);
   const p = (n: number) => String(n).padStart(2, '0');
   const when = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}`;
-  const who = meta.kind === 'voice' && meta.name ? ` - ${meta.name.replace(/[\\/:*?"<>|]/g, '')}` : '';
+  const s = Math.round((meta.offsetMs ?? 0) / 1000);
+  const from =
+    (meta.offsetMs ?? 0) > LATER_MS ? ` (${t('from {time}', { time: `${p(Math.floor(s / 60))}.${p(s % 60)}` })})` : '';
+  const who = meta.kind === 'voice' ? ` - ${(meta.name ?? t('Someone')).replace(/[\\/:*?"<>|]/g, '')}${from}` : '';
   return `${t('Lesson')} ${when}${who}.${extensionOf(meta.mime)}`;
-}
-
-interface Track {
-  rec: MediaRecorder;
-  writer: RecWriter;
-  /** sources feeding it (a voice's own) */
-  stop?: () => void;
-  done: Promise<void>;
-}
-
-export interface Recording {
-  id: string;
-  started: number;
 }
 
 /** someone else recording: who, since when (their clock: shown as elapsed from when it was heard) */
@@ -115,193 +81,295 @@ export interface OtherRecording {
   since: number;
 }
 
+type Phase =
+  | { at: 'idle' }
+  | { at: 'starting'; givenUp: boolean }
+  | { at: 'recording'; take: Take }
+  /** `left`: the person left the lesson: its chat is not there to tell */
+  | { at: 'saving'; take: Take; left: boolean };
+
 export class Recorder {
+  private readonly phase = signal<Phase>({ at: 'idle' });
   /** this side's recording */
-  readonly state = signal<'idle' | 'starting' | 'recording' | 'saving'>('idle');
+  readonly state = computed(() => this.phase.value.at);
   readonly elapsed = signal(0);
   readonly bytes = signal(0);
   /** others recording (everyone is told: nobody is recorded without knowing) */
   readonly others = signal<OtherRecording[]>([]);
-  /** recordings kept on this device: interrupted ones to recover, finished ones to save again */
-  readonly kept = signal<RecMeta[]>([]);
+  /** the recordings on this device: interrupted ones to recover, finished ones to save again */
+  readonly kept = signal<Kept[]>([]);
+  /** why it could not start (shown where it was started) */
   readonly error = signal<string | null>(null);
 
-  private comp: Compositor | null = null;
-  private main: Track | null = null;
-  private voices = new Map<string, Track>();
-  /** voices being opened, and the promises to wait for at the end */
-  private opening = new Set<string>();
-  private pending: Promise<void>[] = [];
-  private voiceCount = 0;
-  private mix: MediaStreamAudioDestinationNode | null = null;
-  private feeds = new Map<string, { node: AudioNode; src?: MediaStreamAudioSourceNode; key: unknown }>();
-  private videos = new Map<MediaStream | MediaStreamTrack, HTMLVideoElement>();
-  private videoHost: HTMLElement | null = null;
-  private startedAt = 0;
-  private group = '';
+  /** what is being done: a start or a save (over when it is) */
+  private work: Promise<unknown> = Promise.resolve();
+  private reading: Promise<void> = Promise.resolve();
+  private watched = new Set<string>();
   private timer: ReturnType<typeof setInterval> | null = null;
-  private stopEffect: (() => void) | null = null;
+  private toldLow = false;
 
   /** a large picture besides the cameras (the shared score), set by its view */
   extraPicture: (() => HTMLCanvasElement | null) | null = null;
 
   constructor(private host: RecorderHost) {}
 
-  get recording(): boolean {
-    return this.state.peek() === 'recording';
-  }
+  // =========================================================================================== one recording
 
-  /** What is kept on this device (and drop finished recordings older than two weeks). */
-  async refresh(): Promise<void> {
-    try {
-      const all = await listRecordings();
-      const old = Date.now() - SAVED_DAYS * 86400_000;
-      for (const m of all) if (m.done && m.started < old) await removeRecording(m.id);
-      this.kept.value = all.filter((m) => !m.done || m.started >= old);
-    } catch (e) {
-      log('recordings: storage unavailable', e);
-    }
-  }
-
-  /** Interrupted recordings (the tab closed while recording): one per lesson, voices aside. */
-  interrupted(): RecMeta[] {
-    return this.kept.value.filter((m) => !m.done && m.kind === 'lesson' && m.id !== this.group);
-  }
-
-  async start(): Promise<boolean> {
-    if (this.state.peek() !== 'idle') return false;
+  start(): Promise<boolean> {
+    if (this.phase.peek().at !== 'idle') return Promise.resolve(false);
     if (!this.host.allowed()) {
       this.error.value = t('The host has locked recording.');
-      return false;
+      return Promise.resolve(false);
     }
-    const mime = pickMime();
-    const ctx = this.host.context();
-    if (!mime || !ctx) {
+    // (in the click: Safari starts sound only then)
+    if (!pickMime() || !this.host.context()) {
       this.error.value = t('This browser cannot record.');
-      return false;
+      return Promise.resolve(false);
     }
     this.error.value = null;
-    this.state.value = 'starting';
+    const p = this.begin();
+    this.work = p;
+    return p;
+  }
+
+  private async begin(): Promise<boolean> {
+    const starting: Phase = { at: 'starting', givenUp: false };
+    this.phase.value = starting;
+    let take: Take;
     try {
-      const left = await storageLeft();
-      if (left !== null && left < LOW_SPACE) {
-        this.error.value = t('Little space left on this device: the recording may stop early.');
-      }
-      const q = QUALITY[settings.peek().record.quality];
-      this.startedAt = Date.now();
-      this.group = `rec-${this.startedAt.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-      this.comp = new Compositor(q.w, q.h, FPS, () => this.pictures());
-      this.mix = ctx.createMediaStreamDestination();
-      this.mix.channelCount = 2;
-      this.wireSound();
-      // the picture's own frame rate, whatever the tab does: started before the recorder takes its first frame
-      this.comp.start();
-      const stream = new MediaStream([...this.comp.stream.getVideoTracks(), ...this.mix.stream.getAudioTracks()]);
-      this.main = await this.begin(
-        stream,
-        { id: this.group, started: this.startedAt, mime, kind: 'lesson', done: false },
-        {
-          videoBitsPerSecond: q.video,
-          audioBitsPerSecond: AUDIO_BPS,
-          // a keyframe every second: an MP4 is written a keyframe at a time, and an interruption loses at most that
-          videoKeyFrameIntervalDuration: 1000,
-        } as MediaRecorderOptions,
-      );
-      if (settings.peek().record.voices) this.syncVoices();
-      // the others come and go, the microphone and camera change: the mix and the voices follow
-      let first = true;
-      this.stopEffect = effect(() => {
-        void this.host.peers();
-        void this.host.mic();
-        if (first) {
-          first = false;
-          return;
-        }
-        this.wireSound();
-        if (settings.peek().record.voices) this.syncVoices();
-      });
-      this.timer = setInterval(() => this.tick(), 500);
-      this.state.value = 'recording';
-      this.host.send({ t: 'rec', on: true, since: this.startedAt });
-      this.host.note(t('You started recording. Everyone is told.'));
-      log('recording', mime, q);
-      return true;
+      const { quality, voices } = settings.peek().record;
+      const sheet = () => this.extraPicture?.() ?? null;
+      take = await Take.start(this.host, { quality, voices, sheet, onend: (why) => this.over(why) });
     } catch (e) {
       log('recording failed to start', e);
       this.error.value = t('The recording could not start.');
-      this.teardown();
-      this.state.value = 'idle';
+      this.phase.value = { at: 'idle' };
+      return false;
+    }
+    if (starting.givenUp) {
+      await take.discard();
+      this.phase.value = { at: 'idle' };
+      return false;
+    }
+    this.phase.value = { at: 'recording', take };
+    this.host.send({ t: 'rec', on: true, since: take.started });
+    this.host.note(t('You started recording. Everyone is told.'));
+    log('recording', take.id);
+    this.toldLow = false;
+    let noted = 0;
+    let looked = -Infinity;
+    const tick = () => {
+      batch(() => {
+        this.elapsed.value = take.elapsed;
+        this.bytes.value = take.bytes;
+      });
+      if (take.elapsed - noted >= NOTE_EVERY_MS) {
+        noted = take.elapsed;
+        take.note();
+      }
+      if (take.elapsed - looked >= ROOM_EVERY_MS) {
+        looked = take.elapsed;
+        void this.makeRoom();
+      }
+    };
+    this.timer = setInterval(tick, TICK_MS);
+    tick();
+    if (take.over) this.over(take.over);
+    return true;
+  }
+
+  /** Stop, close the files, and save them on this device. */
+  stop(): Promise<void> {
+    return this.finish(false);
+  }
+
+  /** Leaving the lesson: what is being recorded is saved, quietly (the lesson's chat is over). */
+  end(): Promise<void> {
+    return this.finish(true);
+  }
+
+  private async finish(left: boolean): Promise<void> {
+    const p = this.phase.peek();
+    if (p.at === 'starting') p.givenUp = true;
+    else if (p.at === 'saving') p.left ||= left;
+    else if (p.at === 'recording') this.work = this.saveAll(p.take, left);
+    await this.work;
+  }
+
+  /** It ended by itself. */
+  private over(why: 'full' | 'died'): void {
+    if (this.phase.peek().at !== 'recording') return;
+    if (why === 'full')
+      toast({
+        kind: 'warn',
+        title: t('Storage ran out: the recording was kept up to that point.'),
+        body: t('If its file is not in your downloads, free some space, then save it again from Settings → Room.'),
+        timeout: 20_000,
+      });
+    else
+      toast({
+        kind: 'warn',
+        title: t('The recording stopped by itself'),
+        body: t('What was recorded until then is saved. You can start another one.'),
+        timeout: 20_000,
+      });
+    void this.stop();
+  }
+
+  private async saveAll(take: Take, left: boolean): Promise<void> {
+    const saving: Phase = { at: 'saving', take, left };
+    this.phase.value = saving;
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    try {
+      this.host.send({ t: 'rec', on: false });
+      let lesson = '';
+      for (const file of await take.close()) {
+        if (!(await this.saveFile(file.meta, () => file.file()))) continue;
+        if (file.meta.kind === 'lesson') lesson = fileName(file.meta);
+      }
+      if (saving.left) {
+        if (lesson) toast({ kind: 'success', title: t('Your recording is saved on this device'), body: lesson });
+      } else if (lesson) {
+        // said in the chat too, as the start was (the others get "{name} stopped recording")
+        this.host.note(t('You stopped recording: {file} is saved on this device.', { file: lesson }));
+      }
+    } catch (e) {
+      log('recording could not be closed', e);
+    } finally {
+      take.release();
+      batch(() => {
+        this.phase.value = { at: 'idle' };
+        this.elapsed.value = 0;
+        this.bytes.value = 0;
+      });
+    }
+    await this.refresh();
+  }
+
+  // =========================================================================================== files
+
+  /** Give a recording to the browser as a file (false: it could not be; it stays here, to try again). */
+  private async saveFile(meta: RecMeta, read: () => Promise<{ blob: Blob; pieces: number }>): Promise<boolean> {
+    try {
+      const got = await read();
+      let blob = got.blob;
+      if (!blob.size) {
+        await removeRecording(meta.id);
+        return false;
+      }
+      // interrupted: its length was noted every few seconds, and each stored piece is a second
+      const duration =
+        meta.done || meta.ended
+          ? (meta.durationMs ?? 0)
+          : Math.max(meta.durationMs ?? 0, got.pieces * SLICE_MS - SLICE_MS / 2);
+      if (meta.mime.includes('webm') && duration > 0) {
+        // MediaRecorder writes WebM without its length: players would show no duration and could not seek
+        // (only the header is rewritten: a file of any size)
+        blob = await withDuration(blob, duration);
+      }
+      // a file without its sound is a broken recording: said at once, not discovered later
+      if (meta.kind === 'lesson' && !(await hasSound(blob, meta.mime))) {
+        toast({
+          kind: 'warn',
+          title: t('This recording was saved without its sound. Try again; if it happens again, try another browser.'),
+          timeout: 20_000,
+        });
+        log('recording without sound', meta.mime);
+      }
+      download(blob, fileName(meta));
+      // (from here on it is a spare copy; if that cannot be noted, it is offered again)
+      if (!meta.done) await markDone(meta, duration).catch((e) => log('recording: not noted as saved', e));
+      return true;
+    } catch (e) {
+      log('recording could not be saved', e);
+      toast({
+        kind: 'warn',
+        title: t('The recording could not be saved as a file'),
+        body: t('It is still on this device: try again from Settings → Room.'),
+        timeout: 20_000,
+      });
       return false;
     }
   }
 
-  /** Stop, close the files, and save them on this device. */
-  async stop(): Promise<void> {
-    if (this.state.peek() !== 'recording') return;
-    this.state.value = 'saving';
-    const durationMs = Date.now() - this.startedAt;
-    await Promise.all(this.pending);
-    const tracks = [this.main!, ...this.voices.values()];
-    for (const tr of tracks) if (tr.rec.state !== 'inactive') tr.rec.stop();
-    await Promise.all(tracks.map((tr) => tr.done));
-    const metas = tracks.map((tr) => tr.writer.meta);
-    await Promise.all(tracks.map((tr) => tr.writer.close(durationMs - (tr.writer.meta.offsetMs ?? 0))));
-    const failed = tracks.some((tr) => tr.writer.failed);
-    this.teardown();
-    this.host.send({ t: 'rec', on: false });
-    if (failed) this.error.value = t('Storage ran out: the recording was kept up to that point.');
-    for (const m of metas) await this.save(m);
-    // said in the chat too, as the start was (the others get "{name} stopped recording")
-    const lesson = metas.find((m) => m.kind === 'lesson');
-    if (lesson) this.host.note(t('You stopped recording: {file} is saved on this device.', { file: fileName(lesson) }));
+  /** Save a kept recording as files: again, or what an interruption left to save. */
+  async save(k: Kept): Promise<void> {
+    for (const m of k.files) if (k.saved || !m.done) await this.saveFile(m, () => assemble(m));
     await this.refresh();
-    batch(() => {
-      this.state.value = 'idle';
-      this.elapsed.value = 0;
-      this.bytes.value = 0;
+  }
+
+  async remove(k: Kept): Promise<void> {
+    for (const m of k.files) await removeRecording(m.id);
+    await this.refresh();
+  }
+
+  /** What is on this device (spare copies older than two weeks go). */
+  refresh(): Promise<void> {
+    this.reading = this.reading.then(() => this.read()).catch((e) => log('recordings: storage unavailable', e));
+    return this.reading;
+  }
+
+  private async read(): Promise<void> {
+    const { ids, sure } = await liveRecordings();
+    const old = Date.now() - SAVED_DAYS * 86400_000;
+    const list: Kept[] = [];
+    for (const k of await listRecordings(ids, sure)) {
+      if (!k.saved || k.head.started >= old) list.push(k);
+      else for (const m of k.files) await removeRecording(m.id);
+    }
+    this.kept.value = list;
+    // another tab is recording: once it is over (saved, or closed halfway) its recording is seen here
+    const mine = this.phase.peek();
+    for (const id of ids) {
+      if (this.watched.has(id) || ('take' in mine && mine.take.id === id)) continue;
+      this.watched.add(id);
+      void liveOver(id)
+        .catch(() => {})
+        .then(() => {
+          this.watched.delete(id);
+          return this.refresh();
+        });
+    }
+  }
+
+  /** A recording needs room: the spare copies of those already saved go first, the oldest first, and the person is told
+   * (of an interrupted one, never: it is all there is of it). */
+  private async makeRoom(): Promise<void> {
+    let left = await storageLeft();
+    if (left === null) return;
+    if (left < ROOM_WANTED) {
+      await this.refresh();
+      let gone = 0;
+      for (const k of removable(this.kept.peek(), Date.now())) {
+        if (left >= ROOM_WANTED) break;
+        await this.remove(k);
+        // (what the browser says may take a while to follow)
+        left = Math.max(left + keptBytes(k), (await storageLeft()) ?? 0);
+        gone++;
+      }
+      if (gone)
+        toast({
+          kind: 'info',
+          title: tn(
+            gone,
+            'An older recording was removed to make room for this one',
+            '{n} older recordings were removed to make room for this one',
+          ),
+          body: t('Only spare copies kept here are removed: the files you saved stay where they are.'),
+          timeout: 12_000,
+        });
+    }
+    if (left >= LOW_SPACE || this.toldLow) return;
+    this.toldLow = true;
+    toast({
+      kind: 'warn',
+      title: t('Little space left on this device: the recording may stop early.'),
+      timeout: 12_000,
     });
   }
 
-  /** Save a kept recording as a file (again, or after an interruption). */
-  async save(meta: RecMeta): Promise<void> {
-    const got = await assemble(meta);
-    let blob = got.blob;
-    if (!blob.size) return;
-    // interrupted: its length was noted every few seconds, and each stored piece is a second
-    const duration = meta.done
-      ? (meta.durationMs ?? 0)
-      : Math.max(meta.durationMs ?? 0, got.pieces * SLICE_MS - SLICE_MS / 2);
-    if (meta.mime.includes('webm') && duration > 0) {
-      // MediaRecorder writes WebM without its length: players would show no duration and could not seek
-      // (only the header is rewritten: a file of any size)
-      blob = await withDuration(blob, duration);
-    }
-    // a file without its sound is a broken recording: said at once, not discovered later
-    if (meta.kind === 'lesson' && !(await hasSound(blob, meta.mime))) {
-      this.error.value = t(
-        'This recording was saved without its sound. Try again; if it happens again, try another browser.',
-      );
-      log('recording without sound', meta.mime);
-    }
-    download(blob, fileName(meta));
-    // recovered: complete now, as far as it goes
-    if (!meta.done) await markDone(meta, duration);
-  }
-
-  async remove(meta: RecMeta): Promise<void> {
-    await removeRecording(meta.id);
-    // a lesson's voices go with it
-    for (const m of this.kept.peek()) if (m.id.startsWith(`${meta.id}-v`)) await removeRecording(m.id);
-    await this.refresh();
-  }
-
-  /** Recover an interrupted recording: the lesson and any voices recorded with it. */
-  async recover(meta: RecMeta): Promise<void> {
-    for (const m of this.kept.peek()) if (m.id === meta.id || m.id.startsWith(`${meta.id}-v`)) await this.save(m);
-    await this.refresh();
-  }
-
-  // ------------------------------------------------------------------------------------------- the others
+  // =========================================================================================== the others
 
   /** A 'rec' message: someone started or stopped recording. */
   onControl(from: string, msg: Record<string, unknown>): void {
@@ -319,243 +387,13 @@ export class Recorder {
 
   /** Someone new: tell them this side records. */
   onConnected(send: (msg: Record<string, unknown>) => void): void {
-    if (this.recording) send({ t: 'rec', on: true, since: this.startedAt });
+    const p = this.phase.peek();
+    if (p.at === 'recording') send({ t: 'rec', on: true, since: p.take.started });
   }
 
   peerGone(id: string): void {
     if (this.others.peek().some((o) => o.id === id)) this.others.value = this.others.peek().filter((o) => o.id !== id);
   }
-
-  // ------------------------------------------------------------------------------------------- inside
-
-  private async begin(stream: MediaStream, meta: RecMeta, opts: MediaRecorderOptions): Promise<Track> {
-    const writer = new RecWriter(meta);
-    await writer.open();
-    const rec = new MediaRecorder(stream, { mimeType: meta.mime, ...opts });
-    let resolveDone!: () => void;
-    const done = new Promise<void>((r) => (resolveDone = r));
-    rec.ondataavailable = (e) => {
-      void writer.write(e.data).then(() => {
-        if (writer.failed && this.recording) void this.stop();
-      });
-    };
-    rec.onstop = () => resolveDone();
-    rec.onerror = (e) => {
-      log('recorder error', e);
-      if (this.recording) void this.stop();
-    };
-    rec.start(SLICE_MS);
-    return { rec, writer, done };
-  }
-
-  private tick(): void {
-    this.elapsed.value = Date.now() - this.startedAt;
-    let b = this.main?.writer.bytes ?? 0;
-    for (const v of this.voices.values()) b += v.writer.bytes;
-    this.bytes.value = b;
-    // the length so far, every two seconds: what an interrupted recording is known to last
-    const s = Math.floor(this.elapsed.peek() / 2000);
-    if (this.main && this.lastNoted !== s) {
-      this.lastNoted = s;
-      for (const tr of [this.main, ...this.voices.values()]) void tr.writer.note(this.elapsed.peek());
-    }
-  }
-  private lastNoted = -1;
-
-  /** What the picture shows: the others (and what they share, large), then this side. */
-  private pictures(): CompSource[] {
-    const out: CompSource[] = [];
-    const used = new Set<MediaStream | MediaStreamTrack>();
-    const peers = this.host.peers().filter((p) => p.link === 'connected' || p.link === 'reconnecting');
-    for (const p of peers) {
-      if (p.remote?.extra && p.extra) {
-        used.add(p.extra);
-        out.push({ el: this.video(p.extra), label: t("{name}'s screen", { name: p.info.name }), main: true });
-      }
-      const cam = p.video && p.remote?.cam !== false ? p.video : null;
-      if (cam) used.add(cam);
-      // a phone used as someone's camera: only when it shows something
-      if (p.info.of && !cam) continue;
-      out.push({
-        el: cam ? this.video(cam) : null,
-        label: p.info.of ? `${p.info.name} · ${t('phone')}` : p.info.name,
-        color: roleColor(p.info.role),
-      });
-    }
-    const sheet = this.extraPicture?.();
-    if (sheet) out.push({ el: sheet, label: '', main: true });
-    const extra = this.host.extra();
-    if (extra) {
-      used.add(extra.track);
-      out.push({ el: this.video(extra.track), label: extra.kind === 'screen' ? t('Your screen') : '', main: true });
-    }
-    const cam = this.host.camera();
-    if (cam) used.add(cam);
-    out.push({
-      el: cam ? this.video(cam) : null,
-      // as the others see it, not mirrored as in one's own preview: a score or a word held up reads right
-      label: this.host.selfName(),
-      color: '#f5b544',
-    });
-    for (const [k, el] of this.videos) {
-      if (!used.has(k)) {
-        el.srcObject = null;
-        el.remove();
-        this.videos.delete(k);
-      }
-    }
-    return out;
-  }
-
-  /** A playing (hidden) video element for a stream or track: what the compositor draws from. */
-  private video(src: MediaStream | MediaStreamTrack): HTMLVideoElement {
-    let el = this.videos.get(src);
-    if (!el) {
-      if (!this.videoHost) {
-        // in the page but out of sight: a detached or hidden element may stop decoding frames
-        this.videoHost = document.createElement('div');
-        this.videoHost.style.cssText =
-          'position:fixed;left:0;top:0;width:2px;height:2px;overflow:hidden;opacity:0;pointer-events:none';
-        this.videoHost.setAttribute('aria-hidden', 'true');
-        document.body.appendChild(this.videoHost);
-      }
-      el = document.createElement('video');
-      el.muted = true;
-      el.autoplay = true;
-      el.playsInline = true;
-      el.srcObject = src instanceof MediaStream ? src : new MediaStream([src]);
-      this.videoHost.appendChild(el);
-      void el.play().catch(() => {});
-      this.videos.set(src, el);
-    }
-    return el;
-  }
-
-  /** The mix: this side's microphone, the others' sound, the piano, the track and the metronome. */
-  private wireSound(): void {
-    const ctx = this.host.context();
-    const dest = this.mix;
-    if (!ctx || !dest) return;
-    const want = new Map<string, { make: () => { node: AudioNode; src?: MediaStreamAudioSourceNode }; key: unknown }>();
-    const mic = this.host.mic();
-    if (mic && mic.readyState === 'live') {
-      want.set('self', {
-        key: mic,
-        make: () => {
-          const src = ctx.createMediaStreamSource(new MediaStream([mic]));
-          return { node: src, src };
-        },
-      });
-    }
-    const stream = (key: string, a: MediaStream | null, same: unknown = a) => {
-      if (!a || !a.getAudioTracks().length) return;
-      want.set(key, {
-        key: same,
-        make: () => {
-          const src = ctx.createMediaStreamSource(a);
-          return { node: src, src };
-        },
-      });
-    };
-    for (const p of this.host.peers()) {
-      stream(p.id, p.audio);
-      // what their shared screen plays
-      stream(`${p.id}:screen`, p.remote?.screenSound ? p.screenAudio : null);
-    }
-    const mine = this.host.screenSound();
-    if (mine && mine.readyState === 'live') stream('self:screen', new MediaStream([mine]), mine);
-    this.host.localSources().forEach((n, i) => want.set(`local${i}`, { key: n, make: () => ({ node: n }) }));
-    for (const [k, f] of this.feeds) {
-      if (want.get(k)?.key === f.key) continue;
-      try {
-        f.node.disconnect(dest);
-      } catch {
-        // already
-      }
-      this.feeds.delete(k);
-    }
-    for (const [k, w] of want) {
-      if (this.feeds.has(k)) continue;
-      const { node, src } = w.make();
-      node.connect(dest);
-      this.feeds.set(k, { node, src, key: w.key });
-    }
-  }
-
-  /** One file per person's sound (when chosen): those who arrive later start later (their file says when). */
-  private syncVoices(): void {
-    const want = new Map<string, { name: string; stream: MediaStream }>();
-    const mic = this.host.mic();
-    if (mic && mic.readyState === 'live')
-      want.set(this.host.selfId(), { name: this.host.selfName(), stream: new MediaStream([mic]) });
-    for (const p of this.host.peers()) {
-      if (p.audio?.getAudioTracks().length) want.set(p.id, { name: p.info.name, stream: p.audio });
-    }
-    for (const [id, v] of this.voices) {
-      if (want.has(id)) continue;
-      if (v.rec.state !== 'inactive') v.rec.stop();
-    }
-    const mime = pickMime(true);
-    if (!mime) return;
-    for (const [id, w] of want) {
-      // a voice already recorded, or stopped (they left: their file ends there; a return gets no second file)
-      if (this.voices.has(id) || this.opening.has(id)) continue;
-      this.opening.add(id);
-      const meta: RecMeta = {
-        id: `${this.group}-v${++this.voiceCount}`,
-        started: this.startedAt,
-        mime,
-        kind: 'voice',
-        name: w.name,
-        done: false,
-        offsetMs: Date.now() - this.startedAt,
-      };
-      const p = this.begin(w.stream, meta, { audioBitsPerSecond: VOICE_BPS }).then(
-        (tr) => {
-          this.opening.delete(id);
-          this.voices.set(id, tr);
-          if (!this.recording) tr.rec.stop();
-        },
-        (e) => {
-          this.opening.delete(id);
-          log('voice recording failed', e);
-        },
-      );
-      this.pending.push(p);
-    }
-  }
-
-  private teardown(): void {
-    this.stopEffect?.();
-    this.stopEffect = null;
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
-    this.comp?.stop();
-    this.comp = null;
-    for (const f of this.feeds.values()) {
-      try {
-        f.node.disconnect(this.mix!);
-      } catch {
-        // already
-      }
-    }
-    this.feeds.clear();
-    this.mix = null;
-    for (const el of this.videos.values()) {
-      el.srcObject = null;
-      el.remove();
-    }
-    this.videos.clear();
-    this.main = null;
-    this.voices.clear();
-    this.opening.clear();
-    this.pending = [];
-    this.voiceCount = 0;
-  }
-}
-
-function roleColor(role: string): string {
-  return role === 'observer' ? '#ab9dff' : '#52d6b4';
 }
 
 function download(blob: Blob, name: string): void {

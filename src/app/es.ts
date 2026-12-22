@@ -942,4 +942,20 @@ export const ES: Record<string, string> = {
   'The score was closed, with what was written on it': 'La partitura se ha cerrado, con lo que había escrito en ella',
   'The score could not be saved': 'No se pudo guardar la partitura',
   'What was written is still here. Please try again.': 'Lo que se escribió sigue aquí. Vuelve a intentarlo.',
+  'from {time}': 'desde {time}',
+  'If its file is not in your downloads, free some space, then save it again from Settings → Room.':
+    'Si el archivo no está en tus descargas, libera espacio y vuelve a guardarlo desde Ajustes → Sala.',
+  'The recording stopped by itself': 'La grabación se detuvo sola',
+  'What was recorded until then is saved. You can start another one.':
+    'Lo grabado hasta ese momento está guardado. Puedes empezar otra.',
+  'Your recording is saved on this device': 'Tu grabación está guardada en este dispositivo',
+  'The recording could not be saved as a file': 'No se pudo guardar la grabación como archivo',
+  'It is still on this device: try again from Settings → Room.':
+    'Sigue en este dispositivo: vuelve a intentarlo desde Ajustes → Sala.',
+  'An older recording was removed to make room for this one':
+    'Se eliminó una grabación antigua para hacer sitio a esta',
+  '{n} older recordings were removed to make room for this one':
+    'Se eliminaron {n} grabaciones antiguas para hacer sitio a esta',
+  'Only spare copies kept here are removed: the files you saved stay where they are.':
+    'Solo se eliminan las copias de reserva guardadas aquí: los archivos que guardaste siguen donde están.',
 };

@@ -7,7 +7,6 @@ import { Circle, Download, Square, Trash2, TriangleAlert } from 'lucide-preact';
 import { session } from '../app/session.ts';
 import { settings, update } from '../app/settings.ts';
 import { fileName } from '../app/recorder.ts';
-import type { RecMeta } from '../media/recstore.ts';
 import { t } from '../app/i18n.ts';
 import { Seg, ToggleRow } from './common.tsx';
 import { menu } from './state.ts';
@@ -150,9 +149,9 @@ export function RecordMenu({ right }: { right?: boolean } = {}) {
 
 /** A recording a closed tab (or a crash) interrupted: offered back, once, wherever the person lands. */
 export function RecoverBanner() {
-  const list = rec.kept.value.filter((m) => !m.done && m.kind === 'lesson');
+  const list = rec.kept.value.filter((k) => !k.saved);
   if (!list.length || rec.state.value !== 'idle') return null;
-  const m = list[0];
+  const k = list[0];
   return (
     <div class="banner" data-testid="rec-recover">
       <TriangleAlert />
@@ -160,15 +159,15 @@ export function RecoverBanner() {
         <b>{t('A recording was interrupted')}</b>
         <small>
           {t('{when}, {length}: everything up to the last second was kept.', {
-            when: new Date(m.started).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
-            length: clock(m.durationMs ?? 0),
+            when: new Date(k.head.started).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
+            length: clock(k.head.durationMs ?? 0),
           })}
         </small>
       </div>
-      <button class="btn btn-sm btn-primary" onClick={() => void rec.recover(m)} data-testid="rec-recover-save">
+      <button class="btn btn-sm btn-primary" onClick={() => void rec.save(k)} data-testid="rec-recover-save">
         <Download /> {t('Save it')}
       </button>
-      <button class="icon-btn" aria-label={t('Discard')} title={t('Discard')} onClick={() => void rec.remove(m)}>
+      <button class="icon-btn" aria-label={t('Discard')} title={t('Discard')} onClick={() => void rec.remove(k)}>
         <Trash2 />
       </button>
     </div>
@@ -178,8 +177,7 @@ export function RecoverBanner() {
 /** Settings → Room: the recording's choices and the recordings kept on this device. */
 export function RecordingsSection() {
   const s = settings.value.record;
-  const kept = rec.kept.value.filter((m) => m.kind === 'lesson');
-  const voices = (m: RecMeta) => rec.kept.value.filter((v) => v.id.startsWith(`${m.id}-v`)).length;
+  const kept = rec.kept.value;
   return (
     <div class="section">
       <h3>{t('Recording')}</h3>
@@ -205,25 +203,25 @@ export function RecordingsSection() {
         <>
           <p class="hint">{t('Kept on this device for two weeks, in case a file needs saving again:')}</p>
           <ul class="rec-list" data-testid="rec-list">
-            {kept.map((m) => (
-              <li key={m.id}>
+            {kept.map((k) => (
+              <li key={k.id}>
                 <span class="grow">
-                  <b>{fileName(m)}</b>
+                  <b>{fileName(k.head)}</b>
                   <small>
-                    {clock(m.durationMs ?? 0)}
-                    {voices(m) === 1
+                    {clock(k.head.durationMs ?? 0)}
+                    {k.files.length === 2
                       ? ` · ${t('1 sound file')}`
-                      : voices(m) > 1
-                        ? ` · ${t('{n} sound files', { n: voices(m) })}`
+                      : k.files.length > 2
+                        ? ` · ${t('{n} sound files', { n: k.files.length - 1 })}`
                         : ''}
-                    {!m.done ? ` · ${t('interrupted')}` : ''}
+                    {!k.saved ? ` · ${t('interrupted')}` : ''}
                   </small>
                 </span>
                 <button
                   class="icon-btn"
                   title={t('Save again')}
                   aria-label={t('Save again')}
-                  onClick={() => void rec.recover(m)}
+                  onClick={() => void rec.save(k)}
                 >
                   <Download />
                 </button>
@@ -231,7 +229,7 @@ export function RecordingsSection() {
                   class="icon-btn"
                   title={t('Delete')}
                   aria-label={t('Delete')}
-                  onClick={() => void rec.remove(m)}
+                  onClick={() => void rec.remove(k)}
                 >
                   <Trash2 />
                 </button>

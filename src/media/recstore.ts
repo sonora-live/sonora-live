@@ -1,7 +1,12 @@
 // Where a recording goes while it is made: in this browser's own storage, a second at a time, each piece written
 // and closed at once. A crash, a closed tab or a dead battery loses at most the last second; the next visit finds
-// the pieces and offers to save them. The private file system of the origin (OPFS) where the browser has it,
-// IndexedDB otherwise. Nothing leaves the device.
+// the pieces and offers to save them. The private file system of the origin (OPFS) where it works, IndexedDB
+// otherwise. Nothing leaves the device.
+//
+// What is recorded belongs to the person: nothing here deletes a piece of a recording that was not saved as a file.
+//
+//   being made (its lock is held, by this tab or another) ──► saved (`done`: given to the browser as a file)
+//        └── the tab closed, a crash, the disk full: interrupted, until the person saves or deletes it ──┘
 
 export interface RecMeta {
   id: string;
@@ -13,31 +18,60 @@ export interface RecMeta {
   kind: 'lesson' | 'voice';
   /** whose sound, for a voice */
   name?: string;
-  /** it was stopped and closed properly */
+  /** it was given to the browser as a file */
   done: boolean;
-  /** how long, when known (ms): noted as it goes, final when done */
+  /** how long, when known (ms): noted as it goes, exact once `ended` */
   durationMs?: number;
+  /** it was stopped properly */
+  ended?: boolean;
+  /** its size, once ended */
+  bytes?: number;
   /** a voice that started after the lesson's recording: how long after (ms) */
   offsetMs?: number;
+  /** the disk was full: the file given to the browser may not have made it either */
+  full?: boolean;
+}
+
+/** A lesson recorded on this device: its video, and each person's sound when that was chosen. */
+export interface Kept {
+  id: string;
+  /** the video (or, when that is missing, the first sound there is) */
+  head: RecMeta;
+  files: RecMeta[];
+  /** saved as files (false: interrupted, to offer back) */
+  saved: boolean;
 }
 
 interface Backend {
-  put(id: string, n: number, data: Blob): Promise<void>;
-  parts(id: string): Promise<Blob[]>;
+  /** every recording there is */
+  ids(): Promise<string[]>;
+  /** its description (null: none that can be read) */
+  meta(id: string): Promise<RecMeta | null>;
   saveMeta(m: RecMeta): Promise<void>;
-  list(): Promise<RecMeta[]>;
+  put(id: string, n: number, data: Blob): Promise<void>;
+  /** its first piece (null: none) */
+  first(id: string): Promise<Blob | null>;
+  parts(id: string): Promise<Blob[]>;
   remove(id: string): Promise<void>;
 }
 
 const pad = (n: number) => String(n).padStart(6, '0');
 
 class OpfsBackend implements Backend {
-  private root: Promise<FileSystemDirectoryHandle>;
-  constructor() {
-    this.root = navigator.storage.getDirectory().then((d) => d.getDirectoryHandle('recordings', { create: true }));
+  private opened: Promise<FileSystemDirectoryHandle> | null = null;
+
+  private root(): Promise<FileSystemDirectoryHandle> {
+    this.opened ??= navigator.storage
+      .getDirectory()
+      .then((d) => d.getDirectoryHandle('recordings', { create: true }))
+      .catch((e) => {
+        this.opened = null;
+        throw e;
+      });
+    return this.opened;
   }
   private async dir(id: string, create = true): Promise<FileSystemDirectoryHandle> {
-    return (await this.root).getDirectoryHandle(id, { create });
+    return (await this.root()).getDirectoryHandle(id, { create });
   }
   private async write(dir: FileSystemDirectoryHandle, name: string, data: Blob | string): Promise<void> {
     const f = await dir.getFileHandle(name, { create: true });
@@ -45,45 +79,54 @@ class OpfsBackend implements Backend {
     await w.write(data);
     await w.close();
   }
-  async put(id: string, n: number, data: Blob): Promise<void> {
-    await this.write(await this.dir(id), `${pad(n)}.part`, data);
+  private async *names(dir: FileSystemDirectoryHandle, kind: 'file' | 'directory'): AsyncGenerator<string> {
+    for await (const [name, h] of dir as unknown as AsyncIterable<[string, FileSystemHandle]>)
+      if (h.kind === kind) yield name;
   }
-  async parts(id: string): Promise<Blob[]> {
-    const dir = await this.dir(id, false);
-    const names: string[] = [];
-    for await (const [name] of dir as unknown as AsyncIterable<[string, FileSystemHandle]>) {
-      if (name.endsWith('.part')) names.push(name);
+  async ids(): Promise<string[]> {
+    const out: string[] = [];
+    for await (const name of this.names(await this.root(), 'directory')) out.push(name);
+    return out;
+  }
+  async meta(id: string): Promise<RecMeta | null> {
+    try {
+      const f = await (await this.dir(id, false)).getFileHandle('meta.json');
+      return JSON.parse(await (await f.getFile()).text()) as RecMeta;
+    } catch {
+      return null;
     }
-    names.sort();
-    return Promise.all(names.map(async (n) => (await dir.getFileHandle(n)).getFile()));
   }
   async saveMeta(m: RecMeta): Promise<void> {
     await this.write(await this.dir(m.id), 'meta.json', JSON.stringify(m));
   }
-  async list(): Promise<RecMeta[]> {
-    const out: RecMeta[] = [];
-    for await (const [name, h] of (await this.root) as unknown as AsyncIterable<[string, FileSystemHandle]>) {
-      if (h.kind !== 'directory') continue;
-      try {
-        const f = await (h as FileSystemDirectoryHandle).getFileHandle('meta.json');
-        out.push(JSON.parse(await (await f.getFile()).text()) as RecMeta);
-      } catch {
-        // a folder without its description: an interrupted start, nothing to keep
-        await (await this.root).removeEntry(name, { recursive: true }).catch(() => {});
-      }
-    }
-    return out.sort((a, b) => b.started - a.started);
+  async put(id: string, n: number, data: Blob): Promise<void> {
+    await this.write(await this.dir(id), `${pad(n)}.part`, data);
+  }
+  async first(id: string): Promise<Blob | null> {
+    const dir = await this.dir(id, false);
+    let first: string | null = null;
+    for await (const name of this.names(dir, 'file'))
+      if (name.endsWith('.part') && (!first || name < first)) first = name;
+    return first ? (await dir.getFileHandle(first)).getFile() : null;
+  }
+  async parts(id: string): Promise<Blob[]> {
+    const dir = await this.dir(id, false);
+    const names: string[] = [];
+    for await (const name of this.names(dir, 'file')) if (name.endsWith('.part')) names.push(name);
+    names.sort();
+    return Promise.all(names.map(async (n) => (await dir.getFileHandle(n)).getFile()));
   }
   async remove(id: string): Promise<void> {
-    await (await this.root).removeEntry(id, { recursive: true }).catch(() => {});
+    await (await this.root()).removeEntry(id, { recursive: true });
   }
 }
 
 /** IndexedDB: one store of pieces (keyed id/n), one of descriptions. */
 class IdbBackend implements Backend {
-  private db: Promise<IDBDatabase>;
-  constructor() {
-    this.db = new Promise((resolve, reject) => {
+  private opened: Promise<IDBDatabase> | null = null;
+
+  private db(): Promise<IDBDatabase> {
+    this.opened ??= new Promise<IDBDatabase>((resolve, reject) => {
       const r = indexedDB.open('sonora-recordings', 1);
       r.onupgradeneeded = () => {
         r.result.createObjectStore('parts');
@@ -91,123 +134,334 @@ class IdbBackend implements Backend {
       };
       r.onsuccess = () => resolve(r.result);
       r.onerror = () => reject(r.error);
+    }).catch((e) => {
+      this.opened = null;
+      throw e;
     });
+    return this.opened;
   }
   private async tx<T>(store: string, mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-    const db = await this.db;
+    const db = await this.db();
     return new Promise((resolve, reject) => {
       const t = db.transaction(store, mode);
       const req = f(t.objectStore(store));
       t.oncomplete = () => resolve(req.result);
       t.onerror = () => reject(t.error);
+      // a full disk ends it here, and only here
+      t.onabort = () => reject(t.error ?? new Error('storage refused'));
     });
   }
-  async put(id: string, n: number, data: Blob): Promise<void> {
-    await this.tx('parts', 'readwrite', (s) => s.put(data, `${id}/${pad(n)}`));
+  private range(id: string): IDBKeyRange {
+    return IDBKeyRange.bound(`${id}/`, `${id}/￿`);
   }
-  async parts(id: string): Promise<Blob[]> {
-    const range = IDBKeyRange.bound(`${id}/`, `${id}/￿`);
-    return this.tx('parts', 'readonly', (s) => s.getAll(range) as IDBRequest<Blob[]>);
+  async ids(): Promise<string[]> {
+    return (await this.tx('meta', 'readonly', (s) => s.getAllKeys())).map(String);
+  }
+  async meta(id: string): Promise<RecMeta | null> {
+    return (await this.tx('meta', 'readonly', (s) => s.get(id) as IDBRequest<RecMeta | undefined>)) ?? null;
   }
   async saveMeta(m: RecMeta): Promise<void> {
     await this.tx('meta', 'readwrite', (s) => s.put(m));
   }
-  async list(): Promise<RecMeta[]> {
-    const all = await this.tx('meta', 'readonly', (s) => s.getAll() as IDBRequest<RecMeta[]>);
-    return all.sort((a, b) => b.started - a.started);
+  async put(id: string, n: number, data: Blob): Promise<void> {
+    await this.tx('parts', 'readwrite', (s) => s.put(data, `${id}/${pad(n)}`));
+  }
+  async first(id: string): Promise<Blob | null> {
+    return (await this.tx('parts', 'readonly', (s) => s.getAll(this.range(id), 1) as IDBRequest<Blob[]>))[0] ?? null;
+  }
+  async parts(id: string): Promise<Blob[]> {
+    return this.tx('parts', 'readonly', (s) => s.getAll(this.range(id)) as IDBRequest<Blob[]>);
   }
   async remove(id: string): Promise<void> {
-    const range = IDBKeyRange.bound(`${id}/`, `${id}/￿`);
-    await this.tx('parts', 'readwrite', (s) => s.delete(range));
+    await this.tx('parts', 'readwrite', (s) => s.delete(this.range(id)));
     await this.tx('meta', 'readwrite', (s) => s.delete(id));
   }
 }
 
-let backend: Backend | null = null;
-function store(): Backend {
-  if (!backend) {
-    const opfs =
+let all: Backend[] | null = null;
+/** The places a recording can be in, the one to write to first. A browser may offer the first and refuse it when it
+ * is used (a private window): then the next. */
+function backends(): Backend[] {
+  if (!all) {
+    all = [];
+    if (
       typeof navigator !== 'undefined' &&
       !!navigator.storage?.getDirectory &&
       typeof FileSystemFileHandle !== 'undefined' &&
-      'createWritable' in FileSystemFileHandle.prototype;
-    backend = opfs ? new OpfsBackend() : new IdbBackend();
+      'createWritable' in FileSystemFileHandle.prototype
+    )
+      all.push(new OpfsBackend());
+    if (typeof indexedDB !== 'undefined') all.push(new IdbBackend());
   }
-  return backend;
+  return all;
+}
+
+/** where each recording is */
+const home = new Map<string, Backend>();
+function placeOf(id: string): Backend {
+  const b = home.get(id) ?? backends()[0];
+  if (!b) throw new Error('no storage');
+  return b;
 }
 
 /** One recording being written: its pieces, in order, each stored as it comes. */
 export class RecWriter {
-  private n = 0;
-  private chain: Promise<void> = Promise.resolve();
+  private opened: Promise<void> | null = null;
+  /** pieces not stored yet: the next ones to store, or, once storage failed, the end of the recording */
+  private queue: Blob[] = [];
+  private storing: Promise<void> | null = null;
+  private noting: Promise<void> | null = null;
+  private stored = 0;
+  private unwanted = false;
   /** bytes stored so far */
   bytes = 0;
-  /** a piece could not be stored (the disk is full) */
+  /** a piece could not be stored (the disk is full): that one and what follows stay in memory, for the file */
   failed = false;
+  onfail: (() => void) | null = null;
 
   constructor(readonly meta: RecMeta) {}
 
-  async open(): Promise<void> {
+  /** Make its place (it fails when there is nowhere to write). */
+  open(): Promise<void> {
     // ask the browser to keep this site's storage (no eviction under pressure), where it can; never waited for:
     // Firefox asks the person, and a recording must start at once
     void navigator.storage?.persist?.().catch(() => false);
-    await store().saveMeta(this.meta);
+    return (this.opened ??= this.settle());
+  }
+
+  private async settle(): Promise<void> {
+    let why: unknown = new Error('no storage');
+    for (const b of backends()) {
+      try {
+        await b.saveMeta(this.meta);
+        home.set(this.meta.id, b);
+        return;
+      } catch (e) {
+        why = e;
+        await b.remove(this.meta.id).catch(() => {});
+      }
+    }
+    throw why;
   }
 
   /** Store the next piece (in order, after the ones before it). */
-  write(data: Blob): Promise<void> {
-    if (!data.size) return this.chain;
-    const n = ++this.n;
-    this.chain = this.chain.then(async () => {
-      try {
-        await store().put(this.meta.id, n, data);
+  write(data: Blob): void {
+    if (!data.size || this.unwanted) return;
+    this.queue.push(data);
+    if (!this.failed) this.storing ??= this.store();
+  }
+
+  private async store(): Promise<void> {
+    try {
+      await this.open();
+      while (this.queue.length) {
+        const data = this.queue[0];
+        await placeOf(this.meta.id).put(this.meta.id, this.stored + 1, data);
+        this.stored++;
         this.bytes += data.size;
-      } catch {
-        this.failed = true;
+        this.queue.shift();
       }
-    });
-    return this.chain;
+      this.storing = null;
+    } catch {
+      this.failed = true;
+      this.storing = null;
+      this.onfail?.();
+    }
   }
 
   /** How long it is so far (what an interrupted recording is known to last). */
-  note(durationMs: number): Promise<void> {
-    this.chain = this.chain.then(async () => {
-      this.meta.durationMs = durationMs;
-      await store()
-        .saveMeta(this.meta)
-        .catch(() => {});
-    });
-    return this.chain;
-  }
-
-  /** The last piece is in: mark it complete. */
-  async close(durationMs: number): Promise<void> {
-    await this.chain;
-    this.meta.done = true;
+  note(durationMs: number): void {
     this.meta.durationMs = durationMs;
-    await store().saveMeta(this.meta);
+    if (this.noting || this.failed || !home.has(this.meta.id)) return;
+    this.noting = this.describe().then(() => {
+      this.noting = null;
+    });
+  }
+
+  private async describe(): Promise<void> {
+    try {
+      await placeOf(this.meta.id).saveMeta(this.meta);
+    } catch {
+      // what its pieces are can still be told without it
+    }
+  }
+
+  /** The last piece is in. Never fails, nor waits for ever: what is not stored is in memory. */
+  async close(durationMs: number): Promise<void> {
+    if (this.storing) await within(15_000, this.storing);
+    if (this.noting) await within(5000, this.noting);
+    Object.assign(this.meta, { ended: true, durationMs, bytes: this.size(), full: this.failed || undefined });
+    await within(5000, this.describe());
+  }
+
+  private size(): number {
+    return this.queue.reduce((n, b) => n + b.size, this.bytes);
+  }
+
+  /** All of it: what was stored, and what could not be. */
+  async file(): Promise<{ blob: Blob; pieces: number }> {
+    // (a piece still being stored is both: counted once)
+    const rest = [...this.queue];
+    const n = this.stored;
+    const parts = n ? (await placeOf(this.meta.id).parts(this.meta.id)).slice(0, n) : [];
+    return join(this.meta, [...parts, ...rest]);
+  }
+
+  /** It came to nothing: no trace of it. */
+  async discard(): Promise<void> {
+    this.unwanted = true;
+    this.queue = [];
+    // (a piece stored after its folder is gone would make it again)
+    for (const p of [this.opened, this.storing, this.noting]) if (p) await within(5000, p);
+    await removeRecording(this.meta.id);
   }
 }
 
-/** A recovered recording, complete as far as it goes. */
-export async function markDone(meta: RecMeta, durationMs: number): Promise<void> {
-  await store().saveMeta({ ...meta, done: true, durationMs });
+/** `p`, or no more than `ms`. */
+export function within(ms: number, p: Promise<unknown>): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    const over = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    p.then(over, over);
+  });
 }
 
-/** Recordings kept in this browser (complete ones, and interrupted ones to recover), newest first. */
-export function listRecordings(): Promise<RecMeta[]> {
-  return store().list();
-}
+const join = (meta: RecMeta, parts: Blob[]) => ({
+  blob: new Blob(parts, { type: meta.mime.split(';')[0] }),
+  pieces: parts.length,
+});
 
 /** The recording as one file, and how many pieces it was stored in (one a second). */
 export async function assemble(meta: RecMeta): Promise<{ blob: Blob; pieces: number }> {
-  const parts = await store().parts(meta.id);
-  return { blob: new Blob(parts, { type: meta.mime.split(';')[0] }), pieces: parts.length };
+  return join(meta, await placeOf(meta.id).parts(meta.id));
 }
 
-export function removeRecording(id: string): Promise<void> {
-  return store().remove(id);
+/** Given to the browser as a file, as far as it goes. */
+export async function markDone(meta: RecMeta, durationMs: number): Promise<void> {
+  await placeOf(meta.id).saveMeta({ ...meta, done: true, durationMs });
 }
+
+export async function removeRecording(id: string): Promise<void> {
+  try {
+    await placeOf(id).remove(id);
+  } catch {
+    // gone already
+  }
+  home.delete(id);
+}
+
+// =============================================================================================== what is kept
+
+/** The lesson a file was recorded in: a voice's id is its lesson's, and "-v" and a number. */
+export const lessonOf = (id: string): string => id.replace(/-v\d+$/, '');
+
+/** The recordings kept in this browser, newest first, without those being made (`live`; `sure`: that is all of them). */
+export async function listRecordings(live: Set<string>, sure: boolean): Promise<Kept[]> {
+  const out: RecMeta[] = [];
+  for (const b of backends()) {
+    const ids = await b.ids().catch(() => []);
+    for (const id of ids) {
+      if (live.has(lessonOf(id))) continue;
+      home.set(id, b);
+      const meta = await b.meta(id);
+      if (meta?.done) out.push({ ...meta, id });
+      else {
+        // interrupted: whatever its description says, it is what its pieces are
+        const first = await b.first(id).catch(() => undefined);
+        if (first) out.push(meta ? { ...meta, id } : await describe(id, first));
+        // nothing was recorded: only what a start left behind (or, where that cannot be told, is just making)
+        else if (first === null && (sure || Date.now() - startOf(id) > 60_000)) await removeRecording(id);
+      }
+    }
+  }
+  return grouped(out);
+}
+
+/** When a recording started, from its id (rec-<time>-<random>). */
+const startOf = (id: string): number => parseInt(id.split('-')[1] ?? '', 36) || 0;
+
+/** A recording whose description cannot be read: what its id and its first bytes say. */
+async function describe(id: string, first: Blob): Promise<RecMeta> {
+  const voice = lessonOf(id) !== id;
+  const head = new Uint8Array(await first.slice(0, 4).arrayBuffer());
+  const webm = [0x1a, 0x45, 0xdf, 0xa3].every((v, i) => head[i] === v);
+  return {
+    id,
+    started: startOf(id) || Date.now(),
+    mime: `${voice ? 'audio' : 'video'}/${webm ? 'webm' : 'mp4'}`,
+    kind: voice ? 'voice' : 'lesson',
+    done: false,
+  };
+}
+
+/** Files recorded together, as one. */
+export function grouped(files: RecMeta[]): Kept[] {
+  const by = new Map<string, RecMeta[]>();
+  for (const m of files) by.set(lessonOf(m.id), [...(by.get(lessonOf(m.id)) ?? []), m]);
+  return [...by]
+    .map(([id, list]) => {
+      const sorted = list.sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
+      const head = sorted.find((m) => m.kind === 'lesson') ?? sorted[0];
+      return { id, head, files: [head, ...sorted.filter((m) => m !== head)], saved: list.every((m) => m.done) };
+    })
+    .sort((a, b) => b.head.started - a.head.started);
+}
+
+/** a recording saved a moment ago: its file may still be being written, or not be what was wanted */
+const FRESH_MS = 10 * 60_000;
+
+/** The recordings that may go when a new one needs the room, the oldest first: spare copies of files already saved. */
+export function removable(kept: Kept[], now: number): Kept[] {
+  return kept
+    .filter((k) => k.saved && !k.files.some((m) => m.full))
+    .filter((k) => now - k.head.started - (k.head.durationMs ?? 0) > FRESH_MS)
+    .sort((a, b) => a.head.started - b.head.started);
+}
+
+export const keptBytes = (k: Kept): number => k.files.reduce((n, m) => n + (m.bytes ?? 0), 0);
+
+// =============================================================================================== being made
+
+const LOCK = 'sonora-rec:';
+const here = new Set<string>();
+
+/** This tab is making the recording `id`: no tab takes it for an interrupted one, until the function returned is
+ * called (or the tab is gone: the browser then lets go of the lock by itself). */
+export function holdLive(id: string): () => void {
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  here.add(id);
+  void locks()
+    ?.request(LOCK + id, () => held)
+    .catch(() => {});
+  return () => {
+    here.delete(id);
+    release();
+  };
+}
+
+/** The recordings being made, in this tab and the others (`sure`: the browser can say). */
+export async function liveRecordings(): Promise<{ ids: Set<string>; sure: boolean }> {
+  const ids = new Set(here);
+  try {
+    const q = await locks()?.query();
+    for (const l of [...(q?.held ?? []), ...(q?.pending ?? [])])
+      if (l.name?.startsWith(LOCK)) ids.add(l.name.slice(LOCK.length));
+    return { ids, sure: !!q };
+  } catch {
+    return { ids, sure: false };
+  }
+}
+
+/** When another tab's recording is over (saved, or its tab gone). */
+export async function liveOver(id: string): Promise<void> {
+  await locks()?.request(LOCK + id, () => {});
+}
+
+const locks = (): LockManager | undefined => (typeof navigator === 'undefined' ? undefined : navigator.locks);
 
 /** How much this site may still store (bytes), when the browser says. */
 export async function storageLeft(): Promise<number | null> {

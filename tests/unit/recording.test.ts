@@ -42,6 +42,10 @@ describe('recording files', () => {
     expect(
       fileName({ id: 'b', started, mime: 'audio/webm;codecs=opus', kind: 'voice', name: 'Clara/Leo', done: true }),
     ).toBe('Lesson 2026-11-13 18.05 - ClaraLeo.webm');
+    // someone who came later: where their sound starts in the lesson
+    expect(
+      fileName({ id: 'c', started, mime: 'audio/mp4', kind: 'voice', name: 'Leo', done: true, offsetMs: 3750_400 }),
+    ).toBe('Lesson 2026-11-13 18.05 - Leo (from 62.30).m4a');
     expect(extensionOf('audio/mp4')).toBe('m4a');
     expect(extensionOf('video/webm;codecs=vp9,opus')).toBe('webm');
   });

@@ -633,8 +633,8 @@ export class Session {
     }
     this.noteLesson();
     this.markInLesson(false);
-    // a recording in progress is closed and saved
-    void this.recorder.stop();
+    // a recording in progress is closed and saved (quietly: the chat is over)
+    void this.recorder.end();
     this.sayBye();
     this.parts.clear();
     this.room.leave(false);

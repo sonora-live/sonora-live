@@ -961,4 +961,20 @@ export const FR: Record<string, string> = spaced({
   'The score was closed, with what was written on it': 'La partition a été fermée, avec ce qui y était écrit',
   'The score could not be saved': 'La partition n’a pas pu être sauvegardée',
   'What was written is still here. Please try again.': 'Ce qui a été écrit est toujours là. Veuillez réessayer.',
+  'from {time}': 'à partir de {time}',
+  'If its file is not in your downloads, free some space, then save it again from Settings → Room.':
+    'Si le fichier n’est pas dans vos téléchargements, libérez de l’espace, puis sauvegardez-le de nouveau dans Réglages → Salle.',
+  'The recording stopped by itself': 'L’enregistrement s’est arrêté tout seul',
+  'What was recorded until then is saved. You can start another one.':
+    'Ce qui a été enregistré jusque-là est sauvegardé. Vous pouvez en démarrer un autre.',
+  'Your recording is saved on this device': 'Votre enregistrement est sauvegardé sur cet appareil',
+  'The recording could not be saved as a file': 'L’enregistrement n’a pas pu être sauvegardé dans un fichier',
+  'It is still on this device: try again from Settings → Room.':
+    'Il est toujours sur cet appareil : réessayez dans Réglages → Salle.',
+  'An older recording was removed to make room for this one':
+    'Un ancien enregistrement a été supprimé pour faire de la place à celui-ci',
+  '{n} older recordings were removed to make room for this one':
+    '{n} anciens enregistrements ont été supprimés pour faire de la place à celui-ci',
+  'Only spare copies kept here are removed: the files you saved stay where they are.':
+    'Seules les copies de secours gardées ici sont supprimées : les fichiers que vous avez sauvegardés restent où ils sont.',
 });
