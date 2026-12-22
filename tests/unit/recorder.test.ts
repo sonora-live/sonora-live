@@ -280,7 +280,15 @@ beforeEach(() => {
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'],
     now: new Date(2026, 10, 13, 18, 5),
   });
-  Object.assign(h, { full: false, noEncoder: false, mute: false, noOpfs: false, left: 1e12, onclick: null, persistAsked: 0 });
+  Object.assign(h, {
+    full: false,
+    noEncoder: false,
+    mute: false,
+    noOpfs: false,
+    left: 1e12,
+    onclick: null,
+    persistAsked: 0,
+  });
   h.saved.length = h.toasts.length = h.recorders.length = 0;
 });
 afterEach(() => {
