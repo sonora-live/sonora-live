@@ -118,6 +118,8 @@ export const PT: Record<string, string> = {
   'They can rejoin with the same link; it reconnects by itself.':
     'A pessoa pode voltar pelo mesmo link; a conexão se restabelece sozinha.',
   '{name} left the lesson': '{name} saiu da aula',
+  'What was written above is not shown to those who join now.':
+    'O que foi escrito acima não é mostrado a quem entra agora.',
   'Connection to {name} was lost': 'A conexão com {name} caiu',
   'MIDI is off, so your microphone sends your instrument untouched again.':
     'O MIDI está desligado, então seu microfone volta a enviar seu instrumento sem alterações.',

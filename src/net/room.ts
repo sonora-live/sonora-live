@@ -56,6 +56,8 @@ export interface MemberInfo {
   since: number;
   /** a camera of that member (a phone set by their instrument): no sound, shown with them, not counted */
   of?: string;
+  /** random per browser and room: the same person in a new tab (older versions: absent) */
+  who?: string;
 }
 
 export type DenyReason = 'full' | 'version';
@@ -664,6 +666,7 @@ export function validInfo(x: unknown): x is MemberInfo {
     typeof m.name === 'string' &&
     ROLES.has(m.role) &&
     typeof m.since === 'number' &&
-    (m.of === undefined || (typeof m.of === 'string' && m.of.length < 40))
+    (m.of === undefined || (typeof m.of === 'string' && m.of.length < 40)) &&
+    (m.who === undefined || (typeof m.who === 'string' && m.who.length < 40))
   );
 }

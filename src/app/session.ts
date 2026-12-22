@@ -33,7 +33,16 @@ import { SharedVideo } from './youtube.ts';
 import { MAX_SCORE_BYTES, Score, type ScoreMeta } from './score.ts';
 import { NoSound, runSoundCheck, type CheckResult } from '../media/soundcheck.ts';
 import { bumpTitle, buzz, chime, setTitleRoom, systemNotify, toast, unlockChimes } from './notify.ts';
-import { settings, tabId, update, updateMidi, type EchoSetting, type Settings, type SoundSetting } from './settings.ts';
+import {
+  browserId,
+  settings,
+  tabId,
+  update,
+  updateMidi,
+  type EchoSetting,
+  type Settings,
+  type SoundSetting,
+} from './settings.ts';
 import type { PlayOn } from '../midi/hub.ts';
 
 /** what one musician may change of another's sound settings */
@@ -67,6 +76,8 @@ const LESSON_KEPT_MS = 20 * 60_000;
 /** the host's place is kept this long when they drop out (a router that starts anew takes minutes). Not longer: many
  * leave by shutting the laptop, and would walk into the teacher's next lesson when they open it again */
 const HOST_KEPT_MS = 5 * 60_000;
+/** out of touch with everyone for this long: they may all have gone meanwhile, and others come */
+const ALONE_MS = 60_000;
 
 export const roleLabel = (r: Role): string => (r === 'observer' ? t('Observer') : t('Musician'));
 
@@ -107,8 +118,12 @@ function initialPolicy(selfId: string): Policy {
   };
 }
 
-/** messages of the music tools and the recording: not for a phone used as a camera */
-const TOOL_MESSAGES = new Set(['bt', 'bt-at', 'mt', 'mt-at', 'yt', 'yt-at', 'sc', 'sc-ink', 'need', 'rec']);
+/** messages of the music tools, the recording and the chat: not for a phone used as a camera (which would hand the chat
+ * to whoever comes next) */
+const TOOL_MESSAGES = new Set([
+  ...['bt', 'bt-at', 'mt', 'mt-at', 'yt', 'yt-at', 'sc', 'sc-ink', 'need', 'rec'],
+  ...['chat', 'typing', 'history'],
+]);
 /** a knock is shown until this long after the last one (someone waiting outside knocks every few seconds) */
 const KNOCK_KEPT_MS = 20_000;
 /** someone left outside is not asked about again for this long */
@@ -145,6 +160,8 @@ interface Visit {
 export class Session {
   /** this tab's id (kept across reloads; a duplicated tab gets its own, see uniqueTab) */
   private readonly id = signal(tabId(newPeerId));
+  /** and this browser's in this room ('': not entered yet) */
+  private readonly browser = signal('');
   private tabs: BroadcastChannel | null = null;
   /** this stay in a lesson, from entering (its first moment) to leaving; null before and after. Entering waits for
    * several things: whoever waited looks here whether this is still their visit. */
@@ -271,6 +288,7 @@ export class Session {
       name: settings.value.name.trim() || roleLabel(watching() ? 'observer' : 'player'),
       role: watching() ? 'observer' : 'player',
       since: this.since,
+      who: this.browser.value || undefined,
     };
   });
 
@@ -329,6 +347,11 @@ export class Session {
   /** when we last heard from someone in the lesson (they say something every half minute): how long we have been out of
    * it. Not a state: it is looked at when we come back */
   private inTouch = 0;
+  /** the others of this lesson so far (phones used as cameras are nobody), and those of the last one after everyone had
+   * gone: does the lesson go on with whoever comes now, or does the next one begin? Each person by their tab and by
+   * their browser (`who`) */
+  private company: ReadonlySet<string> = new Set();
+  private before: ReadonlySet<string> = new Set();
   private wakeLock: { release(): Promise<void> } | null = null;
   private reactionId = 1;
   /** files to and from the others (src/app/files.ts) */
@@ -578,7 +601,7 @@ export class Session {
 
   /** That lesson, with the room's rules as they were: whoever comes back to an empty room keeps them (its limit, and
    * who its host is: someone reloading while the host is out of touch would be the host otherwise). */
-  private lessonBefore(): { policy: Policy | null; began: number; inTouch: number } | null {
+  private lessonBefore(): { policy: Policy | null; began: number; inTouch: number; company: string[] } | null {
     try {
       const v = JSON.parse(sessionStorage.getItem(LESSON_KEY) ?? 'null') as {
         code?: string;
@@ -586,10 +609,12 @@ export class Session {
         policy?: unknown;
         began?: unknown;
         inTouch?: unknown;
+        company?: string[];
       } | null;
       if (!v || v.code !== this.code.peek() || Date.now() - (v.at ?? 0) >= LESSON_KEPT_MS) return null;
       const past = (x: unknown) => Math.min(Number(x) || 0, Date.now());
-      return { policy: validPolicy(v.policy), began: past(v.began), inTouch: past(v.inTouch) };
+      const { began, inTouch, company = [] } = v;
+      return { policy: validPolicy(v.policy), began: past(began), inTouch: past(inTouch), company };
     } catch {
       return null;
     }
@@ -634,6 +659,7 @@ export class Session {
         policy: this.policy.peek(),
         began: this.began.peek(),
         inTouch: this.inTouch,
+        company: [...(this.company.size ? this.company : this.before)],
       };
       if (on) sessionStorage.setItem(LESSON_KEY, JSON.stringify(lesson));
       else sessionStorage.removeItem(LESSON_KEY);
@@ -653,6 +679,8 @@ export class Session {
     const before = this.lessonBefore();
     this.began.value = before?.began ?? 0;
     this.inTouch = before?.inTouch ?? 0;
+    this.before = new Set(before?.company);
+    this.browser.value = browserId(this.code.peek(), newPeerId);
     this.markInLesson(true);
     unlockChimes();
     resumeMeters();
@@ -741,6 +769,7 @@ export class Session {
     this.media.stopAll();
     this.meter.detach();
     this.waitingFiles = [];
+    this.company = this.before = new Set();
     this.chat.clear();
     this.backing.clear();
     this.score.clear();
@@ -777,14 +806,64 @@ export class Session {
    * over, and the one that goes on here is another: whoever hosted ours has opened nothing before today's host, and says
    * nothing until one of the others has said what holds here.
    */
-  private heard(): void {
+  private heard(from?: string): void {
     const rules = this.policy.peek();
-    const over = !!rules.opened && this.away() >= LESSON_KEPT_MS;
+    const away = this.away();
     this.inTouch = Date.now();
-    if (over) {
+    if (away >= ALONE_MS) this.allGone();
+    if (away >= LESSON_KEPT_MS && rules.opened) {
       this.policy.value = { ...rules, opened: undefined };
       this.hostSince = null;
+      this.began.value = 0;
     }
+    if (from) this.with(from);
+  }
+
+  /** This person is in the lesson. */
+  private with(id: string): void {
+    if (this.oneOf(this.company, id)) return;
+    if (!this.here(this.company)) this.allGone();
+    // nobody of the last lesson, and they were not in it either: the next student
+    const next = !this.company.size && this.before.size > 0 && !this.oneOf(this.before, id) && !this.here(this.before);
+    const who = this.parts.knownInfo(id)?.who;
+    this.company = new Set([...this.company, id, ...(who ? [who] : [])]);
+    if (!next) return;
+    this.chat.nextLesson(t('What was written above is not shown to those who join now.'));
+    this.began.value = 0;
+  }
+
+  /**
+   * Back in touch with someone of the lesson before, who says who is with them (first of all, on every new connection).
+   * Nobody we do not know: the lesson goes on where it stopped. Otherwise it is over, and we came into another one: a
+   * student who opens the laptop again hands the next one nothing of it.
+   */
+  private isBack(id: string, withThem: MemberInfo[]): void {
+    const { before, company } = this;
+    if (!before.size || !this.oneOf(before, id) || !this.oneOf(company, id)) return;
+    const known = (m: MemberInfo) => !!m.of || m.id === this.selfId || before.has(m.id) || before.has(m.who ?? '');
+    this.before = new Set();
+    if (!withThem.every(known)) return;
+    this.chat.allBack(before);
+    this.company = new Set([...before, ...company]);
+  }
+
+  /** Everyone of this lesson has gone. */
+  private allGone(): void {
+    if (!this.company.size) return;
+    this.chat.allGone(this.company);
+    this.before = this.company;
+    this.company = new Set();
+  }
+
+  /** Is one of these people here (or about to be back)? */
+  private here(people: ReadonlySet<string>): boolean {
+    return this.peers.peek().some((p) => !p.info.of && this.oneOf(people, p.id));
+  }
+
+  /** Are they one of these people? */
+  private oneOf(people: ReadonlySet<string>, id: string): boolean {
+    const who = this.parts.knownInfo(id)?.who;
+    return people.has(id) || (!!who && people.has(who));
   }
 
   /** With someone here, the lesson of a host has begun. (A phone lent as a camera opens none.) */
@@ -992,16 +1071,18 @@ export class Session {
   private onConnected(link: PeerLink): void {
     // (told to this one alone: the next broadcast must not be taken for a repetition)
     this.stateSent = '';
-    if (!this.parts.knownInfo(link.id)?.of) this.heard();
+    const phone = !!this.parts.knownInfo(link.id)?.of;
+    if (!phone) this.heard(link.id);
     this.openLesson();
     link.sendControl(this.stateMessage());
     link.sendControl({ t: 'policy', policy: this.policy.peek() });
     // (in parts: a message larger than the browsers' limit would close the channel)
-    for (const messages of this.chat.history()) link.sendControl(this.history(messages));
+    const chat = phone ? [] : this.chat.forNewcomer((who) => this.oneOf(who, link.id));
+    for (const messages of chat) link.sendControl(this.history(messages));
     link.setParams(this.sendParams());
     this.sendRoster();
     this.endKnock(link.id);
-    const waiting = this.parts.knownInfo(link.id)?.of ? [] : this.waitingFiles.splice(0);
+    const waiting = phone ? [] : this.waitingFiles.splice(0);
     for (const f of waiting) this.sendChatFile([link], f.head, f.file);
     this.backing.onConnected(link.id);
     this.score.onConnected(link.id);
@@ -1536,7 +1617,7 @@ export class Session {
 
   private onControl(link: PeerLink, msg: Record<string, unknown>): void {
     const id = link.id;
-    if (!this.parts.knownInfo(id)?.of) this.heard();
+    if (!this.parts.knownInfo(id)?.of) this.heard(id);
     // a phone used as a camera plays nothing and shows nothing: the music tools are not for it
     if (this.camOf.peek() && TOOL_MESSAGES.has(String(msg.t))) return;
     switch (msg.t) {
@@ -1637,7 +1718,7 @@ export class Session {
         this.parts.bye(id);
         break;
       case 'roster':
-        this.onRoster(msg.members);
+        this.onRoster(id, msg.members);
         break;
       case 'sound':
         this.onSoundChange(id, msg);
@@ -1832,9 +1913,11 @@ export class Session {
    * Another member is connected to someone we are not (our connection to them dropped, or the welcome missed
    * them): connect. Only the smaller id starts, so both sides do not start at once.
    */
-  private onRoster(list: unknown): void {
+  private onRoster(from: string, list: unknown): void {
     if (!Array.isArray(list) || this.phase.peek() !== 'room') return;
-    this.parts.roster(list.slice(0, 16).filter((m): m is MemberInfo => validInfo(m)));
+    const members = list.slice(0, 16).filter((m): m is MemberInfo => validInfo(m));
+    this.isBack(from, members);
+    this.parts.roster(members);
   }
 
   private onIncomingChat(m: ChatMessage): void {
@@ -1861,7 +1944,7 @@ export class Session {
     if (!this.visit) return;
     const since = Date.now() - LAST_WORDS_MS;
     for (const messages of this.chat.history((m) => m.from === id && m.ts > since))
-      for (const l of this.parts.links()) l.sendControl(this.history(messages));
+      for (const l of this.parts.links()) if (this.oneOf(this.company, l.id)) l.sendControl(this.history(messages));
   }
 
   sendChat(text: string): void {
@@ -1879,6 +1962,7 @@ export class Session {
       mine: true,
     };
     this.chat.add(m);
+    if (!this.here(this.company)) this.chat.unheard(m.id);
     for (const l of this.parts.links()) l.sendControl({ t: 'chat', id: m.id, text: t, ts: m.ts });
     this.typingSentAt = 0;
   }

@@ -1,6 +1,15 @@
 // The lesson chat: text with emoji, links, and files (sheet music, pictures) sent directly between the browsers.
-// Nothing is stored on a server; messages live in this tab (and are handed to people who join later in the same
-// lesson). Files are kept in memory and released when you leave.
+// Nothing is stored on a server; messages live in this tab. Files are kept in memory and released when you leave.
+//
+// Whoever joins later is handed what was written so far in the same lesson. A teacher stays in the room all afternoon,
+// and one student follows the other: what was written with the first is none of the second one's business. So each
+// message knows whom it is for:
+//
+//   written alone here ──► unheard ──someone comes──► this lesson ──everyone has gone──► those who were there
+//                                                      (handed to all who join it)        (handed to them alone)
+//                                                                      ▲                         │
+//                                                                      └──they come back, nobody─┘
+//                                                                         else came meanwhile
 
 import { signal } from '@preact/signals';
 import type { Role } from '../net/room.ts';
@@ -53,6 +62,8 @@ export class Chat {
   readonly typing = signal<{ id: string; name: string; until: number }[]>([]);
   /** the panel is visible (no unread counting then) */
   visible = false;
+  /** whom a message is for, by its id: nobody has it yet, or these people alone. (Not in here: this lesson's) */
+  private readonly audience = new Map<string, 'unheard' | ReadonlySet<string>>();
 
   /** false: it is here already */
   add(m: ChatMessage): boolean {
@@ -64,8 +75,8 @@ export class Chat {
     return true;
   }
 
-  system(text: string): void {
-    this.add({ id: newId(), from: '', name: '', role: null, ts: Date.now(), kind: 'system', text, mine: false });
+  system(text: string, ts = Date.now()): void {
+    this.add({ id: newId(), from: '', name: '', role: null, ts, kind: 'system', text, mine: false });
   }
 
   updateFile(fileId: string, patch: Partial<ChatFile>): void {
@@ -86,8 +97,42 @@ export class Chat {
     this.unread.value = 0;
   }
 
-  /** Text messages for someone who joins later (files stay with the people who were there), or some of them, in parts
-   * of a size that every browser takes as one message. */
+  /** Written while nobody else is here: for whoever comes first. */
+  unheard(id: string): void {
+    this.audience.set(id, 'unheard');
+  }
+
+  /** Everyone has gone: what was written until now was for these people. */
+  allGone(who: ReadonlySet<string>): void {
+    for (const m of this.messages.peek()) if (!this.audience.has(m.id)) this.audience.set(m.id, who);
+  }
+
+  /** They are back, and it was the same lesson all along: whoever joins it is handed that too. */
+  allBack(who: ReadonlySet<string>): void {
+    for (const [id, w] of this.audience) if (w === who) this.audience.delete(id);
+  }
+
+  /** The next lesson begins, with someone else: a line where it does (`text`), if anything was written before. */
+  nextLesson(text: string): void {
+    const all = this.messages.peek();
+    if (!all.some((m) => m.kind === 'text' && this.audience.get(m.id) instanceof Set)) return;
+    // (what was written for them while waiting comes after it)
+    const waiting = all.find((m) => this.audience.get(m.id) === 'unheard');
+    this.system(text, waiting && waiting.ts - 1);
+  }
+
+  /** What someone who joins is handed; `was`: whether they are one of these people. */
+  forNewcomer(was: (who: ReadonlySet<string>) => boolean): Omit<ChatMessage, 'mine'>[][] {
+    const parts = this.history((m) => {
+      const who = this.audience.get(m.id);
+      return !who || who === 'unheard' || was(who);
+    });
+    for (const [id, who] of this.audience) if (who === 'unheard') this.audience.delete(id);
+    return parts;
+  }
+
+  /** Text messages (files stay with the people who were there), or some of them, in parts of a size that every browser
+   * takes as one message. */
   history(which: (m: ChatMessage) => boolean = () => true): Omit<ChatMessage, 'mine'>[][] {
     const parts: Omit<ChatMessage, 'mine'>[][] = [];
     let room = 0;
@@ -140,6 +185,7 @@ export class Chat {
   clear(): void {
     for (const m of this.messages.peek()) if (m.file?.url) URL.revokeObjectURL(m.file.url);
     this.messages.value = [];
+    this.audience.clear();
     this.unread.value = 0;
     this.typing.value = [];
   }

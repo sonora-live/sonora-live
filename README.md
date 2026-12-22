@@ -379,8 +379,9 @@ response adds a little air, slightly more while the sustain pedal lets the strin
 - Audio, video, chat, files and MIDI go **directly between the browsers**, encrypted by WebRTC (DTLS-SRTP).
 - The handshake that lets you find each other passes through public MQTT brokers, **encrypted with a key made from the
   room code**; the brokers see neither the code nor the content.
-- Chat messages and files live in the tabs of the people in the lesson and disappear when they leave. Preferences (your
-  name, devices, settings) stay in your browser's local storage.
+- Chat messages and files live in the tabs of the people in the lesson and disappear when they leave. Whoever joins a
+  lesson that is going on can read what was written in it so far; the next student, in a room the teacher stays in, sees
+  nothing of the one before. Preferences (your name, devices, settings) stay in your browser's local storage.
 - If a TURN relay is configured (only used when no direct path exists), it relays encrypted packets it cannot read.
 
 ## Run it yourself

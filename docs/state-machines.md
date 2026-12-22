@@ -36,6 +36,10 @@ The room's rules (its limit, its host, who holds the shared controls) are no mac
 of, like the shared tools below. Copies meet again after any absence, and [`agree()`](../src/net/policy.ts) says which
 holds, the same on both sides: ask it, wherever two of them meet.
 
+When one lesson ends and the next begins, in a room the teacher stays in all afternoon, follows from who comes: the
+session keeps who was in it (`company`, and `before` once they have all gone). Someone who was not is the next student,
+with a clock of their own, and is handed nothing of the chat before (`Chat` knows whom each message is for).
+
 How they lean on each other, from the bottom up: brokers carry the room's messages; the room says who is there; each
 person in it gets a participant; a participant has at most one link; the session puts devices, tools and the screen on
 top. Nothing below knows what is above it: it calls the hooks it was given.

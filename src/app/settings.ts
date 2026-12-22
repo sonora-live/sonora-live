@@ -189,3 +189,17 @@ export function tabId(make: () => string): string {
     return make();
   }
 }
+
+/** This browser among the people of a room, in whichever tab: whoever closed theirs and comes back by the link is the
+ * same person. Another room gets another number: it tells nobody where else we were. */
+export function browserId(room: string, make: () => string): string {
+  try {
+    const v = JSON.parse(localStorage.getItem('sonora.who') ?? 'null') as { room?: string; id?: unknown } | null;
+    if (v?.room === room && typeof v.id === 'string') return v.id;
+    const id = make();
+    localStorage.setItem('sonora.who', JSON.stringify({ room, id }));
+    return id;
+  } catch {
+    return make();
+  }
+}

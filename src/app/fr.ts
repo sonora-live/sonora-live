@@ -129,6 +129,8 @@ export const FR: Record<string, string> = spaced({
   'They can rejoin with the same link; it reconnects by itself.':
     'Le même lien permet de revenir ; la connexion se rétablit d’elle-même.',
   '{name} left the lesson': '{name} a quitté le cours',
+  'What was written above is not shown to those who join now.':
+    'Ce qui a été écrit plus haut n’est pas montré à ceux qui arrivent maintenant.',
   'Connection to {name} was lost': 'La connexion avec {name} a été perdue',
   'MIDI is off, so your microphone sends your instrument untouched again.':
     'Le MIDI est coupé : votre micro transmet de nouveau votre instrument tel quel.',

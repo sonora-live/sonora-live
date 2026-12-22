@@ -1,0 +1,202 @@
+// A teacher stays in the room and one student follows the other: what belongs to the lesson before (its chat, its
+// clock) is not the next one's. Whole lessons (support/app.ts); the rules are in src/app/session.ts, `with()`.
+
+import { afterEach, describe, expect, it } from 'vitest';
+import { App, type Visitor } from './support/app.ts';
+import { pass } from './support/pages.ts';
+
+afterEach(() => App.over());
+
+const SECRET = 'Ben, your mother still owes me for March';
+const LINE = 'What was written above is not shown to those who join now.';
+const says = (v: Visitor, text: string) => v.do((s) => s.sendChat(text));
+/** what the timer shows, in minutes */
+const clock = (v: Visitor) => (Date.now() - v.session.startedAt.peek()) / 60_000;
+
+/** A lesson, in which something was written that is nobody else's business. */
+async function lesson(app: App, minutes = 5): Promise<[Visitor, Visitor]> {
+  const ana = await app.enter('Ana', '', { roomLimit: 3 });
+  const ben = await app.enter('Ben', ana.code);
+  await app.until(() => ana.sees('Ben') && ben.sees('Ana'));
+  says(ana, SECRET);
+  says(ben, 'Sorry, I have been ill');
+  await pass(minutes * 60_000);
+  expect(clock(ana)).toBeGreaterThan(minutes - 0.1);
+  return [ana, ben];
+}
+
+async function next(app: App, name: string, ana: Visitor): Promise<Visitor> {
+  const v = await app.enter(name, ana.code);
+  await app.until(() => v.session.peers.peek().some((p) => p.info.name === 'Ana' && p.link === 'connected'), 60_000);
+  await pass(5000);
+  return v;
+}
+
+describe('the next student', () => {
+  it('does not read what was written with the one before, however that one left; and the clock starts anew', async () => {
+    for (const how of ['says goodbye', 'shuts the laptop', 'crashes'] as const)
+      // (six seconds after the lid went down, the teacher still sees them here)
+      for (const later of [how === 'says goodbye' ? 0.1 : 1.5, 8, 40]) {
+        const app = new App();
+        const [ana, ben] = await lesson(app);
+        if (how === 'says goodbye') ben.do((s) => s.leave());
+        else if (how === 'crashes') ben.close(true);
+        else ben.page.sleep();
+        app.people.delete('Ben');
+        await pass(later * 60_000);
+        const cleo = await next(app, 'Cleo', ana);
+        const when = `Ben ${how}, ${later} minutes later`;
+        expect(cleo.chat, when).toEqual(['Ana (Musician) joined the lesson']);
+        expect(clock(ana), when).toBeLessThan(1);
+        // the teacher still has it, and is told where the others’ chat begins
+        expect(ana.chat, when).toContain(`Ana: ${SECRET}`);
+        expect(ana.chat.at(-2), when).toBe(LINE);
+        App.over();
+      }
+  });
+
+  it('at the door already when the one before leaves: nothing of it either', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    const ben = await app.enter('Ben', ana.code);
+    await app.until(() => ana.sees('Ben'));
+    const cleo = await app.open('Cleo', ana.code);
+    void cleo.do((s) => s.enter());
+    await pass(20_000);
+    says(ana, SECRET);
+    says(ben, 'I will tell her. Goodbye!');
+    ben.do((s) => s.leave());
+    await app.until(() => ana.sees('Cleo'), 60_000);
+    await pass(10_000);
+    expect(cleo.chat).toEqual(['Ana (Musician) joined the lesson']);
+  });
+
+  it('reads what the teacher wrote for them while waiting', async () => {
+    const app = new App();
+    const [ana, ben] = await lesson(app);
+    ben.do((s) => s.leave());
+    app.people.delete('Ben');
+    await pass(60_000);
+    says(ana, 'Cleo, warm up with the scales, I am getting a coffee');
+    await pass(60_000);
+    const cleo = await next(app, 'Cleo', ana);
+    expect(cleo.chat[0]).toBe('Ana: Cleo, warm up with the scales, I am getting a coffee');
+    expect(cleo.chat.join()).not.toContain('March');
+    // (the line is above it)
+    expect(ana.chat.indexOf(LINE)).toBe(ana.chat.findIndex((x) => x.includes('coffee')) - 1);
+  });
+
+  it('nor from the phone that films the teacher’s hands', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana', '', { roomLimit: 3 });
+    const phone = await app.phone('phone', ana);
+    const ben = await app.enter('Ben', ana.code);
+    await app.until(() => ana.session.peers.peek().filter((p) => p.link === 'connected').length === 2);
+    says(ana, SECRET);
+    await pass(60_000);
+    expect(phone.chat.join()).not.toContain('March');
+    ben.do((s) => s.leave());
+    app.people.delete('Ben');
+    await pass(60_000);
+    const cleo = await next(app, 'Cleo', ana);
+    await pass(10_000);
+    expect(cleo.chat.join()).not.toContain('March');
+  });
+
+  it('nor from the one before, who opens the laptop again in the middle of their lesson', async () => {
+    for (const minutes of [3, 10, 30]) {
+      const app = new App();
+      const [ana, ben] = await lesson(app);
+      ben.hide();
+      ben.page.sleep();
+      await pass(100_000);
+      const cleo = await next(app, 'Cleo', ana);
+      says(ana, 'Cleo, that was lovely');
+      await pass((minutes - 2) * 60_000);
+      ben.page.wake();
+      ben.back();
+      await app.until(() => ben.sees('Ana', 'Cleo') && cleo.sees('Ana', 'Ben'), 120_000);
+      await pass(10_000);
+      expect(cleo.chat.join(), `${minutes} minutes`).not.toContain('March');
+      // (whoever is in the lesson now reads what is written in it, and keeps what they had)
+      expect(ben.chat, `${minutes} minutes`).toEqual(
+        expect.arrayContaining([`Ana: ${SECRET}`, 'Ana: Cleo, that was lovely']),
+      );
+      App.over();
+    }
+  });
+
+  it('has a clock of their own after the teacher has reloaded the page between the lessons too', async () => {
+    const app = new App();
+    const [ana, ben] = await lesson(app);
+    ben.do((s) => s.leave());
+    app.people.delete('Ben');
+    await pass(60_000);
+    await ana.reload();
+    await pass(60_000);
+    const cleo = await next(app, 'Cleo', ana);
+    expect(clock(ana)).toBeLessThan(1);
+    expect(cleo.chat).toEqual(['Ana (Musician) joined the lesson']);
+  });
+});
+
+describe('the same lesson', () => {
+  const goesOn = (ana: Visitor, ben: Visitor, why: string) => {
+    expect(ben.chat, why).toEqual(expect.arrayContaining([`Ana: ${SECRET}`, 'Ben: Sorry, I have been ill']));
+    expect(clock(ana), why).toBeGreaterThan(5);
+    expect(ana.chat, why).not.toContain(LINE);
+  };
+
+  it('goes on for a student who drops out or reloads and comes back', async () => {
+    const app = new App();
+    const [ana, ben] = await lesson(app);
+    await ben.reload();
+    await app.until(() => ana.sees('Ben') && ben.sees('Ana'), 60_000);
+    goesOn(ana, ben, 'reload');
+    await ben.reload(true);
+    await app.until(() => ana.sees('Ben') && ben.sees('Ana'), 60_000);
+    goesOn(ana, ben, 'crash');
+    ben.do((s) => s.leave());
+    await pass(60_000);
+    ben.comeBack();
+    await app.until(() => ana.sees('Ben') && ben.sees('Ana'), 60_000);
+    await pass(3000);
+    goesOn(ana, ben, 'left and came back');
+    ben.page.online = false;
+    await pass(5 * 60_000);
+    ben.page.online = true;
+    ben.tell('window', 'online');
+    await app.until(() => ana.sees('Ben') && ben.sees('Ana'), 60_000);
+    goesOn(ana, ben, 'five minutes without a network');
+  });
+
+  it('and for one who closed the tab by mistake, and opens the link again in a new one', async () => {
+    const app = new App();
+    const [ana, ben] = await lesson(app);
+    ben.close();
+    app.people.delete('Ben');
+    await pass(90_000);
+    const again = await app.enter('Ben', ana.code, {}, { localStorage: ben.tab.localStorage });
+    await app.until(() => ana.sees('Ben') && again.sees('Ana'), 60_000);
+    await pass(3000);
+    expect(again.session.selfId).not.toBe(ben.session.selfId);
+    goesOn(ana, again, 'a new tab');
+  });
+
+  it('whoever joins in the middle of it reads what was written so far, also from a teacher who dropped out', async () => {
+    const app = new App();
+    const [ana, ben] = await lesson(app);
+    ana.page.online = false;
+    await pass(3 * 60_000);
+    ana.page.online = true;
+    ana.tell('window', 'online');
+    await app.until(() => ana.sees('Ben') && ben.sees('Ana'), 60_000);
+    says(ana, 'Here I am again');
+    await pass(60_000);
+    const dan = await next(app, 'Dan', ana);
+    await app.until(() => dan.sees('Ana', 'Ben'), 60_000);
+    expect(dan.chat).toEqual(expect.arrayContaining([`Ana: ${SECRET}`, 'Ana: Here I am again']));
+    expect(clock(ana)).toBeGreaterThan(5);
+    expect(clock(ben)).toBeGreaterThan(5);
+  });
+});
