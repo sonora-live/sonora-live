@@ -9,11 +9,28 @@
 //   hello   {info, joining, alone}   "let me in" (repeated until answered). Members who are alone repeat it
 //                                    slowly too, so two people who opened the same empty room at the same
 //                                    moment find each other (the one who came first stays).
-//   welcome {to, members, policy}    leader -> newcomer: who to connect to, and the room's rules
+//   welcome {to, members, policy, unsure}
+//                                    leader -> newcomer: who to connect to, and the room's rules. unsure: the ids
+//                                    among them who may not be there (let in a moment ago and not connected yet, or
+//                                    out of touch right now): connect to them too, without showing them until it works
 //   deny    {to, reason, policy}     leader -> newcomer: 'full' (the room is locked) or 'version'
 //   sig     {to, data}               WebRTC offer / answer / ICE candidate for one peer
 //   bye     {}                       leaving
+//
+// Where this browser stands (RoomState; every change goes through become()):
+//
+//   idle ──enter()──► entering ──key ready──► joining ──welcomed, or nobody answers──► in
+//    ▲                   │                     │   ▲                                   │ ▲
+//    │                   │              refused│   │nobody answers     refused while    │ │welcomed
+//    │                   │                     ▼   │any more           alone in there   │ │
+//    │                   │                   knocking ◄────────────────────────────────┘ │
+//    │                   │                      └────────────────────────────────────────┘
+//    │                   └──a code made just now: the room is ours──► in
+//    └── leave(), from anywhere
+//
+// Whatever a state repeats or waits for (hellos, knocks, the wait for an answer) ends with it.
 
+import { signal, type ReadonlySignal } from '@preact/signals';
 import type { Relay } from './relay.ts';
 
 export const ROOM_PROTOCOL = 2;
@@ -47,16 +64,31 @@ export interface Policy {
 
 export type DenyReason = 'full' | 'version';
 
-export type RoomPhase = 'idle' | 'joining' | 'knocking' | 'in';
+export type RoomState =
+  /** not in a room */
+  | { at: 'idle' }
+  /** the room's key is being made: nothing heard, nothing sent yet */
+  | { at: 'entering' }
+  /** saying hello until someone answers, or nobody does */
+  | { at: 'joining' }
+  /** refused; `full`: knocking until someone inside lets us in */
+  | { at: 'knocking'; reason: DenyReason }
+  /** inside. `settling`: let in a moment ago and connected to nobody yet, so we do not know the room */
+  | { at: 'in'; settling: boolean };
+
+export type RoomPhase = RoomState['at'];
 
 export interface RoomHooks {
-  /** members connected to this browser right now, this one included */
+  /** the members, this one included: everyone connected to this browser, or out of touch for a moment */
   members(): MemberInfo[];
+  /** is this member's connection working right now? (one that is not cannot be counted on to answer newcomers) */
+  reaches(id: string): boolean;
   /** connections being set up (no beacons while busy) */
   busy(): boolean;
   policy(): Policy;
-  /** admitted: connect to these members (all but `self`) and adopt the policy */
-  onWelcome(members: MemberInfo[], policy: Policy): void;
+  /** admitted: adopt the policy and connect to these members (all but `self`); those in `unsure` may not be there
+   * any more, or not yet: nothing is shown of them until they connect */
+  onWelcome(members: MemberInfo[], policy: Policy, unsure: ReadonlySet<string>): void;
   onDeny(reason: DenyReason, policy: Policy): void;
   /** nobody answered: this browser founds the room */
   onFounded(): void;
@@ -70,6 +102,8 @@ export interface RoomHooks {
 
 const HELLO_EVERY_MS = 900;
 const KNOCK_EVERY_MS = 2500;
+/** knocks in a row without an answer: nobody is inside any more */
+const KNOCKS_UNANSWERED = 3;
 const BEACON_EVERY_MS = 3000;
 /** how long a newcomer waits for an answer before founding the room itself */
 export const JOIN_WAIT_MS = 3200;
@@ -125,20 +159,32 @@ export function newPeerId(): string {
 
 type Msg = Record<string, unknown> & { t: string; from: string; mid: string; v: number };
 
+/** The room's place on the relay, from entering to leaving. */
+interface Place {
+  topic: string;
+  /** null: a page without Web Crypto (plain http) */
+  key: CryptoKey | null;
+  unsubscribe: () => void;
+}
+
 export class Room {
   self: MemberInfo;
-  code = '';
-  phase: RoomPhase = 'idle';
+  private readonly current = signal<RoomState>({ at: 'idle' });
+  /** where this browser stands with the room: what the page shows derives from it */
+  readonly state: ReadonlySignal<RoomState> = this.current;
   private relay: Relay;
   private hooks: RoomHooks;
-  private topic = '';
-  private key: CryptoKey | null = null;
-  private unsub: (() => void) | null = null;
+  private place: Place | null = null;
+  /** messages are sealed, and opened, one after another: each takes a moment, and a connection's details must not
+   * overtake the offer they belong to, nor an arrival the goodbye before it */
+  private sent = Promise.resolve();
+  private heard = Promise.resolve();
   private seen = new Set<string>();
   private seenOrder: string[] = [];
+  /** what the current state repeats or waits for */
   private timers: ReturnType<typeof setTimeout>[] = [];
-  /** admitted newcomers not connected yet (id -> admitted at) */
-  private pending = new Map<string, number>();
+  /** admitted newcomers not connected yet */
+  private pending = new Map<string, { info: MemberInfo | null; at: number }>();
   private lastKnock = new Map<string, number>();
 
   constructor(relay: Relay, self: MemberInfo, hooks: RoomHooks) {
@@ -147,44 +193,93 @@ export class Room {
     this.hooks = hooks;
   }
 
+  /** The state's name, for whoever only looks now and then. */
+  get phase(): RoomPhase {
+    return this.current.peek().at;
+  }
+
+  /** The one place where the state changes: what the state before had scheduled ends with it. */
+  private become(s: RoomState): void {
+    for (const t of this.timers) {
+      clearInterval(t);
+      clearTimeout(t);
+    }
+    this.timers = [];
+    this.current.value = s;
+  }
+
   /**
    * Enter room `code`. `fresh`: the code was just generated here, nobody can be inside, so this browser founds it
    * at once (it still announces itself, in case). `since`: when we arrived (the session's clock).
+   * Resolves to false when it was called off meanwhile (left, or entered again): then nothing is left of it.
    */
-  async enter(code: string, fresh: boolean, since = Date.now()): Promise<void> {
+  async enter(code: string, fresh: boolean, since = Date.now()): Promise<boolean> {
     this.leave(false);
-    this.code = code;
-    this.topic = roomTopic(code);
-    this.key = await roomKey(code);
+    const entering: RoomState = { at: 'entering' };
+    this.become(entering);
+    const key = await roomKey(code);
+    // someone who left while the key was made must not appear in the lesson
+    if (this.current.peek() !== entering) return false;
     // the one arrival time everyone sees for us (hello, welcome, state messages): it decides who leads, and a
     // different one means a reload
     this.self = { ...this.self, since };
-    this.unsub = this.relay.subscribe(this.topic, (d) => void this.receive(d));
-    if (fresh) {
-      this.found();
-      return;
-    }
-    this.phase = 'joining';
+    const topic = roomTopic(code);
+    const hear = (d: Uint8Array) => {
+      this.heard = this.heard.then(() => this.receive(place, d)).catch((e) => console.error('[sonora] room', e));
+    };
+    const place: Place = { topic, key, unsubscribe: this.relay.subscribe(topic, hear) };
+    this.place = place;
+    if (fresh) this.found();
+    else this.join();
+    return true;
+  }
+
+  /** Ask to come in, until someone answers; nobody does: the room is empty, and ours. */
+  private join(): void {
+    this.become({ at: 'joining' });
     this.hello();
-    this.every(HELLO_EVERY_MS, () => this.phase === 'joining' && this.hello());
-    this.after(JOIN_WAIT_MS, () => {
-      if (this.phase === 'joining') this.found();
-    });
+    this.every(HELLO_EVERY_MS, () => this.hello());
+    this.after(JOIN_WAIT_MS, () => this.found());
   }
 
   private found(): void {
-    this.clearTimers();
-    this.phase = 'in';
+    this.inside(false);
     this.hooks.onFounded();
-    this.startBeacon(true);
+    this.hello();
   }
 
-  /** While alone in the room, say so now and then (`now`: right away too). */
-  private startBeacon(now: boolean): void {
-    if (now) this.hello();
+  /** In the room; while alone there, say so now and then. */
+  private inside(settling: boolean): void {
+    this.become({ at: 'in', settling });
     this.every(BEACON_EVERY_MS, () => {
-      if (this.phase === 'in' && this.alone() && !this.hooks.busy()) this.hello();
+      if (this.alone() && !this.hooks.busy()) this.hello();
     });
+  }
+
+  /** Refused. The members see us knock, and can let us in. */
+  private knock(reason: DenyReason): void {
+    this.become({ at: 'knocking', reason });
+    if (reason !== 'full') return;
+    let unanswered = 0;
+    this.every(KNOCK_EVERY_MS, () => {
+      // (each answer starts this count anew) everyone inside left meanwhile: the room is free
+      if (unanswered++ < KNOCKS_UNANSWERED) this.hello();
+      else this.join();
+    });
+  }
+
+  /** Let in a moment ago and still connecting: we do not know the room yet. */
+  private settling(): boolean {
+    const s = this.current.peek();
+    if (s.at !== 'in' || !s.settling) return false;
+    if (this.alone() && this.hooks.busy()) return true;
+    this.settled(); // no attempt left under way
+    return false;
+  }
+
+  private settled(): void {
+    const s = this.current.peek();
+    if (s.at === 'in' && s.settling) this.inside(false);
   }
 
   private alone(): boolean {
@@ -211,30 +306,38 @@ export class Room {
     this.post({ t: 'sig', to, data }, mid);
   }
 
-  /** The newcomer `id` is now connected (it no longer counts as pending). */
+  /** `id` is now connected to us (it no longer counts as pending). */
   connected(id: string): void {
     this.pending.delete(id);
+    this.settled();
   }
 
   /** Leave the room (the others are told when `sayBye`). The relay connection stays open. */
   leave(sayBye = true): void {
-    if (this.unsub) {
-      if (sayBye) this.post({ t: 'bye' });
-      this.unsub();
-    }
-    this.unsub = null;
-    this.clearTimers();
+    if (this.place && sayBye) this.post({ t: 'bye' });
+    this.place?.unsubscribe();
+    this.place = null;
     this.pending.clear();
-    this.phase = 'idle';
+    if (this.phase !== 'idle') this.become({ at: 'idle' });
   }
 
   get isLeader(): boolean {
-    return leaderOf(this.hooks.members())?.id === this.self.id;
+    return this.leader(this.hooks.members())?.id === this.self.id;
+  }
+
+  /**
+   * Who answers newcomers: the longest here among those whose connection works. One who is out of touch (their
+   * laptop's battery ran out, their page crashed) stays a member for most of a minute, during which nobody would
+   * answer: whoever arrives, that same person from their phone for one, would find an empty room. When only our side
+   * lost sight of them, two of us answer: the newcomer takes the first answer, and both say the same.
+   */
+  private leader(members: MemberInfo[]): MemberInfo | undefined {
+    return leaderOf(members.filter((m) => m.id === this.self.id || this.hooks.reaches(m.id)));
   }
 
   /** members plus admitted newcomers still connecting */
   private headcount(): number {
-    const now = Date.now();
+    this.forgetPending();
     // a person's extra cameras are theirs: they take no place in the room
     const ids = new Set(
       this.hooks
@@ -242,18 +345,22 @@ export class Room {
         .filter((m) => !m.of)
         .map((m) => m.id),
     );
-    for (const [id, at] of this.pending) {
-      if (now - at > PENDING_MS) this.pending.delete(id);
-      else ids.add(id);
-    }
+    for (const id of this.pending.keys()) ids.add(id);
     return ids.size;
+  }
+
+  /** Newcomers who never connected no longer count. */
+  private forgetPending(): void {
+    const now = Date.now();
+    for (const [id, p] of this.pending) if (now - p.at > PENDING_MS) this.pending.delete(id);
   }
 
   // ----------------------------------------------------------------------------------------------- receive
 
-  private async receive(d: Uint8Array): Promise<void> {
-    const m = await this.open(d);
-    if (!m) return;
+  private async receive(place: Place, d: Uint8Array): Promise<void> {
+    const m = await this.open(d, place.key);
+    // (left while it was being opened: it is not for us any more)
+    if (!m || this.place !== place) return;
     const from = m.from;
     if (!from || from === this.self.id || !this.remember(m.mid)) return;
     const toMe = m.to === this.self.id;
@@ -268,33 +375,26 @@ export class Room {
         if (toMe) {
           // admitted (or, while alone in a room, merged into an existing group)
           if (!policy) return;
-          // (the leader may answer several hellos: only the first welcome counts, and a merge only while idle)
-          const merge = this.phase === 'in' && this.alone() && !this.hooks.busy();
-          if (this.phase === 'joining' || this.phase === 'knocking' || merge) {
-            this.clearTimers();
-            this.phase = 'in';
-            this.hooks.onWelcome(members, policy);
-            this.startBeacon(false);
+          // (several may answer, and several hellos: only the first welcome counts)
+          if (this.waiting()) {
+            const unsure = new Set(Array.isArray(m.unsure) ? m.unsure.map(String) : []);
+            this.inside(true);
+            this.hooks.onWelcome(members, policy, unsure);
           }
         } else if (to) {
           // another newcomer was let in: count it, and accept its connection
           const info = members.find((x) => x.id === to) ?? null;
-          this.pending.set(to, Date.now());
+          this.pending.set(to, { info, at: Date.now() });
           if (info && this.phase === 'in') this.hooks.onAdmitted(info, this.reloaded(info));
         }
         break;
       }
       case 'deny':
-        if (toMe && (this.phase === 'joining' || this.phase === 'knocking')) {
-          const reason: DenyReason = m.reason === 'version' ? 'version' : 'full';
+        if (toMe && this.waiting()) {
           const policy = validPolicy(m.policy);
-          this.clearTimers();
-          this.phase = 'knocking';
+          const reason: DenyReason = m.reason === 'version' ? 'version' : 'full';
+          this.knock(reason);
           if (policy) this.hooks.onDeny(reason, policy);
-          if (reason === 'full') {
-            // keep knocking: the members see it and can let us in
-            this.every(KNOCK_EVERY_MS, () => this.phase === 'knocking' && this.hello());
-          }
         }
         break;
       case 'sig':
@@ -307,10 +407,20 @@ export class Room {
     }
   }
 
+  /**
+   * Would an answer from the room's members concern us? Until we are in, and also while alone in a room of our own:
+   * their answer was late, or everyone else met without us, and we took the room for empty.
+   */
+  private waiting(): boolean {
+    const at = this.phase;
+    return at === 'joining' || at === 'knocking' || (at === 'in' && this.alone() && !this.hooks.busy());
+  }
+
   private onHello(m: Msg): void {
     if (this.phase !== 'in') return;
-    // just let in, still connecting to the others: we do not know the room yet, they answer
-    if (this.alone() && this.hooks.busy()) return;
+    // those who let us in answer (someone who founded the room answers even while connecting to its first newcomer:
+    // who, seeing nothing happen, may well have reloaded the page)
+    if (this.settling()) return;
     const info = m.info as MemberInfo;
     if (!validInfo(info) || info.id !== m.from) return;
     const members = this.hooks.members();
@@ -321,9 +431,9 @@ export class Room {
     const full =
       policy.locked && this.headcount() >= policy.limit && !isMember && !ownerHere && !this.pending.has(info.id);
     // a member that reloaded is not the leader any more (its old connection may still look alive here)
-    const leader = leaderOf(reloaded ? members.filter((x) => x.id !== info.id) : members);
+    const leader = this.leader(reloaded ? members.filter((x) => x.id !== info.id) : members);
     if (leader?.id !== this.self.id) {
-      if (full) this.knock(info);
+      if (full) this.heardKnock(info);
       return;
     }
     if (m.v !== ROOM_PROTOCOL) {
@@ -334,12 +444,25 @@ export class Room {
     if (!isMember && !m.joining && m.alone && this.alone() && earlier(info, this.self)) return;
     if (full) {
       this.post({ t: 'deny', to: info.id, reason: 'full', policy });
-      this.knock(info);
+      this.heardKnock(info);
       return;
     }
+    // everyone they should connect to: also those on their way in (two people arriving together would not know of each
+    // other), and those out of touch right now (they may be back any moment)
+    this.forgetPending();
     const list = members.map((x) => (x.id === this.self.id ? this.self : x)).filter((x) => x.id !== info.id);
-    this.pending.set(info.id, Date.now());
-    this.post({ t: 'welcome', to: info.id, members: [...list, info], policy });
+    const coming: MemberInfo[] = [];
+    for (const [id, p] of this.pending)
+      if (p.info && id !== info.id && !list.some((x) => x.id === id)) coming.push(p.info);
+    const unsure = [...list.filter((x) => x.id !== this.self.id && !this.hooks.reaches(x.id)), ...coming];
+    this.pending.set(info.id, { info, at: Date.now() });
+    this.post({
+      t: 'welcome',
+      to: info.id,
+      members: [...list, ...coming, info],
+      policy,
+      ...(unsure.length ? { unsure: unsure.map((x) => x.id) } : {}),
+    });
     this.hooks.onAdmitted(info, reloaded);
   }
 
@@ -349,7 +472,7 @@ export class Room {
     return !!m && m.since !== info.since;
   }
 
-  private knock(info: MemberInfo): void {
+  private heardKnock(info: MemberInfo): void {
     const now = Date.now();
     if (now - (this.lastKnock.get(info.id) ?? 0) < 8000) return;
     this.lastKnock.set(info.id, now);
@@ -359,12 +482,12 @@ export class Room {
   // ----------------------------------------------------------------------------------------------- transport
 
   private post(m: Record<string, unknown>, mid = Math.random().toString(36).slice(2, 12)): void {
-    if (!this.topic) return;
+    const place = this.place;
+    if (!place) return;
     this.remember(mid);
-    const topic = this.topic;
-    const key = this.key;
+    const { topic, key } = place;
     const body = enc.encode(JSON.stringify({ v: ROOM_PROTOCOL, mid, from: this.self.id, ...m }));
-    void (async () => {
+    const seal = async () => {
       let out: Uint8Array;
       if (key) {
         const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -379,17 +502,18 @@ export class Room {
         out.set(body, 1);
       }
       this.relay.publish(topic, out);
-    })();
+    };
+    this.sent = this.sent.then(seal).catch((e) => console.error('[sonora] room', e));
   }
 
-  private async open(d: Uint8Array): Promise<Msg | null> {
+  private async open(d: Uint8Array, key: CryptoKey | null): Promise<Msg | null> {
     let text: string;
     try {
       if (d[0] === 1) {
-        if (!this.key) return null;
-        const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: d.slice(1, 13) }, this.key, d.slice(13));
+        if (!key) return null;
+        const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: d.slice(1, 13) }, key, d.slice(13));
         text = dec.decode(plain);
-      } else if (d[0] === 0 && !this.key) {
+      } else if (d[0] === 0 && !key) {
         text = dec.decode(d.subarray(1));
       } else {
         return null;
@@ -419,14 +543,6 @@ export class Room {
 
   private after(ms: number, fn: () => void): void {
     this.timers.push(setTimeout(fn, ms));
-  }
-
-  private clearTimers(): void {
-    for (const t of this.timers) {
-      clearInterval(t);
-      clearTimeout(t);
-    }
-    this.timers = [];
   }
 
   close(): void {

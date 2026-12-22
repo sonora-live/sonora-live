@@ -69,6 +69,8 @@ function world(opts: { accept?: boolean } = {}) {
   let nextTimer = 1;
   const events: string[] = [];
   const links: FakeLink[] = [];
+  /** what was sent through the brokers about connections */
+  const signals: ({ to: string } & SignalData)[] = [];
   let views: PeerView[] = [];
   const parts = new Participants<FakeLink>(
     {
@@ -78,6 +80,7 @@ function world(opts: { accept?: boolean } = {}) {
         return l;
       },
       acceptOffer: () => opts.accept ?? true,
+      signal: (to, d) => signals.push({ to, ...d }),
       onConnected: (l) => events.push(`connected ${l.id}`),
       onJoined: (v) => events.push(`joined ${v.info.name}`),
       onLeft: (i, how: Departure) => events.push(`${how} ${i.name}`),
@@ -119,7 +122,17 @@ function world(opts: { accept?: boolean } = {}) {
     parts.linkState(l, 'connected');
     parts.introduced(l, info(l.id, name), STATE);
   };
-  return { parts, events, links, views: () => views, advance, flush, connect, last: () => links[links.length - 1] };
+  return {
+    parts,
+    events,
+    links,
+    signals,
+    views: () => views,
+    advance,
+    flush,
+    connect,
+    last: () => links[links.length - 1],
+  };
 }
 
 describe('the people in a lesson', () => {
@@ -263,6 +276,114 @@ describe('the people in a lesson', () => {
     expect(w.links[0].closed).toBe(true);
   });
 
+  it('back after a long sleep, a connection that looks healthy is asked about, not replaced', async () => {
+    await w.parts.signal('leo', offer('THEIRS', { cid: 'theirs-1' }));
+    await w.connect(w.last(), 'Leo');
+    w.parts.resume(90_000);
+    expect(w.signals).toEqual([{ to: 'theirs-1', check: true, cid: w.last().cid }]);
+    await w.advance(10_000);
+    expect(w.links).toHaveLength(1);
+    expect(w.last().closed).toBe(false);
+    // asked the same ourselves, about a connection we still have: nothing to do
+    await w.parts.signal('leo', { check: true, cid: 'theirs-1', to: w.last().cid });
+    expect(w.links).toHaveLength(1);
+    expect(w.last().received).toHaveLength(1);
+  });
+
+  it('someone we had given up on, back and still using the old connection, gets a new one from us', async () => {
+    await w.parts.signal('leo', offer('THEIRS', { cid: 'theirs-1' }));
+    const old = w.last();
+    await w.connect(old, 'Leo');
+    w.parts.lost(old);
+    await w.advance(LEAVE_NOTICE_MS);
+    // (how they ask: back from a long sleep, or, an older version of the page, by repairing)
+    for (const ask of [
+      { check: true as const, cid: 'theirs-1', to: old.cid },
+      offer('X', { cid: 'theirs-1', to: old.cid }),
+    ])
+      await w.parts.signal('leo', ask);
+    await w.flush();
+    expect(w.links).toHaveLength(2);
+    expect(w.last().initiator).toBe(true);
+    // on screen once it works
+    expect(w.views()[0].quiet).toBe(true);
+    await w.connect(w.last(), 'Leo');
+    expect(w.views()[0]).toMatchObject({ link: 'connected', info: { name: 'Leo' } });
+    expect(w.views()[0].quiet).toBeUndefined();
+  });
+
+  it('nobody is called back into a room that is full by now, nor when they said goodbye to an old page of ours', async () => {
+    const full = world({ accept: false });
+    await full.parts.signal('leo', offer('X', { cid: 'theirs-1', to: 'our-old-connection' }));
+    await full.flush();
+    expect(full.links).toHaveLength(0);
+    // details of a connection alone (its offer is on the way, or never came) are no reason either
+    await w.parts.signal('leo', { candidate: {}, cid: 'theirs-1', to: 'our-old-connection' });
+    await w.flush();
+    expect(w.links).toHaveLength(0);
+  });
+
+  it('we introduce ourselves once on each connection: not again after an interruption, but again on a new one', async () => {
+    await w.parts.open(info('leo', 'Leo'), true);
+    const first = w.last();
+    await w.connect(first, 'Leo');
+    for (let i = 0; i < 3; i++) {
+      w.parts.linkState(first, 'reconnecting');
+      w.parts.linkState(first, 'connected');
+    }
+    expect(w.events.filter((e) => e === 'connected leo')).toHaveLength(1);
+    expect(w.parts.state('leo')).toBe('connected');
+    await w.parts.signal('leo', offer('NEW'));
+    await w.connect(w.last(), 'Leo');
+    expect(w.events.filter((e) => e === 'connected leo')).toHaveLength(2);
+  });
+
+  it('back twice in a row (a phone says so twice): one look at the connections, one new one', async () => {
+    await w.parts.open(info('leo', 'Leo'), true);
+    await w.connect(w.last(), 'Leo');
+    w.last().ok = false;
+    w.parts.resume(20_000);
+    w.parts.resume(90_000);
+    await w.advance(300);
+    expect(w.links).toHaveLength(2);
+    // and once more while the new one is being made: it is not made again
+    w.parts.resume(90_000);
+    await w.advance(5000);
+    expect(w.links).toHaveLength(2);
+  });
+
+  it('a short look at another app does not start a connection over that is still being made; a long sleep does', async () => {
+    await w.parts.open(info('leo', 'Leo'), true);
+    await w.advance(10_000);
+    w.parts.resume(5000);
+    await w.advance(5000);
+    expect(w.links).toHaveLength(1);
+    await w.advance(5000);
+    w.parts.resume(19_000 + 3000);
+    await w.advance(300);
+    expect(w.links).toHaveLength(1); // made while the page was away
+    w.parts.resume(1000_000);
+    await w.advance(300);
+    expect(w.links).toHaveLength(1);
+    await w.advance(60_000);
+    w.parts.resume(30_000);
+    await w.advance(300);
+    expect(w.links).toHaveLength(2);
+  });
+
+  it('after leaving, nothing is looked at any more', async () => {
+    await w.parts.open(info('leo', 'Leo'), true);
+    await w.connect(w.last(), 'Leo');
+    w.last().ok = false;
+    w.parts.resume(90_000);
+    w.parts.clear();
+    await w.parts.open(info('mia', 'Mia'), true);
+    await w.connect(w.last(), 'Mia');
+    w.last().ok = false;
+    await w.advance(10_000);
+    expect(w.links).toHaveLength(2);
+  });
+
   it('back after a short absence: a healthy connection is left alone', async () => {
     await w.parts.open(info('leo'), true);
     await w.connect(w.last());
@@ -310,6 +431,36 @@ describe('the people in a lesson', () => {
     expect(w.events.filter((e) => e === 'lost Leo')).toHaveLength(1);
   });
 
+  it('told of the same reload again, once their new connection is there: it stays', async () => {
+    const arrival = (since: number) => ({ ...info('leo', 'Leo'), since });
+    await w.parts.open(arrival(1), true);
+    await w.connect(w.last(), 'Leo');
+    w.parts.remember(arrival(2000));
+    w.parts.expectBack('leo');
+    expect(w.parts.state('leo')).toBe('awaiting');
+    expect(w.views()[0].link).toBe('reconnecting');
+    // the room sees the arrival it told of, and takes it for no other reload
+    expect(w.parts.members()).toEqual([arrival(2000)]);
+    await w.parts.signal('leo', offer('NEW', { cid: 'new' }));
+    const fresh = w.last();
+    w.parts.expectBack('leo');
+    expect(fresh.closed).toBe(false);
+    await w.connect(fresh, 'Leo');
+    await w.advance(20_000);
+    expect(w.views()[0].link).toBe('connected');
+    expect(w.links).toHaveLength(2);
+  });
+
+  it('a new connection starts without their old screen, its sound included', async () => {
+    await w.parts.open(info('leo', 'Leo'), true);
+    await w.connect(w.last(), 'Leo');
+    const stream = {} as MediaStream;
+    w.parts.patch('leo', { video: stream, ...{ screenAudio: stream } });
+    expect(w.views()[0].screenAudio).toBe(stream);
+    await w.parts.signal('leo', offer('NEW'));
+    expect(w.views()[0]).toMatchObject({ video: null, screenAudio: null });
+  });
+
   it('roster repair: a member we miss is connected quietly, after a grace period, by the smaller id only', async () => {
     w.parts.roster([info('zed')]);
     expect(w.links).toHaveLength(0);
@@ -329,12 +480,16 @@ describe('the people in a lesson', () => {
     expect(w.links).toHaveLength(1);
   });
 
-  it('a signal addressed to a connection of ours that no longer exists is dropped, even with none open', async () => {
+  it('after our page was reloaded, someone still repairing the connection to the old one is called back', async () => {
     await w.parts.signal('leo', offer('OLD', { cid: 'theirs-1', to: 'our-old-page' }));
-    expect(w.links).toHaveLength(0);
-    // their fresh offer (no receiver named) is taken
+    await w.flush();
+    // their old offer goes nowhere; ours makes them replace that connection
+    expect(w.links).toHaveLength(1);
+    expect(w.last()).toMatchObject({ initiator: true, received: [] });
+    // their fresh offer (no receiver named), should it cross ours, is for the same connection
     await w.parts.signal('leo', offer('NEW', { cid: 'theirs-2' }));
     expect(w.links).toHaveLength(1);
+    expect(w.last().received).toHaveLength(1);
   });
 
   it('a connection that cannot even be created counts as a failed attempt, and the next attempt is made', async () => {
@@ -348,6 +503,7 @@ describe('the people in a lesson', () => {
         return l;
       },
       acceptOffer: () => true,
+      signal: () => {},
       onConnected: () => {},
       onJoined: () => {},
       onLeft: () => {},
@@ -386,6 +542,7 @@ describe('the people in a lesson', () => {
       {
         createLink: () => new Promise((r) => (resolve = r)),
         acceptOffer: () => true,
+        signal: () => {},
         onConnected: () => {},
         onJoined: () => {},
         onLeft: () => {},

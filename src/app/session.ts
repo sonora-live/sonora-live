@@ -320,6 +320,7 @@ export class Session {
           const others = all.filter((m) => m.id !== from && m.id !== this.selfId && !m.of).length;
           return !p.locked || others + 1 < p.limit;
         },
+        signal: (to, data) => this.sendSignal(to, data),
         onConnected: (link) => this.onConnected(link),
         onJoined: (view) => this.announceJoin(view),
         onLeft: (info, how) => this.announceLeave(info, how),
@@ -334,9 +335,10 @@ export class Session {
     );
     this.room = new Room(this.relay, this.self.peek(), {
       members: () => this.memberList(),
+      reaches: (id) => this.parts.state(id) === 'connected',
       busy: () => this.parts.busy(),
       policy: () => this.policy.peek(),
-      onWelcome: (members, policy) => this.onWelcome(members, policy),
+      onWelcome: (members, policy, unsure) => this.onWelcome(members, policy, unsure),
       onDeny: (reason, policy) => {
         log('denied', reason, policy);
         this.policy.value = policy;
@@ -667,7 +669,7 @@ export class Session {
     return [{ ...this.self.peek(), since: this.since }, ...this.parts.members()];
   }
 
-  private onWelcome(members: MemberInfo[], policy: Policy): void {
+  private onWelcome(members: MemberInfo[], policy: Policy, unsure: ReadonlySet<string>): void {
     log(
       'welcome',
       members.map((m) => `${m.name}#${m.id.slice(0, 4)}`),
@@ -680,7 +682,7 @@ export class Session {
     for (const m of members) this.parts.remember(m);
     for (const m of members) {
       if (m.id === this.selfId || this.parts.link(m.id)) continue;
-      void this.parts.open(m, true);
+      void this.parts.open(m, true, { quiet: unsure.has(m.id) });
     }
   }
 

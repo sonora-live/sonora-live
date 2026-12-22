@@ -4,16 +4,20 @@
 //
 //            open / offer                link open                    link repairing
 //   (new) ─────────────────► connecting ───────────► connected ◄──────────────────► reconnecting
-//                             │   ▲                    │  │                               │
-//         never opened, lost  │   │ a new attempt      │  │ replaced (their reload, our    │ lost after it
-//                             ▼   │ (hello, offer)     │  │ return from the background):   │ had worked
-//                         unreachable                  │  │ same person, new link          ▼
-//                      (forgotten after 2 min)         │  └──────────► connecting      (removed: "lost")
+//                             │   ▲                    │ │ │                                │
+//         never opened, lost  │   │ a new attempt      │ │ │ replaced (a newer link of      │ lost after it
+//                             ▼   │ (hello, offer)     │ │ │ theirs, our return from the    │ had worked
+//                         unreachable                  │ │ │ background): reconnecting,     ▼
+//                      (forgotten after 2 min)         │ │ └─ same person, new link      (removed: "lost")
+//                                                      │ └─ the room says they reloaded: awaiting, their new
+//                                                      │    link makes them connected again (15 s, or "lost")
 //                                                      └─ bye ───────► (removed: "left")
 //
 // Notices of departure wait LEAVE_NOTICE_MS: someone who reloads the page is back before then, and nothing is said.
 // A person is announced once, the first time they introduce themselves; replacing their link keeps the record, so
-// a reconnection never announces them again.
+// a reconnection never announces them again. We introduce ourselves once per link: what was said on it before a
+// short interruption still arrives (a reliable channel), saying it again would cost the whole chat, the shared track
+// and the score at every hiccup of someone's Wi-Fi.
 //
 // No browser API is used here: links are created by the host, time comes from the host, so the whole lifecycle is
 // tested with a fake clock and fake links (tests/unit/participants.test.ts).
@@ -32,6 +36,8 @@ export const LEAVE_NOTICE_MS = 3000;
 export const FORGET_UNREACHABLE_MS = 120_000;
 /** after this long in the background, connections are replaced at once rather than repaired */
 export const RECONNECT_AFTER_AWAY_MS = 20_000;
+/** an attempt this old was a real one: when it is replaced, it counts as failed */
+const ATTEMPT_MS = 15_000;
 /** someone the room says reloaded: how long their old place waits for their new connection */
 const EXPECT_BACK_MS = 15_000;
 /** a member others are connected to and we are not: how long before we connect to them ourselves */
@@ -90,6 +96,7 @@ export interface PeerView {
 /** What this module needs of a connection (PeerLink in the app, a fake in tests). */
 export interface LinkLike {
   readonly id: string;
+  /** it has opened at least once (one that has not is still an attempt, with its own time limit) */
   readonly everConnected: boolean;
   readonly remoteFingerprint: string | null;
   /** this connection's id, and the other side's (from its first signal) */
@@ -102,7 +109,8 @@ export interface LinkLike {
   close(): void;
 }
 
-export type ParticipantState = 'connecting' | 'connected' | 'reconnecting' | 'unreachable';
+/** awaiting: they reloaded their page; their old connection is closed, their new one on its way */
+export type ParticipantState = 'connecting' | 'connected' | 'reconnecting' | 'awaiting' | 'unreachable';
 export type Departure = 'left' | 'lost';
 
 type Timer = unknown;
@@ -112,7 +120,9 @@ export interface ParticipantsHost<L extends LinkLike> {
   createLink(info: MemberInfo, initiator: boolean): Promise<L>;
   /** an offer from someone with no connection yet: may they come in (room rules)? */
   acceptOffer(from: string): boolean;
-  /** a connection just opened: introduce ourselves on it */
+  /** tell someone something about our connection to them, through the brokers (it may not work, or not exist) */
+  signal(to: string, d: SignalData): void;
+  /** a connection opened for the first time: introduce ourselves on it */
   onConnected(link: L): void;
   /** someone introduced themselves for the first time */
   onJoined(view: PeerView): void;
@@ -133,6 +143,10 @@ interface Participant<L> {
   info: MemberInfo;
   state: ParticipantState;
   link: L | null;
+  /** when the link was made */
+  linkAt: number;
+  /** the link on which we introduced ourselves */
+  greeted: L | null;
   /** a connection being created (offers and signals arriving meanwhile wait for it) */
   creating: Promise<L | null> | null;
   /** they introduced themselves (and were announced) */
@@ -159,6 +173,9 @@ export class Participants<L extends LinkLike> {
   private leaving = new Map<string, Timer>();
   /** members others are connected to and we are not: first noticed */
   private missing = new Map<string, number>();
+  /** back from the background: the look at every connection to come, and when the page went away (one at a time: a
+   * phone waking up a page says so twice, and each used to replace the other's new connections) */
+  private checking: { timer: Timer; wentAt: number } | null = null;
 
   constructor(
     private host: ParticipantsHost<L>,
@@ -182,11 +199,11 @@ export class Participants<L extends LinkLike> {
     return this.people.get(id)?.state ?? null;
   }
 
-  /** People who introduced themselves and are connected (or repairing): they count as being in the room. */
+  /** People who introduced themselves and are connected (or repairing, or reloading): they are in the room. */
   members(): MemberInfo[] {
     const out: MemberInfo[] = [];
     for (const p of this.people.values()) {
-      if (p.introduced && (p.state === 'connected' || p.state === 'reconnecting')) out.push(p.info);
+      if (p.introduced && p.state !== 'connecting' && p.state !== 'unreachable') out.push(p.info);
     }
     return out;
   }
@@ -201,7 +218,7 @@ export class Participants<L extends LinkLike> {
     return [...this.people.values()].map((p) => ({
       id: p.id,
       info: p.info,
-      link: p.state === 'unreachable' ? 'closed' : p.state,
+      link: p.state === 'unreachable' ? 'closed' : p.state === 'awaiting' ? 'reconnecting' : p.state,
       remote: p.remote,
       audio: p.audio,
       video: p.video,
@@ -240,8 +257,10 @@ export class Participants<L extends LinkLike> {
     return this.known.get(id) ?? { id, name: '…', role: 'player', since: 0 };
   }
 
-  /** Connect to `info` (once: a connection there or being made is reused). */
-  /** Resolves to the link, or null when it could not be created (a bad relay setting, for one). */
+  /**
+   * Connect to `info` (once: a connection there or being made is reused). Resolves to the link, or null when it could
+   * not be created (a bad relay setting, for one).
+   */
   open(info: MemberInfo, initiator: boolean, opts: { quiet?: boolean } = {}): Promise<L | null> {
     let p = this.people.get(info.id);
     if (p?.link) return Promise.resolve(p.link);
@@ -252,6 +271,8 @@ export class Participants<L extends LinkLike> {
         info,
         state: 'connecting',
         link: null,
+        linkAt: 0,
+        greeted: null,
         creating: null,
         introduced: false,
         quiet: !!opts.quiet,
@@ -281,6 +302,7 @@ export class Participants<L extends LinkLike> {
           return null;
         }
         record.link = link;
+        record.linkAt = this.host.now();
         record.creating = null;
         this.publish();
         return link;
@@ -309,8 +331,15 @@ export class Participants<L extends LinkLike> {
     // or to a page of ours that was reloaded): a fresh connection's first offer never names a receiver
     if (typeof d.to === 'string' && d.to !== link?.cid) {
       this.host.log('signal for an old connection dropped', from.slice(0, 4));
+      // we have none at all: we gave up on them (they slept, say), and they are still there, repairing a connection
+      // that has no other end. Ours to begin again: our new offer replaces what they have. (Not when they reloaded:
+      // then this was their old page, and the new one is on its way.) Shown once it works.
+      const alive = d.check || d.description;
+      if (!link && alive && p?.state !== 'awaiting' && this.host.acceptOffer(from))
+        void this.open(p?.info ?? this.stranger(from), true, { quiet: !p });
       return;
     }
+    if (d.check) return; // it exists, and repairs itself if it has to
     // an offer from a new connection of theirs (they reloaded, or gave up on the old one): the old one is dead
     if (link && p && d.description?.type === 'offer') {
       const fp = fingerprintOf(d.description.sdp);
@@ -319,7 +348,9 @@ export class Participants<L extends LinkLike> {
         (!!fp && !!link.remoteFingerprint && fp !== link.remoteFingerprint);
       if (newer) {
         this.host.log('new connection from', from.slice(0, 4), '(old one replaced)');
-        this.replace(p, false);
+        // (they gave up on an attempt before we did: it failed, and the tile goes on explaining why)
+        if (!link.everConnected && this.host.now() - p.linkAt > ATTEMPT_MS) p.failures++;
+        this.drop(p);
         link = await this.open(p.info, false);
       }
     }
@@ -337,18 +368,16 @@ export class Participants<L extends LinkLike> {
     if (link) await link.receiveSignal(d);
   }
 
-  /** Close a person's link to make a new one, keeping who they are (no notices). */
-  private replace(p: Participant<L>, reconnect: boolean): void {
+  /** Close a person's link, for a new one: they stay who they are, and nothing is said (the caller goes on). */
+  private drop(p: Participant<L>): void {
     const old = p.link;
     p.link = null;
     p.creating = null;
     old?.close();
     this.host.onGone(p.id);
-    p.audio = p.video = p.extra = null;
+    p.audio = p.video = p.extra = p.screenAudio = null;
     p.stats = null;
     p.state = p.introduced ? 'reconnecting' : 'connecting';
-    if (reconnect) void this.open(p.info, true);
-    else this.publish();
   }
 
   // ----------------------------------------------------------------------------------------------- links
@@ -363,6 +392,8 @@ export class Participants<L extends LinkLike> {
       p.quiet = false;
       this.clearTimer(p);
       this.publish();
+      if (p.greeted === link) return;
+      p.greeted = link;
       this.host.onConnected(link);
     } else if (s === 'reconnecting') {
       // still the first attempt: it keeps saying "connecting"
@@ -464,11 +495,17 @@ export class Participants<L extends LinkLike> {
   /** The room says they reloaded their page: their old connection is dead, their new one is on its way. */
   expectBack(id: string): void {
     const p = this.people.get(id);
-    if (!p || !p.link) return;
-    this.replace(p, false);
+    // (heard again, from someone slower to answer them: what we have by now is the new connection being made)
+    if (!p?.link?.everConnected) return;
+    // they are the newest here now, and the room must not take the same arrival for another reload
+    const back = this.known.get(id);
+    if (back) p.info = { ...p.info, since: back.since };
+    this.drop(p);
+    if (p.introduced) p.state = 'awaiting';
     this.setTimer(p, EXPECT_BACK_MS, () => {
       if (!p.link && !p.creating) this.remove(p, p.introduced ? 'lost' : null);
     });
+    this.publish();
   }
 
   private remove(p: Participant<L>, how: Departure | null): void {
@@ -498,23 +535,40 @@ export class Participants<L extends LinkLike> {
 
   /**
    * Back after `away` ms in the background. A short absence recovers by itself (ICE restart). After a long one,
-   * the others have given up on our old connections and would not take them back: each person whose link is not
-   * healthy gets a new one (at once after a long absence, after a few seconds otherwise), as the same person.
+   * the others may have given up on our old connections and would not take them back: each person whose link is not
+   * healthy gets a new one (at once after a long absence, after a few seconds otherwise), as the same person. A link
+   * that looks healthy may still have no other end: the other side is asked, and says so if that is the case.
    */
   resume(away: number): void {
     if (away < 3000) return;
-    const long = away >= RECONNECT_AFTER_AWAY_MS;
-    for (const l of this.links()) l.restartIce();
-    this.host.setTimer(
+    const now = this.host.now();
+    let wentAt = now - away;
+    if (this.checking) {
+      this.host.clearTimer(this.checking.timer);
+      wentAt = Math.min(wentAt, this.checking.wentAt);
+    }
+    const long = now - wentAt >= RECONNECT_AFTER_AWAY_MS;
+    for (const p of this.people.values()) {
+      if (!p.link) continue;
+      p.link.restartIce();
+      if (long && p.link.healthy() && p.link.remoteCid)
+        this.host.signal(p.id, { check: true, cid: p.link.cid, to: p.link.remoteCid });
+    }
+    const timer = this.host.setTimer(
       () => {
+        this.checking = null;
         for (const p of [...this.people.values()]) {
           if (!p.link || p.link.healthy()) continue;
+          // still an attempt: it goes on, unless it was made before the page slept
+          if (!p.link.everConnected && !(long && p.linkAt < wentAt)) continue;
           this.host.log('fresh connection to', p.id.slice(0, 4), 'after the background');
-          this.replace(p, true);
+          this.drop(p);
+          void this.open(p.info, true);
         }
       },
       long ? 300 : 4000,
     );
+    this.checking = { timer, wentAt };
   }
 
   /** Someone else's list of who they are connected to: connect to members we miss (the smaller id starts). */
@@ -548,6 +602,8 @@ export class Participants<L extends LinkLike> {
     this.leaving.clear();
     this.missing.clear();
     this.known.clear();
+    if (this.checking) this.host.clearTimer(this.checking.timer);
+    this.checking = null;
     this.publish();
   }
 

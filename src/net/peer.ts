@@ -32,6 +32,8 @@ export interface SignalData {
    * connection is dropped, an offer from a newer one replaces the old (src/app/participants.ts) */
   cid?: string;
   to?: string;
+  /** back from a long sleep: does the connection `to` still exist at your end? (if not, they start a new one) */
+  check?: true;
 }
 
 export interface SendParams {
@@ -85,7 +87,11 @@ function noDirect(): boolean {
   const flag = (globalThis as { sonoraNoDirect?: boolean }).sonoraNoDirect;
   return flag ?? /[?&]nodirect\b/.test(location.search);
 }
-/** an offer not answered yet is sent again (the relay may lose a message, or be down for a moment) */
+/**
+ * An offer not answered yet is sent again (the relay may lose a message, or be down for a moment). Also when the
+ * connection has come back by itself meanwhile: left half done, the negotiation would stay in the way of the next
+ * repair, which would offer the paths of this one, long gone.
+ */
 const RESEND_OFFER_MS = 4000;
 
 export class PeerLink {
@@ -234,9 +240,7 @@ export class PeerLink {
       if (!this.everConnected) this.lost();
     }, CONNECT_TIMEOUT_MS);
     this.resendTimer = setInterval(() => {
-      if (this.state !== 'connected' && this.pc.signalingState === 'have-local-offer' && !this.makingOffer) {
-        this.sendDescription();
-      }
+      if (this.pc.signalingState === 'have-local-offer' && !this.makingOffer) this.sendDescription();
     }, RESEND_OFFER_MS);
     this.ctl.onmessage = (e) => {
       try {
@@ -440,7 +444,6 @@ export class PeerLink {
     }
   }
 
-  /** Connected, with its control channel open. */
   /** How loud their sound is now (0..1, from the last packets; no stats round trip). */
   audioLevel(): number {
     let level = 0;
@@ -451,6 +454,22 @@ export class PeerLink {
     return level;
   }
 
+  /**
+   * Connected, as far as this side can tell, with its control channel open.
+   *
+   * After a sleep that is not the whole truth: the browser says "connected" until several checks in a row went
+   * unanswered (about 5 s), while the other side may have given up on us long ago. Whether it has is not guessed from
+   * this connection's counters: an idle one (microphones muted, no video, both pages hidden) is as silent as a dead
+   * one in most of them.
+   *  - bytesReceived and lastPacketReceivedTimestamp leave out connectivity checks by definition; with nothing sent
+   *    they move with RTCP reports only, seconds apart, or not at all;
+   *  - responsesReceived does count the answers to the checks, but a quiet connection is checked every 2.5 s (Chrome,
+   *    Safari) to 6 s (RFC 7675: every 5 s, varied by 20 %): telling silence from death would take as long as the
+   *    browser itself takes. Firefox has it since version 142 only; before, nothing at all moves there on a quiet
+   *    connection;
+   *  - requestsReceived (their checks) is missing in Firefox altogether.
+   * So the other side is asked, through the brokers (SignalData.check): it knows.
+   */
   healthy(): boolean {
     return this.pc.connectionState === 'connected' && this.ctlOpen;
   }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MemoryRelay } from '../../src/net/relay.ts';
 import { JOIN_WAIT_MS, newPeerId, Room, type MemberInfo, type Policy } from '../../src/net/room.ts';
 import { newRoomCode } from '../../src/net/code.ts';
@@ -13,6 +13,7 @@ class Member {
   knocks: string[] = [];
   denied: string | null = null;
   admittedAgain: string[] = [];
+  signals: unknown[] = [];
 
   constructor(name: string, id = newPeerId(), limit = 2) {
     this.policy = { locked: true, limit, ver: 0, by: id, host: id, controls: false };
@@ -21,6 +22,7 @@ class Member {
       { id, name, role: 'player', since: 0 },
       {
         members: () => [this.room.self, ...this.peers.values()],
+        reaches: (id) => this.peers.has(id),
         busy: () => false,
         policy: () => this.policy,
         onWelcome: (members, policy) => {
@@ -34,7 +36,7 @@ class Member {
           if (again) this.admittedAgain.push(info.id);
         },
         onKnock: (info) => this.knocks.push(info.name),
-        onSignal: () => {},
+        onSignal: (_from, data) => this.signals.push(data),
         onBye: (from) => this.peers.delete(from),
       },
     );
@@ -81,9 +83,9 @@ describe('room rendezvous', () => {
     const b = new Member('Ben');
     let welcomes = 0;
     const orig = b.room['hooks'].onWelcome;
-    b.room['hooks'].onWelcome = (m, p) => {
+    b.room['hooks'].onWelcome = (...args) => {
       welcomes++;
-      orig(m, p);
+      orig(...args);
     };
     await a.room.enter(code, true);
     await b.room.enter(code, false);
@@ -153,4 +155,50 @@ describe('room rendezvous', () => {
     a.room.leave();
     b.room.leave();
   }, 10_000);
+
+  it('hands over what someone sent in the order they sent it, however long each message takes to decrypt', async () => {
+    const code = newRoomCode();
+    const a = new Member('Ana');
+    const b = new Member('Ben');
+    await a.room.enter(code, true);
+    await b.room.enter(code, false);
+    await until(() => a.peers.has(b.id));
+    // the first message (an offer) takes longest: what belongs to it must not come before it
+    const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
+    let slow = 60;
+    const spy = vi.spyOn(crypto.subtle, 'decrypt').mockImplementation(async (...args) => {
+      const wait = (slow = Math.max(0, slow - 20));
+      await new Promise((r) => setTimeout(r, wait));
+      return decrypt(...args);
+    });
+    const sent = ['offer', 'candidate 1', 'candidate 2', 'candidate 3'];
+    for (const s of sent) b.room.signal(a.id, s);
+    await until(() => a.signals.length === sent.length);
+    spy.mockRestore();
+    expect(a.signals).toEqual(sent);
+    a.room.leave();
+    b.room.leave();
+  });
+
+  it('nobody who left while the room was still being entered is in it, and nothing arrives any more', async () => {
+    const code = newRoomCode();
+    const a = new Member('Ana');
+    const b = new Member('Ben');
+    const states: string[] = [];
+    b.room.state.subscribe((s) => void states.push(s.at));
+    await a.room.enter(code, true);
+    const entered = b.room.enter(code, false); // the key takes a moment
+    b.room.leave();
+    expect(await entered).toBe(false);
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(states).toEqual(['idle', 'entering', 'idle']);
+    expect(a.peers.size).toBe(0);
+    // and back, in earnest
+    expect(await b.room.enter(code, false)).toBe(true);
+    await until(() => a.peers.has(b.id));
+    expect(states).toEqual(['idle', 'entering', 'idle', 'entering', 'joining', 'in', 'in']);
+    expect(b.room.state.peek()).toEqual({ at: 'in', settling: false });
+    a.room.leave();
+    b.room.leave();
+  });
 });

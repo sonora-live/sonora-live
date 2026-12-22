@@ -1,0 +1,318 @@
+// RTCPeerConnection in memory: enough of it, and true enough, for src/net/peer.ts to run unchanged.
+//  - Two connections meet once each has the other's description (they recognise each other by the fingerprint in it).
+//  - Each data channel opens in a task of its own, as the specification has it: when the first one says "open", the
+//    others are still "connecting".
+//  - A way that breaks is noticed after 5 s of silence ("disconnected") and given up after 30 s ("failed": from then on
+//    only a new negotiation helps); when it works again before that, so does the connection, and what was sent on a
+//    reliable channel arrives late, not never. A first attempt that finds no way fails after 15 s.
+//  - A page that sleeps notices nothing: at wake-up its connections still say "connected".
+// It says nothing about media, codecs or real networks: that is what the browser tests are for.
+
+import { outside, thisPage, type Page } from './pages.ts';
+
+const SILENT_MS = 5000;
+const FAILED_MS = 30_000;
+const NO_WAY_MS = 15_000;
+const BEAT_MS = 500;
+
+export class DirectPaths {
+  /** one way, ms */
+  latency = 15;
+  readonly all: FakeConnection[] = [];
+  /** no direct path between any two people (and no relay) */
+  blocked = false;
+  readonly RTCPeerConnection: typeof RTCPeerConnection;
+
+  constructor() {
+    const net = this;
+    class Connection extends FakeConnection {
+      constructor() {
+        super(net, thisPage());
+      }
+    }
+    this.RTCPeerConnection = Connection as unknown as typeof RTCPeerConnection;
+    outside(() => setInterval(() => this.beat(), BEAT_MS));
+  }
+
+  beat(): void {
+    for (const c of [...this.all]) c.beat();
+  }
+
+  /** Connections that are open at `page`, or being made. */
+  of(page: Page): FakeConnection[] {
+    return this.all.filter((c) => c.page === page && !c.closed);
+  }
+
+  /** `page` is on another network now: its connections work again only over new paths (an ICE restart). */
+  move(page: Page): void {
+    for (const c of this.of(page)) for (const x of [c, c.far]) if (x) x.wayLost = true;
+  }
+}
+
+class FakeChannel {
+  readyState: RTCDataChannelState = 'connecting';
+  bufferedAmount = 0;
+  bufferedAmountLowThreshold = 0;
+  binaryType = '';
+  onopen: (() => void) | null = null;
+  onclose: (() => void) | null = null;
+  onmessage: ((e: { data: unknown }) => void) | null = null;
+  /** everything sent on it */
+  readonly sent: unknown[] = [];
+
+  constructor(
+    private owner: FakeConnection,
+    readonly label: string,
+    private reliable: boolean,
+  ) {}
+
+  send(data: unknown): void {
+    if (this.readyState !== 'open') throw new DOMException('not open', 'InvalidStateError');
+    this.sent.push(data);
+    this.owner.carry(this.reliable, (far) => {
+      const ch = far.channels.find((c) => c.label === this.label);
+      if (ch?.readyState === 'open') ch.onmessage?.({ data });
+    });
+  }
+}
+
+interface FakeTransceiver {
+  mid: string | null;
+  direction: string;
+  stop(): void;
+  receiver: { track: { kind: string }; getSynchronizationSources(): [] };
+  sender: {
+    replaceTrack(t: unknown): Promise<void>;
+    setStreams(): void;
+    getParameters(): { encodings: object[] };
+    setParameters(): Promise<void>;
+  };
+}
+
+let made = 0;
+
+export class FakeConnection {
+  readonly fingerprint = `F${++made}`;
+  signalingState: RTCSignalingState = 'stable';
+  connectionState: RTCPeerConnectionState = 'new';
+  localDescription: RTCSessionDescriptionInit | null = null;
+  remoteDescription: RTCSessionDescriptionInit | null = null;
+  onnegotiationneeded: (() => void) | null = null;
+  onicecandidate: ((e: { candidate: null }) => void) | null = null;
+  ontrack: ((e: unknown) => void) | null = null;
+  onconnectionstatechange: (() => void) | null = null;
+  onsignalingstatechange: (() => void) | null = null;
+  readonly channels: FakeChannel[] = [];
+  closed = false;
+  /** the connection at the other end, once they met */
+  far: FakeConnection | null = null;
+  /** the network path is gone for good: only a new negotiation finds another */
+  wayLost = false;
+  private media: FakeTransceiver[] = [];
+  private needed = false;
+  private restart = false;
+  private heardAt = 0;
+  /** what a reliable channel still has to deliver */
+  private late: ((far: FakeConnection) => void)[] = [];
+
+  constructor(
+    private net: DirectPaths,
+    readonly page: Page,
+  ) {
+    net.all.push(this);
+  }
+
+  // ------------------------------------------------------------------------------------------ negotiation
+
+  private negotiationNeeded(): void {
+    if (this.needed) return;
+    this.needed = true;
+    setTimeout(() => {
+      this.needed = false;
+      const asks = this.restart || !this.localDescription || this.media.some((t) => t.mid === null);
+      if (!this.closed && asks && this.signalingState === 'stable') this.onnegotiationneeded?.();
+    }, 0);
+  }
+
+  addTransceiver(what: string | { kind: string }): FakeTransceiver {
+    const t = this.section(typeof what === 'string' ? what : what.kind, null);
+    this.negotiationNeeded();
+    return t;
+  }
+
+  private section(kind: string, mid: string | null): FakeTransceiver {
+    const t: FakeTransceiver = {
+      mid,
+      direction: 'sendrecv',
+      stop() {},
+      receiver: { track: { kind }, getSynchronizationSources: () => [] },
+      sender: {
+        replaceTrack: async () => {},
+        setStreams() {},
+        getParameters: () => ({ encodings: [{}] }),
+        setParameters: async () => {},
+      },
+    };
+    this.media.push(t);
+    return t;
+  }
+
+  createDataChannel(label: string, init: RTCDataChannelInit = {}): FakeChannel {
+    const c = new FakeChannel(this, label, init.maxRetransmits !== 0);
+    this.channels.push(c);
+    this.negotiationNeeded();
+    return c;
+  }
+
+  getTransceivers(): FakeTransceiver[] {
+    return this.media;
+  }
+
+  getReceivers(): FakeTransceiver['receiver'][] {
+    return this.media.map((t) => t.receiver);
+  }
+
+  async getStats(): Promise<Map<string, unknown>> {
+    return new Map();
+  }
+
+  async addIceCandidate(): Promise<void> {}
+
+  private describe(): string {
+    const sections = this.media.filter((t) => t.mid !== null);
+    return (
+      `v=0\r\na=fingerprint:sha-256 ${this.fingerprint}\r\n` +
+      sections.map((t) => `m=${t.receiver.track.kind} 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:${t.mid}\r\n`).join('')
+    );
+  }
+
+  private mayNegotiate(): void {
+    if (this.closed) throw new DOMException('closed', 'InvalidStateError');
+  }
+
+  private signaling(s: RTCSignalingState): void {
+    this.signalingState = s;
+    this.onsignalingstatechange?.();
+  }
+
+  async setLocalDescription(): Promise<void> {
+    this.mayNegotiate();
+    const answering = this.signalingState === 'have-remote-offer';
+    if (!answering) this.restart = false;
+    let n = this.media.filter((t) => t.mid !== null).length;
+    if (!answering) for (const t of this.media) t.mid ??= String(n++);
+    this.localDescription = { type: answering ? 'answer' : 'offer', sdp: this.describe() };
+    this.signaling(answering ? 'stable' : 'have-local-offer');
+    this.meet();
+  }
+
+  async setRemoteDescription(d: RTCSessionDescriptionInit): Promise<void> {
+    this.mayNegotiate();
+    if (d.type === 'answer' && this.signalingState !== 'have-local-offer')
+      throw new DOMException('no offer to answer', 'InvalidStateError');
+    const first = !this.remoteDescription;
+    this.remoteDescription = d;
+    if (d.type === 'offer')
+      for (const [, kind, mid] of String(d.sdp).matchAll(/m=(\w+)[^\r]*\r\na=mid:(\S+)/g))
+        if (!this.media.some((t) => t.mid === mid)) this.section(kind, mid);
+    this.signaling(d.type === 'offer' ? 'have-remote-offer' : 'stable');
+    if (first)
+      for (const t of this.media)
+        if (t.mid !== null) this.ontrack?.({ track: t.receiver.track, transceiver: t, receiver: t.receiver });
+    this.meet();
+  }
+
+  restartIce(): void {
+    this.restart = true;
+    this.negotiationNeeded();
+  }
+
+  // ------------------------------------------------------------------------------------------- connection
+
+  private meet(): void {
+    const theirs = /fingerprint:sha-256 (\S+)/.exec(this.remoteDescription?.sdp ?? '')?.[1];
+    const far = this.net.all.find((c) => c.fingerprint === theirs);
+    if (!far || far.closed || this.signalingState !== 'stable' || far.signalingState !== 'stable') return;
+    if (!far.remoteDescription?.sdp?.includes(` ${this.fingerprint}\r`)) return;
+    for (const [c, other] of [[this, far] as const, [far, this] as const]) {
+      c.far = other;
+      c.wayLost = false;
+      c.heardAt = Date.now();
+      if (c.connectionState === 'failed' || c.connectionState === 'new') c.become('connecting');
+    }
+    outside(() => setTimeout(() => this.net.beat(), 2 * this.net.latency));
+  }
+
+  private get reaches(): boolean {
+    const far = this.far;
+    if (!far || far.closed || this.wayLost || this.net.blocked) return false;
+    if (far.connectionState === 'failed') return false; // it does not answer any more
+    return this.page.reachable && far.page.reachable;
+  }
+
+  /** What the browser's checks find out, twice a second. */
+  beat(): void {
+    if (this.closed || !this.far || this.page.state === 'closed') return;
+    const now = Date.now();
+    if (this.page.state === 'asleep') {
+      this.heardAt = now;
+      return;
+    }
+    if (this.reaches) {
+      this.heardAt = now;
+      for (const deliver of this.late.splice(0)) this.carry(true, deliver);
+      if (this.connectionState === 'connected' || this.connectionState === 'failed') return;
+      this.become('connected');
+      for (const c of this.channels)
+        if (c.readyState === 'connecting')
+          this.page.run(() =>
+            setTimeout(() => {
+              if (c.readyState !== 'connecting') return;
+              c.readyState = 'open';
+              c.onopen?.();
+            }, 0),
+          );
+      return;
+    }
+    const silent = now - this.heardAt;
+    if (this.connectionState === 'connected' && silent >= SILENT_MS) this.become('disconnected');
+    else if (this.connectionState === 'disconnected' && silent >= FAILED_MS) this.become('failed');
+    else if (this.connectionState === 'connecting' && silent >= NO_WAY_MS) this.become('failed');
+  }
+
+  private become(s: RTCPeerConnectionState): void {
+    this.connectionState = s;
+    this.page.event(() => this.onconnectionstatechange?.());
+  }
+
+  carry(reliable: boolean, deliver: (far: FakeConnection) => void): void {
+    const far = this.far;
+    if (!far) return;
+    const arrives = () => {
+      if (this.far === far && this.reaches) far.page.event(() => deliver(far));
+      else if (reliable) this.late.push(deliver);
+    };
+    if (this.reaches) outside(() => setTimeout(arrives, this.net.latency));
+    else if (reliable) this.late.push(deliver);
+  }
+
+  close(): void {
+    if (this.closed) return;
+    const { far, reaches } = this;
+    this.closed = true;
+    this.signalingState = 'closed';
+    this.connectionState = 'closed';
+    for (const c of this.channels) c.readyState = 'closed';
+    if (!far || !reaches) return;
+    outside(() =>
+      setTimeout(() => {
+        if (far.closed || far.far !== this) return;
+        for (const c of far.channels) {
+          if (c.readyState !== 'open') continue;
+          c.readyState = 'closed';
+          far.page.event(() => c.onclose?.());
+        }
+      }, this.net.latency),
+    );
+  }
+}
