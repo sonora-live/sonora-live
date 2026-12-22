@@ -37,12 +37,13 @@ for (const filters of [true, false])
     const p = await ctx.newPage();
     await p.goto(`/${Q}`);
     await enter(p);
-    /** the sharpest edge in a picture: the largest step of brightness between two points next to each other */
-    const sharpest = (which: 'video' | 'sentVideo') =>
+    /** a picture's sharpest edge (the largest step of brightness between two points next to each other), and how bright
+     * it is on the whole */
+    const look = (which: 'video' | 'sentVideo') =>
       p.evaluate(async (which) => {
         type M = Record<string, { value: MediaStreamTrack | null }>;
         const track = (window as unknown as { sonora: { media: M } }).sonora.media[which].value;
-        if (!track) return -1;
+        if (!track) return { edge: -1, light: -1 };
         const v = document.createElement('video');
         v.muted = true;
         v.srcObject = new MediaStream([track]);
@@ -53,19 +54,23 @@ for (const filters of [true, false])
         const g = c.getContext('2d')!;
         g.drawImage(v, 0, 0);
         const { data } = g.getImageData(0, 0, c.width, c.height);
-        let most = 0;
-        for (let i = 0; i < data.length - 4; i += 4)
-          if ((i / 4 + 1) % c.width) most = Math.max(most, Math.abs(data[i + 1] - data[i + 5]));
-        return most;
+        let edge = 0;
+        let light = 0;
+        for (let i = 0; i < data.length - 4; i += 4) {
+          light += data[i + 1];
+          if ((i / 4 + 1) % c.width) edge = Math.max(edge, Math.abs(data[i + 1] - data[i + 5]));
+        }
+        return { edge, light: light / (data.length / 4) };
       }, which);
     const blur = () =>
       p.evaluate(
         () => (window as unknown as { sonora: { media: { blur: { value: string } } } }).sonora.media.blur.value,
       );
     await expect.poll(blur).toBe('on');
-    const [room, sent] = [await sharpest('video'), await sharpest('sentVideo')];
-    console.log('the sharpest edge: in the room', room, 'as sent', sent);
-    expect(room).toBeGreaterThan(60);
-    expect(sent).toBeGreaterThan(0);
-    expect(sent).toBeLessThan(room / 6);
+    const [room, sent] = [await look('video'), await look('sentVideo')];
+    console.log('in the room', room, 'as sent', sent);
+    expect(room.edge).toBeGreaterThan(60);
+    expect(sent.edge).toBeLessThan(room.edge / 6);
+    // it is the room, not an empty picture (Firefox's fake camera shows one plain colour: no edge is left of it)
+    expect(Math.abs(sent.light - room.light)).toBeLessThan(25);
   });

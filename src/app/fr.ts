@@ -519,8 +519,8 @@ export const FR: Record<string, string> = spaced({
     'Des cours de musique à distance qui sonnent comme dans la pièce. Vidéo de pair à pair, son pur de l’instrument et MIDI dans les deux sens, dans le navigateur. Gratuit et open source (MIT).',
   'Version {version}': 'Version {version}',
   'Source on GitHub': 'Code source sur GitHub',
-  'No account, no server in the middle, no recording. Audio, video, chat, files and MIDI travel directly between the browsers, encrypted (DTLS-SRTP). The short handshake that lets you find each other passes through public rendezvous servers, encrypted with a key made from the room code. Your preferences stay in this browser.':
-    'Pas de compte, pas de serveur intermédiaire, pas d’enregistrement. Audio, vidéo, discussion, fichiers et MIDI circulent directement entre les navigateurs, chiffrés (DTLS-SRTP). La courte prise de contact qui vous permet de vous trouver passe par des serveurs de rendez-vous publics, chiffrée avec une clé tirée du code de la salle. Vos préférences restent dans ce navigateur.',
+  'No account. Audio, video, chat, files and MIDI travel directly between the browsers, encrypted (DTLS-SRTP); where a network allows no direct path, through a relay that cannot read them. The short handshake that lets you find each other passes through public rendezvous servers, encrypted with a key made from the room code. Recordings, your library and your preferences stay on this device, and everyone in the lesson is told while someone records.':
+    'Pas de compte. Audio, vidéo, discussion, fichiers et MIDI circulent directement entre les navigateurs, chiffrés (DTLS-SRTP) ; quand un réseau ne permet aucun chemin direct, ils passent par un relais qui ne peut pas les lire. La courte prise de contact qui vous permet de vous trouver passe par des serveurs de rendez-vous publics, chiffrée avec une clé tirée du code de la salle. Vos enregistrements, votre bibliothèque et vos préférences restent sur cet appareil, et tout le monde est prévenu quand quelqu’un enregistre le cours.',
   Credits: 'Crédits',
   'Built-in piano: the Splendid Grand Piano (Steinway, public domain samples by Akai, remastered by the SFZ Instruments project) · Fonts: Instrument Serif and Instrument Sans (SIL Open Font License) · Emoji picker: emoji-picker-element · Icons: Lucide':
     'Piano intégré : le Splendid Grand Piano (Steinway, échantillons du domaine public par Akai, remasterisés par le projet SFZ Instruments) · Polices : Instrument Serif et Instrument Sans (SIL Open Font License) · Sélecteur d’émojis : emoji-picker-element · Icônes : Lucide',
@@ -579,8 +579,10 @@ export const FR: Record<string, string> = spaced({
   'They open the link, or type the code on Sonora Live, and appear here.':
     'Il suffit d’ouvrir le lien, ou de saisir le code sur Sonora Live, pour apparaître ici.',
   'To watch: a parent, a guest': 'Pour regarder : un parent, un invité',
-  'With this link they watch and listen, without being asked to play. (To film the keys with a phone: “A phone as a camera”, in Settings, under Video.)':
-    'Avec ce lien, on regarde et on écoute, sans être invité à jouer. (Pour filmer le clavier avec un téléphone : « Un téléphone comme caméra », dans « Réglages », sous « Vidéo ».)',
+  'With this link they watch and listen, without being asked to play.':
+    'Avec ce lien, on regarde et on écoute, sans être invité à jouer.',
+  '(To film the keys with a phone: “A phone as a camera”, in Settings, under Video.)':
+    '(Pour filmer le clavier avec un téléphone : « Un téléphone comme caméra », dans « Réglages », sous « Vidéo ».)',
   'Copy the link to watch': 'Copier le lien pour regarder',
   'Waiting for the musicians': 'En attente des musiciens',
   'Invite your student or your teacher': 'Invitez votre élève ou votre professeur',
@@ -775,8 +777,6 @@ export const FR: Record<string, string> = spaced({
   'Save it': 'Le sauvegarder',
   Discard: 'Supprimer',
   Recording: 'Enregistrement',
-  '720p · about 1.2 GB an hour': '720p · environ 1,2 Go par heure',
-  '1080p · about 2.3 GB an hour': '1080p · environ 2,3 Go par heure',
   'Kept on this device for two weeks, in case a file needs saving again:':
     'Gardés sur cet appareil pendant deux semaines, au cas où un fichier serait à sauvegarder de nouveau :',
   '1 sound file': '1 fichier son',

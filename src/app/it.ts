@@ -508,8 +508,8 @@ export const IT: Record<string, string> = {
     'Lezioni di musica a distanza che suonano come dal vivo. Video peer-to-peer, suono puro dello strumento e MIDI nei due sensi, nel browser. Gratuito e open source (MIT).',
   'Version {version}': 'Versione {version}',
   'Source on GitHub': 'Codice sorgente su GitHub',
-  'No account, no server in the middle, no recording. Audio, video, chat, files and MIDI travel directly between the browsers, encrypted (DTLS-SRTP). The short handshake that lets you find each other passes through public rendezvous servers, encrypted with a key made from the room code. Your preferences stay in this browser.':
-    'Nessun account, nessun server in mezzo, nessuna registrazione. Audio, video, chat, file e MIDI viaggiano direttamente tra i browser, crittografati (DTLS-SRTP). Il breve handshake che vi fa trovare passa da server di incontro pubblici, crittografato con una chiave ricavata dal codice della stanza. Le tue preferenze restano in questo browser.',
+  'No account. Audio, video, chat, files and MIDI travel directly between the browsers, encrypted (DTLS-SRTP); where a network allows no direct path, through a relay that cannot read them. The short handshake that lets you find each other passes through public rendezvous servers, encrypted with a key made from the room code. Recordings, your library and your preferences stay on this device, and everyone in the lesson is told while someone records.':
+    'Nessun account. Audio, video, chat, file e MIDI viaggiano direttamente tra i browser, crittografati (DTLS-SRTP); dove una rete non permette un percorso diretto, passano da un relay che non può leggerli. Il breve handshake che vi fa trovare passa da server di incontro pubblici, crittografato con una chiave ricavata dal codice della stanza. Le registrazioni, la tua libreria e le tue preferenze restano su questo dispositivo, e tutti vengono avvisati quando qualcuno registra la lezione.',
   Credits: 'Crediti',
   'Built-in piano: the Splendid Grand Piano (Steinway, public domain samples by Akai, remastered by the SFZ Instruments project) · Fonts: Instrument Serif and Instrument Sans (SIL Open Font License) · Emoji picker: emoji-picker-element · Icons: Lucide':
     'Pianoforte integrato: lo Splendid Grand Piano (Steinway, campioni di pubblico dominio di Akai, rimasterizzati dal progetto SFZ Instruments) · Font: Instrument Serif e Instrument Sans (SIL Open Font License) · Selettore emoji: emoji-picker-element · Icone: Lucide',
@@ -568,8 +568,10 @@ export const IT: Record<string, string> = {
   'They open the link, or type the code on Sonora Live, and appear here.':
     'Basta aprire il link, o scrivere il codice su Sonora Live, per comparire qui.',
   'To watch: a parent, a guest': 'Per guardare: un genitore, un ospite',
-  'With this link they watch and listen, without being asked to play. (To film the keys with a phone: “A phone as a camera”, in Settings, under Video.)':
-    'Con questo link si guarda e si ascolta, senza dover suonare. (Per riprendere la tastiera con un telefono: “Un telefono come videocamera”, in “Impostazioni”, sotto “Video”.)',
+  'With this link they watch and listen, without being asked to play.':
+    'Con questo link si guarda e si ascolta, senza dover suonare.',
+  '(To film the keys with a phone: “A phone as a camera”, in Settings, under Video.)':
+    '(Per riprendere la tastiera con un telefono: “Un telefono come videocamera”, in “Impostazioni”, sotto “Video”.)',
   'Copy the link to watch': 'Copia il link per guardare',
   'Waiting for the musicians': 'In attesa dei musicisti',
   'Invite your student or your teacher': 'Invita il tuo allievo o il tuo insegnante',
@@ -763,8 +765,6 @@ export const IT: Record<string, string> = {
   'Save it': 'Salvala',
   Discard: 'Elimina',
   Recording: 'Registrazione',
-  '720p · about 1.2 GB an hour': '720p · circa 1,2 GB all’ora',
-  '1080p · about 2.3 GB an hour': '1080p · circa 2,3 GB all’ora',
   'Kept on this device for two weeks, in case a file needs saving again:':
     'Conservati su questo dispositivo per due settimane, nel caso serva salvare di nuovo un file:',
   '1 sound file': '1 file audio',

@@ -168,6 +168,13 @@ export function RecoverBanner() {
   );
 }
 
+const Size = (props: { name: string; size: string }) => (
+  <span class="seg-two">
+    {props.name}
+    <small>{props.size}</small>
+  </span>
+);
+
 /** Settings → Room: the recording's choices and the recordings kept on this device. */
 export function RecordingsSection() {
   const s = settings.value.record;
@@ -181,8 +188,8 @@ export function RecordingsSection() {
           label={t('Picture')}
           value={s.quality}
           options={[
-            { value: '720p', label: t('720p · about 1.2 GB an hour') },
-            { value: '1080p', label: t('1080p · about 2.3 GB an hour') },
+            { value: '720p', label: <Size name="720p" size={t('About 1.2 GB an hour')} /> },
+            { value: '1080p', label: <Size name="1080p" size={t('About 2.3 GB an hour')} /> },
           ]}
           onChange={(v) => update({ record: { ...s, quality: v } })}
         />

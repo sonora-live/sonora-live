@@ -508,8 +508,8 @@ export const DE: Record<string, string> = {
     'Musikunterricht aus der Ferne, der klingt wie im selben Raum. Peer-to-Peer-Video, purer Instrumentenklang und MIDI in beide Richtungen, im Browser. Kostenlos und Open Source (MIT).',
   'Version {version}': 'Version {version}',
   'Source on GitHub': 'Quellcode auf GitHub',
-  'No account, no server in the middle, no recording. Audio, video, chat, files and MIDI travel directly between the browsers, encrypted (DTLS-SRTP). The short handshake that lets you find each other passes through public rendezvous servers, encrypted with a key made from the room code. Your preferences stay in this browser.':
-    'Kein Konto, kein Server dazwischen, keine Aufzeichnung. Audio, Video, Chat, Dateien und MIDI laufen direkt zwischen den Browsern, verschlüsselt (DTLS-SRTP). Der kurze Verbindungsaufbau, über den ihr euch findet, läuft über öffentliche Vermittlungsserver, verschlüsselt mit einem Schlüssel aus dem Raumcode. Deine Einstellungen bleiben in diesem Browser.',
+  'No account. Audio, video, chat, files and MIDI travel directly between the browsers, encrypted (DTLS-SRTP); where a network allows no direct path, through a relay that cannot read them. The short handshake that lets you find each other passes through public rendezvous servers, encrypted with a key made from the room code. Recordings, your library and your preferences stay on this device, and everyone in the lesson is told while someone records.':
+    'Kein Konto. Audio, Video, Chat, Dateien und MIDI laufen direkt zwischen den Browsern, verschlüsselt (DTLS-SRTP); wo ein Netzwerk keinen direkten Weg zulässt, über ein Relay, das sie nicht lesen kann. Der kurze Verbindungsaufbau, über den ihr euch findet, läuft über öffentliche Vermittlungsserver, verschlüsselt mit einem Schlüssel aus dem Raumcode. Aufnahmen, deine Bibliothek und deine Einstellungen bleiben auf diesem Gerät, und alle erfahren es, wenn jemand den Unterricht aufnimmt.',
   Credits: 'Danksagungen',
   'Built-in piano: the Splendid Grand Piano (Steinway, public domain samples by Akai, remastered by the SFZ Instruments project) · Fonts: Instrument Serif and Instrument Sans (SIL Open Font License) · Emoji picker: emoji-picker-element · Icons: Lucide':
     'Eingebautes Klavier: der Splendid Grand Piano (Steinway, gemeinfreie Samples von Akai, remastert vom Projekt SFZ Instruments) · Schriften: Instrument Serif und Instrument Sans (SIL Open Font License) · Emoji-Auswahl: emoji-picker-element · Symbole: Lucide',
@@ -566,8 +566,10 @@ export const DE: Record<string, string> = {
   'They open the link, or type the code on Sonora Live, and appear here.':
     'Sie öffnen den Link oder geben den Code bei Sonora Live ein und erscheinen hier.',
   'To watch: a parent, a guest': 'Zum Zuschauen: Eltern, Gäste',
-  'With this link they watch and listen, without being asked to play. (To film the keys with a phone: “A phone as a camera”, in Settings, under Video.)':
-    'Mit diesem Link schaut und hört man zu, ohne zum Spielen aufgefordert zu werden. (Um die Tasten mit einem Handy zu filmen: „Handy als Kamera“ in den „Einstellungen“ unter „Video“.)',
+  'With this link they watch and listen, without being asked to play.':
+    'Mit diesem Link schaut und hört man zu, ohne zum Spielen aufgefordert zu werden.',
+  '(To film the keys with a phone: “A phone as a camera”, in Settings, under Video.)':
+    '(Um die Tasten mit einem Handy zu filmen: „Handy als Kamera“ in den „Einstellungen“ unter „Video“.)',
   'Copy the link to watch': 'Link zum Zuschauen kopieren',
   'Waiting for the musicians': 'Warte auf die Musiker',
   'Invite your student or your teacher': 'Lade deinen Schüler oder Lehrer ein',
@@ -762,8 +764,6 @@ export const DE: Record<string, string> = {
   'Save it': 'Speichern',
   Discard: 'Verwerfen',
   Recording: 'Aufnahme',
-  '720p · about 1.2 GB an hour': '720p · etwa 1,2 GB pro Stunde',
-  '1080p · about 2.3 GB an hour': '1080p · etwa 2,3 GB pro Stunde',
   'Kept on this device for two weeks, in case a file needs saving again:':
     'Zwei Wochen auf diesem Gerät aufbewahrt, falls eine Datei nochmal gespeichert werden muss:',
   '1 sound file': '1 Tondatei',

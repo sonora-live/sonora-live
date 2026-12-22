@@ -545,6 +545,39 @@ describe('when something goes wrong', () => {
   });
 });
 
+describe('a page that went before anything was recorded', () => {
+  it('leaves nothing to offer: its first piece is there, and empty', async () => {
+    const { rec } = await tab();
+    await rec.start();
+    // (the encoder of a busy phone takes seconds for its first piece; the page is gone while that is being written)
+    for (const r of h.recorders) clearInterval(r.timer);
+    await [...folders().values()][0].getFileHandle('000001.part', { create: true });
+    for (const l of h.locks.held.splice(0)) l.free();
+    const next = await tab();
+    await next.rec.refresh();
+    expect(next.rec.kept.value).toEqual([]);
+    // and is cleared away later (it might be a recording that is just starting, in a browser without locks)
+    expect(folders().size).toBe(1);
+    await wait(61_000);
+    await next.rec.refresh();
+    expect(folders().size).toBe(0);
+  });
+
+  it('a piece half-written when it went is no second of the recording', async () => {
+    const { rec } = await tab();
+    await rec.start();
+    await wait(3000);
+    for (const r of h.recorders) clearInterval(r.timer);
+    await [...folders().values()][0].getFileHandle('000004.part', { create: true });
+    for (const l of h.locks.held.splice(0)) l.free();
+    const next = await tab();
+    await next.rec.refresh();
+    const [kept] = next.rec.kept.value;
+    await next.rec.save(kept);
+    expect(next.rec.kept.value[0].head.durationMs).toBeLessThan(3500);
+  });
+});
+
 describe('a second tab', () => {
   it('does not take a recording being made for an interrupted one', async () => {
     const a = await tab(true);

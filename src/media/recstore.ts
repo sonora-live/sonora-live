@@ -344,7 +344,8 @@ export function within(ms: number, p: Promise<unknown>): Promise<void> {
 
 const join = (meta: RecMeta, parts: Blob[]) => ({
   blob: new Blob(parts, { type: meta.mime.split(';')[0] }),
-  pieces: parts.length,
+  // (the one being written when the page went is there, and empty)
+  pieces: parts.filter((p) => p.size).length,
 });
 
 /** The recording as one file, and how many pieces it was stored in (one a second). */
@@ -387,8 +388,9 @@ export async function listRecordings(live: Set<string>): Promise<Kept[]> {
       else {
         // interrupted: whatever its description says, it is what its pieces are
         const first = await b.first(id).catch(() => undefined);
-        if (first) out.push(meta ? { ...meta, id } : await describe(id, first));
-        else if (first === null && Date.now() - startOf(id) > EMPTY_MS) await removeRecording(id);
+        if (first?.size) out.push(meta ? { ...meta, id } : await describe(id, first));
+        // (undefined: it cannot be read right now; an empty piece: the page went before the first one was written)
+        else if (first !== undefined && Date.now() - startOf(id) > EMPTY_MS) await removeRecording(id);
       }
     }
   }

@@ -153,13 +153,14 @@ export function Lobby() {
         </a>
         <div style="display:flex;gap:6px;align-items:center">
           {installable.value && (
-            <button class="btn btn-sm btn-ghost" onClick={() => void promptInstall()}>
-              <Download /> {t('Install app')}
+            <button class="btn btn-sm btn-ghost" onClick={() => void promptInstall()} aria-label={t('Install app')}>
+              <Download /> <span class="hide-sm">{t('Install app')}</span>
             </button>
           )}
           {/* one button: the language in use; the system's own list opens on it (each name in its language) */}
           <label class="btn btn-sm btn-ghost lang-pick" title={t('Language')}>
-            <Languages /> {LANGUAGES.find((l) => l.value === lang.value)?.name}
+            <Languages /> <span class="lang-name">{LANGUAGES.find((l) => l.value === lang.value)?.name}</span>
+            <span class="lang-code">{lang.value}</span>
             <select
               aria-label={t('Language')}
               value={lang.value}

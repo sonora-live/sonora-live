@@ -1196,6 +1196,10 @@ test('recording the lesson: everyone is told, the video and each voice are saved
   await enter(student);
   await connected(teacher, 1);
   await connected(student, 1);
+  // on headphones: Firefox's fake microphones play the same steady note, and one is taken for the other's echo
+  type Rec = { sonora: { setListening(to: string): void; recorder: { bytes: { value: number } } } };
+  for (const p of [teacher, student])
+    await p.evaluate(() => (window as unknown as Rec).sonora.setListening('headphones'));
 
   await teacher.getByTestId('btn-rec').click();
   await expect(teacher.getByTestId('rec-menu')).toBeVisible();
@@ -1261,7 +1265,11 @@ test('recording the lesson: everyone is told, the video and each voice are saved
   await student.getByTestId('btn-rec').click();
   await student.getByTestId('rec-start').click();
   await expect(teacher.getByTestId('rec-chip')).toContainText('Leo is recording');
-  await student.waitForTimeout(5000);
+  // (a busy machine's encoder takes seconds to give its first piece)
+  await expect
+    .poll(() => student.evaluate(() => (window as unknown as Rec).sonora.recorder.bytes.value), { timeout: 20_000 })
+    .toBeGreaterThan(0);
+  await student.waitForTimeout(4000);
   await student.reload();
   await expect(student.getByTestId('rec-recover')).toBeVisible({ timeout: 20_000 });
   const saved = student.waitForEvent('download');

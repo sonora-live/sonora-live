@@ -243,7 +243,7 @@ depends on what the browser allows:
 ## Tips for a great lesson
 
 - **Wear headphones**, wired if you can (Bluetooth headphones add 100–200 ms of delay): the sound is then
-  untouched, with no echo cancelling needed. On speakers, the app's echo cancelling (made for music) is on.
+  untouched, with no echo cancelling needed. On speakers, say so in the *Sound* menu: echo cancelling is then on.
 - **Testing with two devices in the same room?** Each microphone hears the other device's speakers directly, and
   no echo cancelling can remove that: it howls. Use headphones on at least one, or separate rooms.
 - **Cable or 5 GHz Wi-Fi** beats a crowded 2.4 GHz network; the connection panel shows what you get.
@@ -281,8 +281,9 @@ topic is a hash of the room code, and every message is encrypted with AES-GCM un
 (PBKDF2): the brokers see random topic names and opaque bytes, and only the short handshake goes through them (then, a
 few times a minute, who is in the room).
 
-There is no host. The member who has been in the room the longest answers newcomers (welcome, or "full": the newcomer
-keeps knocking and everyone inside sees it). Someone alone in a room says so every few seconds, so two people who
+No server says who is in. The member who has been in the room the longest answers newcomers (welcome, or "full": the newcomer
+keeps knocking and everyone inside sees it; "Let in" keeps the place for that person). Whoever opened the room is its
+host, also after a reload or a dropout, and is never shut out of it. Someone alone in a room says so every few seconds, so two people who
 opened the same empty room at the same moment always merge. A tab keeps its identity across reloads, so a reload
 rejoins even a full room. In rooms of three or more, members share who they are connected to and repair a missing
 connection by themselves; a room that an outage cut in two halves becomes one again.

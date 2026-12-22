@@ -15,12 +15,18 @@ interface Screen {
   language?: string;
   /** the lesson timer is shown */
   timer?: boolean;
+  /** what the browser says it is (an iPhone is offered to install the app, in a button of its own) */
+  userAgent?: string;
 }
 
-/** Someone in a lesson, on a screen of this size. */
-async function inLesson(browser: Browser, name: string, screen: Screen, hash = ''): Promise<Page> {
+const IPHONE =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+
+/** Someone in the lobby, on a screen of this size. */
+async function inLobby(browser: Browser, name: string, screen: Screen, hash = ''): Promise<Page> {
   const ctx = await browser.newContext({
     permissions: media(),
+    userAgent: screen.userAgent,
     viewport: { width: screen.width, height: screen.height ?? 800 },
     hasTouch: !!screen.touch,
     isMobile: !!screen.touch,
@@ -33,6 +39,12 @@ async function inLesson(browser: Browser, name: string, screen: Screen, hash = '
   );
   const page = await ctx.newPage();
   await page.goto(`/${Q}${hash ? `#${hash}` : ''}`);
+  return page;
+}
+
+/** And in the lesson. */
+async function inLesson(browser: Browser, name: string, screen: Screen, hash = ''): Promise<Page> {
+  const page = await inLobby(browser, name, screen, hash);
   await page.locator('.join-card .btn-primary').click();
   await expect(page.getByTestId('room')).toBeVisible();
   return page;
@@ -104,6 +116,114 @@ test('on a narrow phone the top bar keeps to one line, also while recording with
   await a.getByTestId('rec-start').click();
   await expect(a.locator('.rec-chip.mine')).toBeVisible();
   await expect(a.getByTestId('lesson-timer')).toBeVisible();
+  expect(await past(a, '.topbar')).toBe(0);
+});
+
+/** What is wider than its place inside `box`, itself included. */
+const tooWide = (page: Page, box: string) =>
+  page.evaluate((box) => {
+    const el = document.querySelector(box)!;
+    return [el, ...el.querySelectorAll('.seg, .seg button')]
+      .filter((e) => e.clientWidth && e.scrollWidth > e.clientWidth + 1)
+      .map((e) => `${e.className || e.textContent}: ${e.scrollWidth} in ${e.clientWidth}`);
+  }, box);
+
+test('on an iPhone nothing is wider than the screen, in every language: the lobby, and each page of the settings', async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  for (const language of ['en', 'fr', 'es', 'de', 'it', 'pt'])
+    for (const width of [320, 360, 390]) {
+      const at = `${language} at ${width} px`;
+      const p = await inLobby(browser, 'Clara', { width, height: 740, touch: true, language, userAgent: IPHONE });
+      await expect(p.locator('.lobby-top .btn')).toHaveCount(2);
+      expect(await tooWide(p, '.lobby'), at).toEqual([]);
+      await p.locator('.join-card .btn-primary').click();
+      await p.getByTestId('btn-more').click();
+      await p.getByTestId('more-settings').click();
+      for (const tab of await p.locator('.sheet-tabs button').all()) {
+        await tab.click();
+        expect(await tooWide(p, '.sheet-body'), `${at}, ${await tab.innerText()}`).toEqual([]);
+      }
+      await p.context().close();
+    }
+});
+
+test('a phone held sideways, with every music tool open: Mute and Leave are still there', async ({ browser }) => {
+  for (const [width, height] of [
+    [667, 375],
+    [852, 340],
+  ]) {
+    const p = await inLesson(browser, 'Clara', { width, height, touch: true, language: 'de' });
+    await p.getByTestId('btn-music').click();
+    for (const chip of await p.locator('.music-chip').all()) await chip.click();
+    await expect(p.locator('.keyboard')).toBeAttached();
+    for (const button of ['btn-mic', 'btn-leave'])
+      await expect(p.getByTestId(button), `${width}x${height}`).toBeInViewport({ ratio: 1 });
+    await p.context().close();
+  }
+});
+
+test('the lesson timer’s menu: on the screen, closed by Escape and by a tap elsewhere, and gone when it is put away', async ({
+  browser,
+}) => {
+  // (no `touch`: Playwright's Firefox, playing a phone, clicks without a pointerdown, which no finger does)
+  const a = await inLesson(browser, 'Clara', { width: 320, height: 640, language: 'de', timer: true });
+  await inLesson(browser, 'Leo', { width: 1360 }, await codeOf(a));
+  const chip = a.getByTestId('lesson-timer');
+  const menu = a.locator('.timer-menu');
+  for (const width of [700, 390, 360, 320]) {
+    await a.setViewportSize({ width, height: 640 });
+    await chip.click();
+    const box = (await menu.boundingBox())!;
+    expect(box.x, `${width} px`).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, `${width} px`).toBeLessThanOrEqual(width);
+    await a.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+  }
+  await chip.click();
+  await a.locator('.stage').click({ position: { x: 60, y: 200 } });
+  await expect(menu).toHaveCount(0);
+  // put away from its own menu, and wanted again later: it is there, its menu is not
+  await chip.click();
+  await menu.getByTestId('timer-on').click();
+  await expect(chip).toHaveCount(0);
+  await a.getByTestId('btn-more').click();
+  await a.getByTestId('more-settings').click();
+  await a.locator('.sheet-tabs button').nth(2).click();
+  await a.getByTestId('timer-on').click();
+  await expect(chip).toBeVisible();
+  await expect(menu).toHaveCount(0);
+});
+
+test('one’s own picture does not follow the mouse once the button is up, when a menu took the release', async ({
+  browser,
+}) => {
+  const p = await inLesson(browser, 'Clara', { width: 1280 });
+  const pip = p.getByTestId('self-view');
+  const box = (await pip.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await p.mouse.move(x, y);
+  // (Control and a click on a Mac: a press of the first button, and then a menu)
+  const at = { pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true };
+  await pip.evaluate((el) => (el.setPointerCapture = () => {}));
+  await pip.dispatchEvent('pointerdown', { ...at, button: 0, buttons: 1, ctrlKey: true, clientX: x, clientY: y });
+  await pip.dispatchEvent('pointermove', { ...at, button: -1, buttons: 0, clientX: x - 200, clientY: y - 100 });
+  await expect(pip).not.toHaveClass(/dragging/);
+  // dragged, it does
+  await pip.dispatchEvent('pointerdown', { ...at, button: 0, buttons: 1, clientX: x, clientY: y });
+  await pip.dispatchEvent('pointermove', { ...at, button: -1, buttons: 1, clientX: x - 200, clientY: y - 100 });
+  await expect(pip).toHaveClass(/dragging/);
+});
+
+test('someone with a long name records: the connection’s chip stays in the top bar of a tablet', async ({
+  browser,
+}) => {
+  const a = await inLesson(browser, 'Clara', { width: 768, height: 1024, language: 'fr', timer: true });
+  const b = await inLesson(browser, 'Maximiliane-Alexandra von Hohenstein', { width: 1360 }, await codeOf(a));
+  await b.getByTestId('btn-rec').click();
+  await b.getByTestId('rec-start').click();
+  await expect(a.getByTestId('rec-chip')).toBeVisible();
   expect(await past(a, '.topbar')).toBe(0);
 });
 

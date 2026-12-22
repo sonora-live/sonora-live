@@ -275,6 +275,7 @@ a:hover {
 
 .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 7px;
 }
 
@@ -430,6 +431,25 @@ a:hover {
 .seg button svg {
   width: 16px;
   height: 16px;
+}
+
+/* a choice with a word about it below */
+.seg button:has(.seg-two) {
+  height: auto;
+  min-height: 36px;
+  padding: 6px 8px;
+}
+
+.seg-two {
+  display: grid;
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.seg-two small {
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .chip {
@@ -593,6 +613,8 @@ a:hover {
   min-height: 100dvh;
   display: grid;
   grid-template-rows: auto 1fr auto;
+  /* as wide as the screen, whatever is in it (a long word in the top row made the whole page wider than a phone) */
+  grid-template-columns: minmax(0, 1fr);
   padding: calc(18px + var(--safe-t)) calc(clamp(16px, 4vw, 48px) + var(--safe-r)) calc(18px + var(--safe-b))
     calc(clamp(16px, 4vw, 48px) + var(--safe-l));
   gap: 18px;
@@ -601,6 +623,32 @@ a:hover {
 .lang-pick {
   position: relative;
   cursor: pointer;
+}
+
+/* its two letters where its name has no room */
+.lang-code {
+  display: none;
+  text-transform: uppercase;
+}
+
+@media (max-width: 430px) {
+  .lang-name {
+    display: none;
+  }
+
+  .lang-code {
+    display: inline;
+  }
+}
+
+.lobby-top .brand-word {
+  white-space: nowrap;
+}
+
+@media (max-width: 350px) {
+  .lobby-top .brand-mark {
+    display: none;
+  }
 }
 
 /* the native list, invisible over the button: the platform's own picker on phones */
@@ -2045,6 +2093,7 @@ a:hover {
   overflow: auto;
   padding: 18px 22px 22px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   align-content: start;
   overscroll-behavior: contain;
@@ -2075,6 +2124,7 @@ a:hover {
 
 .section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -3799,6 +3849,7 @@ emoji-picker {
   display: grid;
   gap: 12px;
   min-width: 300px;
+  animation-name: rise-end;
 }
 
 .timer-settings {
@@ -4168,6 +4219,7 @@ kbd {
   font-weight: 600;
   font-size: 13.5px;
   white-space: nowrap;
+  min-width: 0;
   max-width: 46vw;
 }
 
@@ -4405,6 +4457,23 @@ kbd {
   }
 }
 
+/* a small screen, or a phone held sideways on the music stand: several tools open scroll within the strip, and the
+   picture and the bar below (mute, leave) keep their place */
+@media (max-width: 640px), (max-height: 560px) {
+  .music {
+    max-height: 52dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .music-head {
+    position: sticky;
+    top: -4px;
+    z-index: 2;
+    background: var(--surface-2);
+  }
+}
+
 @media (max-width: 640px) {
   .rec-chip .txt {
     display: none;
@@ -4440,6 +4509,19 @@ kbd {
   .net-chip .txt,
   .lock-chip .txt {
     display: none;
+  }
+
+  .lobby-top .hide-sm {
+    display: none;
+  }
+
+  /* hung from its chip, it would leave the screen on the left */
+  .timer-menu {
+    position: fixed;
+    top: calc(56px + var(--safe-t));
+    left: calc(12px + var(--safe-l));
+    right: calc(12px + var(--safe-r));
+    min-width: 0;
   }
 
   /* while recording or timing, what is said once gives way (the share button stays), and with both, the lock too
@@ -4487,19 +4569,6 @@ kbd {
   .music {
     margin: 0 8px 6px;
     padding: 4px 6px 6px;
-  }
-
-  .music {
-    max-height: 52dvh;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-
-  .music-head {
-    position: sticky;
-    top: -4px;
-    z-index: 2;
-    background: var(--surface-2);
   }
 
   .music-chip {
@@ -4953,5 +5022,13 @@ button.chip-btn:hover {
   .nudge-val {
     min-width: 32px;
     height: 32px;
+  }
+}
+
+/* the narrowest phones */
+@media (max-width: 350px) {
+  .seg button {
+    padding: 0 2px;
+    font-size: 12px;
   }
 }

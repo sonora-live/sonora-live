@@ -2,7 +2,7 @@
 // moment someone else is there, or how long is left of a 30, 45, 60 or 90 minute lesson, with a soft chime five
 // minutes before the end and at the end. In the top bar; a tap changes it.
 
-import { effect, signal } from '@preact/signals';
+import { effect } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import { Timer as TimerIcon } from 'lucide-preact';
 import { session } from '../app/session.ts';
@@ -10,18 +10,14 @@ import { settings, update } from '../app/settings.ts';
 import { chime, toast } from '../app/notify.ts';
 import { t } from '../app/i18n.ts';
 import { Seg } from './common.tsx';
+import { menu, toggleMenu } from './state.ts';
 
 export const LENGTHS = [0, 30, 45, 60, 90] as const;
 export type LessonLength = (typeof LENGTHS)[number];
 
-/** when the lesson started here: the first moment someone else was connected (0: not yet) */
-const startedAt = signal(0);
-
+// put away from its own menu: that goes with it
 effect(() => {
-  const inRoom = session.phase.value === 'room';
-  const someone = session.peers.value.some((p) => p.link === 'connected' && !p.info.of);
-  if (!inRoom) startedAt.value = 0;
-  else if (someone && !startedAt.peek()) startedAt.value = Date.now();
+  if (!settings.value.timer.on && menu.peek() === 'timer') menu.value = null;
 });
 
 const fmt = (ms: number) => {
@@ -35,9 +31,9 @@ const fmt = (ms: number) => {
 /** The chip, when the timer is on. */
 export function LessonTimer() {
   const cfg = settings.value.timer;
-  const start = startedAt.value;
+  const start = session.startedAt.value;
   const [now, setNow] = useState(Date.now());
-  const [open, setOpen] = useState(false);
+  const open = menu.value === 'timer';
   useEffect(() => {
     if (!cfg.on || !start) return;
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -81,7 +77,8 @@ export function LessonTimer() {
     <div class="timer-wrap">
       <button
         class={`timer-chip ${state}`}
-        onClick={() => setOpen(!open)}
+        onClick={() => toggleMenu('timer')}
+        aria-expanded={open}
         title={left === null ? t('Lesson time') : t('Time left in the lesson')}
         data-testid="lesson-timer"
       >
@@ -91,7 +88,7 @@ export function LessonTimer() {
       {open && (
         <div class="menu timer-menu" role="dialog" aria-label={t('Lesson timer')}>
           <TimerSettings />
-          <button class="link-btn" onClick={() => (startedAt.value = Date.now())}>
+          <button class="link-btn" onClick={() => session.startClock()}>
             {t('Start again from now')}
           </button>
         </div>

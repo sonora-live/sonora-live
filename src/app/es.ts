@@ -503,8 +503,8 @@ export const ES: Record<string, string> = {
     'Clases de música a distancia que suenan como en persona. Vídeo de igual a igual, sonido puro del instrumento y MIDI en ambos sentidos, en el navegador. Gratis y de código abierto (MIT).',
   'Version {version}': 'Versión {version}',
   'Source on GitHub': 'Código en GitHub',
-  'No account, no server in the middle, no recording. Audio, video, chat, files and MIDI travel directly between the browsers, encrypted (DTLS-SRTP). The short handshake that lets you find each other passes through public rendezvous servers, encrypted with a key made from the room code. Your preferences stay in this browser.':
-    'Sin cuenta, sin servidor intermedio, sin grabación. El audio, el vídeo, el chat, los archivos y el MIDI viajan directamente entre los navegadores, cifrados (DTLS-SRTP). El breve saludo inicial con el que los dispositivos se encuentran pasa por servidores de encuentro públicos, cifrado con una clave derivada del código de la sala. Tus preferencias se quedan en este navegador.',
+  'No account. Audio, video, chat, files and MIDI travel directly between the browsers, encrypted (DTLS-SRTP); where a network allows no direct path, through a relay that cannot read them. The short handshake that lets you find each other passes through public rendezvous servers, encrypted with a key made from the room code. Recordings, your library and your preferences stay on this device, and everyone in the lesson is told while someone records.':
+    'Sin cuenta. El audio, el vídeo, el chat, los archivos y el MIDI viajan directamente entre los navegadores, cifrados (DTLS-SRTP); si una red no permite ningún camino directo, pasan por un relé que no puede leerlos. El breve saludo inicial con el que los dispositivos se encuentran pasa por servidores de encuentro públicos, cifrado con una clave derivada del código de la sala. Las grabaciones, tu biblioteca y tus preferencias se quedan en este dispositivo, y se avisa a todos cuando alguien graba la clase.',
   Credits: 'Créditos',
   'Built-in piano: the Splendid Grand Piano (Steinway, public domain samples by Akai, remastered by the SFZ Instruments project) · Fonts: Instrument Serif and Instrument Sans (SIL Open Font License) · Emoji picker: emoji-picker-element · Icons: Lucide':
     'Piano integrado: Splendid Grand Piano (Steinway, muestras de dominio público de Akai, remasterizadas por el proyecto SFZ Instruments) · Fuentes: Instrument Serif e Instrument Sans (SIL Open Font License) · Selector de emojis: emoji-picker-element · Iconos: Lucide',
@@ -562,8 +562,10 @@ export const ES: Record<string, string> = {
   'They open the link, or type the code on Sonora Live, and appear here.':
     'Abre el enlace, o escribe el código en Sonora Live, y aparece aquí.',
   'To watch: a parent, a guest': 'Para mirar: un familiar, un invitado',
-  'With this link they watch and listen, without being asked to play. (To film the keys with a phone: “A phone as a camera”, in Settings, under Video.)':
-    'Con este enlace se puede ver y escuchar, sin que se pida tocar. (Para filmar el teclado con un móvil: «Un móvil como cámara», en «Ajustes», en la pestaña «Vídeo».)',
+  'With this link they watch and listen, without being asked to play.':
+    'Con este enlace se puede ver y escuchar, sin que se pida tocar.',
+  '(To film the keys with a phone: “A phone as a camera”, in Settings, under Video.)':
+    '(Para filmar el teclado con un móvil: «Un móvil como cámara», en «Ajustes», en la pestaña «Vídeo».)',
   'Copy the link to watch': 'Copiar el enlace para mirar',
   'Waiting for the musicians': 'Esperando a los músicos',
   'Invite your student or your teacher': 'Invita a tu alumno o a tu profesor',
@@ -758,8 +760,6 @@ export const ES: Record<string, string> = {
   'Save it': 'Guardarla',
   Discard: 'Descartar',
   Recording: 'Grabación',
-  '720p · about 1.2 GB an hour': '720p · unos 1,2 GB por hora',
-  '1080p · about 2.3 GB an hour': '1080p · unos 2,3 GB por hora',
   'Kept on this device for two weeks, in case a file needs saving again:':
     'Se conservan en este dispositivo durante dos semanas, por si hay que volver a guardar un archivo:',
   '1 sound file': '1 archivo de sonido',

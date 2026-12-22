@@ -2,7 +2,8 @@
 //
 //   sheet   null ⇄ one of the sheets: opening one replaces the other. The sound sheet carries the person it is
 //           about, and closes when they leave.
-//   menu    null ⇄ one of the bar's menus, the question before leaving among them. A sheet that opens closes it.
+//   menu    null ⇄ one of the menus: the bar's, the question before leaving among them, and the lesson timer's. A
+//           sheet that opens closes it.
 //   panel   null ⇄ 'chat' ⇄ 'sound': the side panel, and its tab. The chat is on screen in 'chat' only.
 //
 // Leaving the lesson closes all of it (closeAll); the panel comes back as it was kept in the settings.
@@ -36,7 +37,7 @@ export function closeSheetOfOthers(here: readonly string[]): void {
 }
 
 /** 'sound', 'rec': under their own button; 'sound-more', 'rec-more': the same, opened from More (small screens) */
-export type MenuName = 'sound' | 'sound-more' | 'more' | 'rec' | 'rec-more' | 'leave';
+export type MenuName = 'sound' | 'sound-more' | 'more' | 'rec' | 'rec-more' | 'leave' | 'timer';
 export const menu = signal<MenuName | null>(null);
 /** open this menu, or close it when it is the open one */
 export const toggleMenu = (m: MenuName) => (menu.value = menu.peek() === m ? null : m);

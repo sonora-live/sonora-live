@@ -208,6 +208,11 @@ export function SelfPip() {
       onPointerMove={(e) => {
         const st = start.current;
         if (!st) return;
+        // the button is up already (a menu took the release: Control and a click on a Mac)
+        if (!(e.buttons & 1)) {
+          start.current = null;
+          return setDrag(null);
+        }
         const dx = e.clientX - st.px;
         const dy = e.clientY - st.py;
         if (!drag && Math.hypot(dx, dy) < 6) return;

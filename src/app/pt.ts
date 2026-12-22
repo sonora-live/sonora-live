@@ -503,8 +503,8 @@ export const PT: Record<string, string> = {
     'Aulas de música a distância que soam como na mesma sala. Vídeo ponto a ponto, som puro do instrumento e MIDI nos dois sentidos, no navegador. Gratuito e de código aberto (MIT).',
   'Version {version}': 'Versão {version}',
   'Source on GitHub': 'Código-fonte no GitHub',
-  'No account, no server in the middle, no recording. Audio, video, chat, files and MIDI travel directly between the browsers, encrypted (DTLS-SRTP). The short handshake that lets you find each other passes through public rendezvous servers, encrypted with a key made from the room code. Your preferences stay in this browser.':
-    'Sem conta, sem servidor no meio, sem gravação. Áudio, vídeo, chat, arquivos e MIDI viajam direto entre os navegadores, criptografados (DTLS-SRTP). A breve troca inicial que permite vocês se encontrarem passa por servidores de encontro públicos, criptografada com uma chave gerada a partir do código da sala. Suas preferências ficam neste navegador.',
+  'No account. Audio, video, chat, files and MIDI travel directly between the browsers, encrypted (DTLS-SRTP); where a network allows no direct path, through a relay that cannot read them. The short handshake that lets you find each other passes through public rendezvous servers, encrypted with a key made from the room code. Recordings, your library and your preferences stay on this device, and everyone in the lesson is told while someone records.':
+    'Sem conta. Áudio, vídeo, chat, arquivos e MIDI viajam direto entre os navegadores, criptografados (DTLS-SRTP); quando uma rede não permite nenhum caminho direto, passam por um relay que não consegue lê-los. A breve troca inicial que permite vocês se encontrarem passa por servidores de encontro públicos, criptografada com uma chave gerada a partir do código da sala. As gravações, sua biblioteca e suas preferências ficam neste dispositivo, e todos são avisados quando alguém grava a aula.',
   Credits: 'Créditos',
   'Built-in piano: the Splendid Grand Piano (Steinway, public domain samples by Akai, remastered by the SFZ Instruments project) · Fonts: Instrument Serif and Instrument Sans (SIL Open Font License) · Emoji picker: emoji-picker-element · Icons: Lucide':
     'Piano integrado: o Splendid Grand Piano (Steinway, samples de domínio público da Akai, remasterizados pelo projeto SFZ Instruments) · Fontes: Instrument Serif e Instrument Sans (SIL Open Font License) · Seletor de emojis: emoji-picker-element · Ícones: Lucide',
@@ -562,8 +562,10 @@ export const PT: Record<string, string> = {
   'They open the link, or type the code on Sonora Live, and appear here.':
     'A pessoa abre o link, ou digita o código no Sonora Live, e aparece aqui.',
   'To watch: a parent, a guest': 'Para assistir: pais, convidados',
-  'With this link they watch and listen, without being asked to play. (To film the keys with a phone: “A phone as a camera”, in Settings, under Video.)':
-    'Com este link, a pessoa assiste e ouve, sem ser chamada para tocar. (Para filmar as teclas com um celular: “Um celular como câmera”, em “Ajustes”, na aba “Vídeo”.)',
+  'With this link they watch and listen, without being asked to play.':
+    'Com este link, a pessoa assiste e ouve, sem ser chamada para tocar.',
+  '(To film the keys with a phone: “A phone as a camera”, in Settings, under Video.)':
+    '(Para filmar as teclas com um celular: “Um celular como câmera”, em “Ajustes”, na aba “Vídeo”.)',
   'Copy the link to watch': 'Copiar o link para assistir',
   'Waiting for the musicians': 'Aguardando os músicos',
   'Invite your student or your teacher': 'Convide seu aluno ou seu professor',
@@ -757,8 +759,6 @@ export const PT: Record<string, string> = {
   'Save it': 'Salvar',
   Discard: 'Descartar',
   Recording: 'Gravação',
-  '720p · about 1.2 GB an hour': '720p · cerca de 1,2 GB por hora',
-  '1080p · about 2.3 GB an hour': '1080p · cerca de 2,3 GB por hora',
   'Kept on this device for two weeks, in case a file needs saving again:':
     'Guardados neste aparelho por duas semanas, caso precise salvar um arquivo de novo:',
   '1 sound file': '1 arquivo de som',

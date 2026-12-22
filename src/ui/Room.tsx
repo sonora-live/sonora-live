@@ -427,7 +427,7 @@ function ControlBar() {
   useEffect(() => {
     if (!open) return;
     const close = (e: PointerEvent) => {
-      if (!(e.target as HTMLElement).closest('.menu, .ctl')) menu.value = null;
+      if (!(e.target as HTMLElement).closest('.menu, .ctl, .timer-chip')) menu.value = null;
     };
     window.addEventListener('pointerdown', close);
     return () => window.removeEventListener('pointerdown', close);
@@ -701,6 +701,7 @@ function ControlBar() {
                     menu.value = null;
                     openSettings('audio');
                   }}
+                  data-testid="more-settings"
                 >
                   <Settings />
                   <span>

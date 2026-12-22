@@ -2,6 +2,7 @@ import { Copy, Eye, Lock, LockOpen, Minus, Plus, Share2, Users } from 'lucide-pr
 import { HostSection } from './Host.tsx';
 import { session } from '../app/session.ts';
 import { update } from '../app/settings.ts';
+import { isMobile } from '../app/platform.ts';
 import { prettyCode } from '../net/code.ts';
 import { Qr, Sheet, ToggleRow } from './common.tsx';
 import { sheet } from './state.ts';
@@ -55,9 +56,10 @@ export function ShareSheet() {
           <Qr text={watchLink} />
           <div style="display:grid;gap:10px;flex:1;min-width:220px">
             <p class="lead" style="margin:0">
-              {t(
-                'With this link they watch and listen, without being asked to play. (To film the keys with a phone: “A phone as a camera”, in Settings, under Video.)',
-              )}
+              {t('With this link they watch and listen, without being asked to play.')}
+              {/* (a phone or a tablet has no such setting) */}
+              {!isMobile &&
+                ` ${t('(To film the keys with a phone: “A phone as a camera”, in Settings, under Video.)')}`}
             </p>
             <div class="code-actions">
               <button class="btn" onClick={() => void copyLink(code, true)}>
