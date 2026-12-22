@@ -3,6 +3,7 @@
 // least recently used go first past a size budget.
 
 import { signal } from '@preact/signals';
+import { lazy } from './lazy.ts';
 
 export type LibKind = 'track' | 'score';
 
@@ -33,8 +34,7 @@ function open(): Promise<IDBDatabase> {
   });
 }
 
-let db: Promise<IDBDatabase> | null = null;
-const conn = () => (db ??= open());
+const conn = lazy(open);
 
 function tx<T>(stores: string[], mode: IDBTransactionMode, f: (t: IDBTransaction) => IDBRequest<T> | void): Promise<T> {
   return conn().then(
@@ -64,7 +64,11 @@ export async function refreshLibrary(): Promise<void> {
 const sameFile = (a: { name: string; size: number; kind: LibKind }, b: typeof a) =>
   a.kind === b.kind && a.name === b.name && a.size === b.size;
 
-/** Keep a file (or, already kept, mark it used now). */
+/** the files opened from here: what is in them is what is kept */
+const own = new WeakSet<Blob>();
+
+/** Keep a file. One with the name and size of one kept is its new version (an exported score often has both): it takes
+ * its place. */
 export async function keep(kind: LibKind, name: string, blob: Blob): Promise<void> {
   if (!blob.size || blob.size > LIBRARY_BUDGET / 4) return;
   try {
@@ -72,7 +76,10 @@ export async function keep(kind: LibKind, name: string, blob: Blob): Promise<voi
     const now = Date.now();
     const known = libraryItems.peek().find((x) => sameFile(x, { kind, name, size: blob.size }));
     if (known) {
-      await tx(['items'], 'readwrite', (t) => t.objectStore('items').put({ ...known, used: now }));
+      await tx(['items', 'blobs'], 'readwrite', (t) => {
+        t.objectStore('items').put({ ...known, used: now });
+        if (!own.has(blob)) t.objectStore('blobs').put(blob, known.id);
+      });
     } else {
       const item: LibItem = {
         id: `${kind}-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
@@ -102,7 +109,9 @@ export async function fetchItem(item: LibItem): Promise<File | null> {
     if (!blob) return null;
     await tx(['items'], 'readwrite', (t) => t.objectStore('items').put({ ...item, used: Date.now() }));
     void refreshLibrary();
-    return new File([blob], item.name, { type: item.mime || blob.type });
+    const file = new File([blob], item.name, { type: item.mime || blob.type });
+    own.add(file);
+    return file;
   } catch {
     return null;
   }

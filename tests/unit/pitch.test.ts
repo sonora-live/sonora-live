@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectPitch, nearestNote } from '../../src/media/pitch.ts';
+import { detectPitch, nearestNote, Steady } from '../../src/media/pitch.ts';
 
 const rate = 48000;
 /** A tone with harmonics (like an instrument), `n` samples. */
@@ -43,5 +43,27 @@ describe('nearest note', () => {
     expect(nearestNote(445)).toEqual({ midi: 69, cents: 19.6 });
     expect(nearestNote(261.63).midi).toBe(60);
     expect(nearestNote(442, 442)).toEqual({ midi: 69, cents: 0 });
+  });
+});
+
+describe('the tuner’s needle', () => {
+  const a = { hz: 440, clarity: 0.95 };
+
+  it('shows a note at once, and is not moved by one wrong reading', () => {
+    const s = new Steady();
+    expect(s.hear(a, 0)).toBe(440);
+    s.hear({ ...a, hz: 441 }, 80);
+    expect(s.hear({ ...a, hz: 220 }, 160)).toBe(440);
+    expect(s.hear({ ...a, hz: 442 }, 240)).toBe(441);
+  });
+
+  it('keeps the note through a short gap, and lets it go after a longer one, on a fast screen or a slow one', () => {
+    const s = new Steady();
+    s.hear(a, 0);
+    expect(s.hear(null, 300)).toBe(440);
+    expect(s.hear({ hz: 100, clarity: 0.3 }, 340)).toBe(440);
+    expect(s.hear(null, 400)).toBeNull();
+    // the next note is not mixed with the one before
+    expect(s.hear({ ...a, hz: 220 }, 480)).toBe(220);
   });
 });

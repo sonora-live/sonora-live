@@ -21,7 +21,7 @@ import { session } from '../app/session.ts';
 import { settings, update, updateMidi } from '../app/settings.ts';
 import { t } from '../app/i18n.ts';
 import { MAX_BPM, MIN_BPM, tapTempo, type MetronomeSetup } from '../media/metronome-core.ts';
-import { detectPitch, nearestNote } from '../media/pitch.ts';
+import { detectPitch, LISTEN_EVERY_MS, nearestNote, Steady } from '../media/pitch.ts';
 import { engine } from '../media/engine.ts';
 import { BackingPlayer } from './BackingTrack.tsx';
 import { ScorePicker, scoreHidden, scoreShown } from './Score.tsx';
@@ -380,12 +380,15 @@ const REFERENCES = [415, 430, 432, 435, 438, 440, 441, 442, 443, 444, 446];
 function TunerPanel() {
   const a4 = settings.value.tunerA4;
   const mic = session.media.audio.value;
-  const [reading, setReading] = useState<{ midi: number; cents: number; hz: number } | null>(null);
+  const [hz, setHz] = useState<number | null>(null);
+  const reading = hz === null ? null : nearestNote(hz, a4);
   /** the microphone could not be opened for the tuner (blocked, or none) */
   const [noMic, setNoMic] = useState(false);
   useEffect(() => {
     let alive = true;
     let stop = () => {};
+    // (what was heard through another microphone is over)
+    setHz(null);
     const listen = (track: MediaStreamTrack, own: boolean) => {
       const ctx = engine.ensure();
       if (!ctx || !alive) {
@@ -397,30 +400,21 @@ function TunerPanel() {
       an.fftSize = 4096;
       src.connect(an);
       const buf = new Float32Array(an.fftSize);
-      const recent: number[] = [];
+      const steady = new Steady();
       let frame = 0;
-      let quiet = 0;
-      const loop = () => {
+      let last = -Infinity;
+      let was: number | null = null;
+      const loop = (now: number) => {
         frame = requestAnimationFrame(loop);
+        if (now - last < LISTEN_EVERY_MS) return;
+        last = now;
         an.getFloatTimeDomainData(buf);
-        const p = detectPitch(buf, ctx.sampleRate, 40, 2100);
-        if (!p || p.clarity < 0.8) {
-          // a short gap keeps the last note; a longer one clears it
-          if (++quiet > 20) {
-            recent.length = 0;
-            setReading(null);
-          }
-          return;
-        }
-        quiet = 0;
-        recent.push(p.hz);
-        if (recent.length > 5) recent.shift();
-        const sorted = [...recent].sort((x, y) => x - y);
-        const hz = sorted[sorted.length >> 1];
-        const n = nearestNote(hz, settings.peek().tunerA4);
-        setReading({ ...n, hz });
+        const hz = steady.hear(detectPitch(buf, ctx.sampleRate, 40, 2100), now);
+        if (hz === was) return;
+        was = hz;
+        setHz(hz);
       };
-      loop();
+      loop(performance.now());
       stop = () => {
         cancelAnimationFrame(frame);
         src.disconnect();
@@ -497,7 +491,7 @@ function TunerPanel() {
                 {cents > 0 ? '+' : ''}
                 {cents.toFixed(0)}¢
               </b>
-              <small>{reading.hz.toFixed(1)} Hz</small>
+              <small>{hz!.toFixed(1)} Hz</small>
             </>
           ) : (
             <small class="muted">

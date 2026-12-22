@@ -1,0 +1,54 @@
+// The tracks and scores kept on this device for next week.
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeIndexedDb } from './fake-idb.ts';
+
+const db = fakeIndexedDb();
+let lib: typeof import('../../src/media/library.ts');
+
+const pdf = (text: string) => new File([text], 'Etude.pdf', { type: 'application/pdf' });
+const kept = async () => (await lib.fetchItem(lib.libraryItems.value[0]))!.text();
+
+beforeEach(async () => {
+  db.refused = false;
+  for (const m of db.stores.values()) m.clear();
+  vi.resetModules();
+  lib = await import('../../src/media/library.ts');
+});
+
+describe('the library', () => {
+  it('gives back the newest version of a score, though it has the name and the size of the one before', async () => {
+    await lib.keep('score', 'Etude.pdf', pdf('bars 1-8'));
+    await lib.keep('score', 'Etude.pdf', pdf('bars 9-9'));
+    expect(lib.libraryItems.value).toHaveLength(1);
+    expect(await kept()).toBe('bars 9-9');
+  });
+
+  it('does not write a file again that was opened from it', async () => {
+    await lib.keep('score', 'Etude.pdf', pdf('bars 1-8'));
+    const [blobs] = [...db.stores].filter(([k]) => k.endsWith('/blobs')).map(([, m]) => m);
+    const [was] = blobs.values();
+    const f = (await lib.fetchItem(lib.libraryItems.value[0]))!;
+    await lib.keep('score', f.name, f);
+    expect([...blobs.values()]).toEqual([was]);
+    expect([...blobs.values()][0]).toBe(was);
+  });
+
+  it('works again after the browser refused its storage once', async () => {
+    db.refused = true;
+    await lib.keep('score', 'Etude.pdf', pdf('bars 1-8'));
+    expect(lib.libraryItems.value).toEqual([]);
+    db.refused = false;
+    await lib.keep('score', 'Etude.pdf', pdf('bars 1-8'));
+    expect(await kept()).toBe('bars 1-8');
+  });
+});
+
+describe('how long a backing track may be', () => {
+  it('follows the memory it takes once it is decoded: less on a phone', async () => {
+    const { maxTrackMinutes } = await import('../../src/media/track-length.ts');
+    expect(maxTrackMinutes(true, undefined)).toBe(15);
+    expect(maxTrackMinutes(false, 8)).toBe(40);
+    expect(maxTrackMinutes(false, 2)).toBeLessThan(40);
+  });
+});

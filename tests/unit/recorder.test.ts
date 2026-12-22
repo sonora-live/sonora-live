@@ -5,7 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signal } from '@preact/signals';
 
-const h = vi.hoisted(() => {
+const h = await vi.hoisted(async () => {
+  const { fakeIndexedDb } = await import('./fake-idb.ts');
   const g = globalThis as Record<string, any>;
   const h = {
     /** files given to the browser */
@@ -13,7 +14,12 @@ const h = vi.hoisted(() => {
     toasts: [] as { title: string; body?: string }[],
     recorders: [] as any[],
     /** the disk is full */
-    full: false,
+    get full(): boolean {
+      return this.db.full;
+    },
+    set full(full: boolean) {
+      this.db.full = full;
+    },
     /** the encoder cannot start; never says that it stopped */
     noEncoder: false,
     mute: false,
@@ -21,7 +27,7 @@ const h = vi.hoisted(() => {
     noOpfs: false,
     left: 1e12,
     disk: null as any,
-    db: new Map<string, Map<string, unknown>>(),
+    db: fakeIndexedDb(),
     locks: null as any,
     onclick: null as null | (() => void),
   };
@@ -126,49 +132,6 @@ const h = vi.hoisted(() => {
     }
   }
   h.disk = new Dir();
-
-  // the database: a full disk ends a transaction with an abort, and nothing else
-  g.IDBKeyRange = { bound: (a: string, b: string) => ({ a, b }) };
-  const inside = (r: any, k: string) => (typeof r === 'string' ? k === r : !r || (k >= r.a && k <= r.b));
-  const db = {
-    createObjectStore: (n: string) => h.db.set(n, new Map()),
-    transaction(name: string, mode: string) {
-      const t: any = { error: null };
-      const m = h.db.get(name)!;
-      let result: unknown;
-      const req = { get result() { return result; } }; // prettier-ignore
-      const act = (f: () => unknown) => {
-        queueMicrotask(() => {
-          if (h.full && mode === 'readwrite') {
-            t.error = new Error('QuotaExceededError');
-            return t.onabort?.();
-          }
-          result = f();
-          t.oncomplete?.();
-        });
-        return req;
-      };
-      const all = (r: any, n = Infinity) => [...m].filter(([k]) => inside(r, k)).sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, n); // prettier-ignore
-      t.objectStore = () => ({
-        put: (v: any, k?: string) => act(() => m.set(k ?? v.id, name === 'meta' ? structuredClone(v) : v)),
-        get: (k: string) => act(() => m.get(k)),
-        getAll: (r?: any, n?: number) => act(() => all(r, n).map(([, v]) => v)),
-        getAllKeys: () => act(() => all(null).map(([k]) => k)),
-        delete: (r: any) => act(() => all(r).forEach(([k]) => m.delete(k))),
-      });
-      return t;
-    },
-  };
-  g.indexedDB = {
-    open() {
-      const r: any = { result: db };
-      queueMicrotask(() => {
-        if (!h.db.size) r.onupgradeneeded?.();
-        r.onsuccess?.();
-      });
-      return r;
-    },
-  };
 
   // the locks of all the tabs
   h.locks = {
@@ -321,7 +284,7 @@ beforeEach(() => {
 afterEach(() => {
   crash();
   h.disk.m.clear();
-  h.db.clear();
+  for (const m of h.db.stores.values()) m.clear();
   vi.useRealTimers();
 });
 
@@ -441,7 +404,7 @@ describe('when something goes wrong', () => {
     const { rec } = await tab();
     expect(await rec.start()).toBe(true);
     await wait(3000);
-    expect(h.db.get('parts')!.size).toBe(3);
+    expect(h.db.stores.get('sonora-recordings/parts')!.size).toBe(3);
     h.full = true;
     await wait(2000);
     expect(rec.state.value).toBe('idle');
@@ -461,7 +424,7 @@ describe('when something goes wrong', () => {
     expect(await text(0)).toBe(pieces(4, false) + ' ');
     expect(next.rec.kept.value.map((k) => k.saved)).toEqual([true]);
     await next.rec.remove(next.rec.kept.value[0]);
-    expect(h.db.get('parts')!.size + h.db.get('meta')!.size).toBe(0);
+    expect(h.db.stores.get('sonora-recordings/parts')!.size + h.db.stores.get('sonora-recordings/meta')!.size).toBe(0);
   });
 
   it('an encoder that stops by itself: what it gave is saved, and the person told', async () => {

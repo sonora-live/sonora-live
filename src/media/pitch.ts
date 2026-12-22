@@ -65,3 +65,32 @@ export function nearestNote(hz: number, a4 = 440): { midi: number; cents: number
   const midi = Math.round(exact);
   return { midi, cents: Math.round((exact - midi) * 1000) / 10 };
 }
+
+/** The tuner listens again this often (ms). It listens to 85 ms at a time: more often would hear the same sound again,
+ * and each time is millions of multiplications, next to a lesson. */
+export const LISTEN_EVERY_MS = 80;
+/** a pitch less clear than this is a noise, or a note beginning */
+const CLEAR = 0.8;
+/** a gap this long clears the note shown; a shorter one keeps it (a new bow, a breath) */
+const QUIET_MS = 350;
+
+/** A steady needle from what is heard one moment after another. */
+export class Steady {
+  private recent: number[] = [];
+  private heard = -Infinity;
+  private shown: number | null = null;
+
+  /** What was heard at time `now` (ms); returns the pitch to show (Hz), or null for none. */
+  hear(p: Pitch | null, now: number): number | null {
+    if (p && p.clarity >= CLEAR) {
+      this.heard = now;
+      this.recent = [...this.recent.slice(-2), p.hz];
+      // the middle one: one wrong reading (an octave off, as a note begins) does not move it
+      this.shown = [...this.recent].sort((a, b) => a - b)[this.recent.length >> 1];
+    } else if (now - this.heard > QUIET_MS) {
+      this.recent = [];
+      this.shown = null;
+    }
+    return this.shown;
+  }
+}
