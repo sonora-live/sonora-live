@@ -96,7 +96,7 @@ describe('automatic level: the hard cases', () => {
   });
 
   it('holds while the others play (their leftover echo is not brought up)', () => {
-    const l = new Leveler(SR, 1);
+    const l = new Leveler(SR, 0);
     l.far = true;
     run(l, 10, () => 0.02);
     expect(l.gain).toBeLessThanOrEqual(1.0001);

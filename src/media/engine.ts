@@ -122,6 +122,9 @@ class AudioEngine {
   readonly echo = signal<EchoStats | null>(null);
   /** the automatic level's gain now (dB), null when it does not run */
   readonly levelDb = signal<number | null>(null);
+  /** the gain it last found for a microphone: its work is done elsewhere when the metronome starts, or a track is
+   * opened, and it goes on from there (the others would hear a quiet microphone fade, and come back in ten seconds) */
+  private found: { mic: string; gainDb: number } | null = null;
   /** the worklets are loaded (noise reduction for someone's sound can be set up) */
   readonly loaded = signal(false);
 
@@ -303,6 +306,7 @@ class AudioEngine {
     }
     if (!this.loaded.peek() || !this.ctx || !this.out || !this.voices) {
       void this.load();
+      if (this.levels(track, want)) return this.chain!.output;
       this.dropChain();
       return track;
     }
@@ -311,6 +315,7 @@ class AudioEngine {
       // asked for, not waited for: before a tap it may not come for minutes. What is in place is kept through a
       // short interruption; afterwards, the microphone itself rather than silence from a stopped context
       if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+      if (this.levels(track, want)) return this.chain!.output;
       const c = this.chain;
       if (c && !c.frames && c.track === track && this.state.peek() === 'running') return c.output;
       this.dropChain();
@@ -328,7 +333,7 @@ class AudioEngine {
         c.level.disconnect();
         this.levelDb.value = null;
       }
-      c.level = want.level ? this.levelNode(ctx, c.channels ?? 1) : null;
+      c.level = want.level ? this.levelNode(ctx, c.channels ?? 1, track) : null;
       if (c.level) c.aec.connect(c.level).connect(c.dest);
       else c.aec.connect(c.dest);
       c.want = { ...want };
@@ -367,7 +372,7 @@ class AudioEngine {
     }
     let level: AudioWorkletNode | null = null;
     if (want.level) {
-      level = this.levelNode(ctx, channels);
+      level = this.levelNode(ctx, channels, track);
       head.connect(level);
       head = level;
     }
@@ -381,6 +386,12 @@ class AudioEngine {
     this.path.value = 'context';
     for (const v of this.heard.values()) this.listen(v);
     return output;
+  }
+
+  /** The level is at work on this microphone's frames, and is wanted: until the audio context can do that and more, it
+   * goes on. */
+  private levels(track: MediaStreamTrack, want: MicChain): boolean {
+    return !!this.chain?.frames && this.chain.track === track && want.level;
   }
 
   /** The cancellers' node: the module compiled here when the browser can hand it over, else the bytes. */
@@ -411,18 +422,31 @@ class AudioEngine {
     }
   }
 
-  private levelNode(ctx: AudioContext, channels: number): AudioWorkletNode {
+  private levelNode(ctx: AudioContext, channels: number, track: MediaStreamTrack): AudioWorkletNode {
     const lv = new AudioWorkletNode(ctx, 'sonora-level', {
       numberOfInputs: 1,
       numberOfOutputs: 1,
       outputChannelCount: [channels],
       channelCount: channels,
       channelCountMode: 'explicit',
+      processorOptions: { gainDb: this.gainFor(track) },
     });
-    lv.port.onmessage = (e: MessageEvent<{ gainDb: number }>) => (this.levelDb.value = e.data.gainDb);
+    lv.port.onmessage = (e: MessageEvent<{ gainDb: number }>) => {
+      if (this.chain?.level === lv) this.levelled(track, e.data.gainDb);
+    };
     lv.port.postMessage({ far: this.far });
     lv.onprocessorerror = () => this.broke('automatic level');
     return lv;
+  }
+
+  private levelled(track: MediaStreamTrack, gainDb: number): void {
+    this.levelDb.value = gainDb;
+    this.found = { mic: nameOf(track), gainDb };
+  }
+
+  /** Where the level starts for this microphone (undefined: it is new). */
+  private gainFor(track: MediaStreamTrack): number | undefined {
+    return this.found?.mic === nameOf(track) ? this.found.gainDb : undefined;
   }
 
   /** The others are playing (or not): the automatic level holds its gain meanwhile. */
@@ -442,8 +466,10 @@ class AudioEngine {
     const proc = new g.MediaStreamTrackProcessor!({ track: input });
     const gen = new g.MediaStreamTrackGenerator!({ kind: 'audio' });
     const worker = new LevelWorker();
-    worker.onmessage = (e: MessageEvent<{ gainDb: number }>) => (this.levelDb.value = e.data.gainDb);
-    worker.postMessage({ readable: proc.readable, writable: gen.writable }, [
+    worker.onmessage = (e: MessageEvent<{ gainDb: number }>) => {
+      if (this.chain?.frames?.worker === worker) this.levelled(track, e.data.gainDb);
+    };
+    worker.postMessage({ readable: proc.readable, writable: gen.writable, gainDb: this.gainFor(track) }, [
       proc.readable as unknown as Transferable,
       gen.writable as unknown as Transferable,
     ]);
@@ -604,6 +630,9 @@ class AudioEngine {
 }
 
 export const engine = new AudioEngine();
+
+/** Which microphone this is (the default one may be another later, by the same id). */
+const nameOf = (mic: MediaStreamTrack) => `${mic.getSettings().deviceId ?? ''} ${mic.label}`;
 
 /** A processing node that is no longer used: told to stop (otherwise it may keep running, and its memory). */
 function stopNode(n: AudioNode): void {

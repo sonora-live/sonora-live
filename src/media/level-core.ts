@@ -40,9 +40,10 @@ export class Leveler {
   private t = 0;
   private readonly rate: number;
 
-  constructor(sampleRate: number, startGain = dbToGain(6)) {
+  /** `gainDb`: where it starts (what was found for this microphone before, or a little up). */
+  constructor(sampleRate: number, gainDb = 6) {
     this.rate = sampleRate;
-    this.gain = startGain;
+    this.gain = dbToGain(gainDb);
   }
 
   /** Process one block in place, `channels` arrays of the same length. */

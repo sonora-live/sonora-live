@@ -375,8 +375,14 @@ export class Room {
     return leaderOf(members.filter((m) => m.id === this.self.id || this.hooks.reaches(m.id)));
   }
 
-  /** members plus admitted newcomers still connecting */
-  private headcount(): number {
+  /** Is this newcomer let in (by one of us), and on their way? Then everyone here takes their connection. */
+  expects(id: string): boolean {
+    this.forgetPending();
+    return this.pending.has(id);
+  }
+
+  /** How many places are taken by others than `id`: members, and admitted newcomers still connecting. */
+  private taken(id: string): number {
     this.forgetPending();
     // a person's extra cameras are theirs: they take no place in the room
     const ids = new Set(
@@ -386,6 +392,7 @@ export class Room {
         .map((m) => m.id),
     );
     for (const [id, p] of this.pending) if (!p.info?.of) ids.add(id);
+    ids.delete(id);
     return ids.size;
   }
 
@@ -476,8 +483,8 @@ export class Room {
     const reloaded = this.reloaded(info);
     const policy = this.hooks.policy();
     const ownerHere = !!info.of && members.some((x) => x.id === info.of);
-    const full =
-      policy.locked && this.headcount() >= policy.limit && !isMember && !ownerHere && !this.pending.has(info.id);
+    // (someone who was let in, left on the way and comes again has no right to a place that was given to another)
+    const full = policy.locked && !isMember && !ownerHere && this.taken(info.id) >= policy.limit;
     // a member that reloaded is not the leader any more (its old connection may still look alive here)
     const leader = this.leader(reloaded ? members.filter((x) => x.id !== info.id) : members);
     if (leader?.id !== this.self.id) {

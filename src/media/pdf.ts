@@ -10,8 +10,9 @@ export interface ScoreDoc {
   aspect(page: number): number;
   /** measure a page: aspect() is exact afterwards */
   measure(page: number): Promise<void>;
-  /** draw page `page` (0-based) `width` CSS pixels wide into `canvas` (false: something else was drawn there since) */
-  render(page: number, canvas: HTMLCanvasElement, width: number): Promise<boolean>;
+  /** draw page `page` (0-based) `width` CSS pixels wide into `canvas` (false: something else was drawn there since),
+   * with `ratio` pixels for each (unless it is given: as sharp as the screen) */
+  render(page: number, canvas: HTMLCanvasElement, width: number, ratio?: number): Promise<boolean>;
   close(): void;
 }
 
@@ -74,12 +75,12 @@ export async function pdfDoc(doc: PdfPages, close: () => void): Promise<ScoreDoc
     async measure(i) {
       await page(i);
     },
-    async render(i, canvas, width) {
+    async render(i, canvas, width, ratio) {
       const { mine, current } = claim(canvas);
       const p = await page(i);
       if (!current()) return false;
       const { width: w, height: h } = p.getViewport({ scale: 1 });
-      const vp = p.getViewport({ scale: (width * pixelRatio(width, (width * h) / w)) / w });
+      const vp = p.getViewport({ scale: (width * (ratio ?? pixelRatio(width, (width * h) / w))) / w });
       // drawn off screen, then swapped in: no blank flash while turning pages
       const off = document.createElement('canvas');
       off.width = Math.round(vp.width);
@@ -108,10 +109,10 @@ async function openImage(blob: Blob): Promise<ScoreDoc> {
     pages: 1,
     aspect: () => bmp.height / bmp.width,
     measure: async () => {},
-    async render(_page, canvas, width) {
+    async render(_page, canvas, width, ratio) {
       claim(canvas);
       const height = (width * bmp.height) / bmp.width;
-      const r = pixelRatio(width, height);
+      const r = ratio ?? pixelRatio(width, height);
       canvas.width = Math.round(width * r);
       canvas.height = Math.round(height * r);
       const g = canvas.getContext('2d')!;

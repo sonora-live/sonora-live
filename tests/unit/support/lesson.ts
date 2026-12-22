@@ -66,7 +66,7 @@ export class Person implements Someone {
       {
         createLink: async (info, initiator) => this.connect(info, initiator),
         acceptOffer: (from) => {
-          if (this.parts.vouchedFor(from)) return true;
+          if (this.room.expects(from) || this.parts.vouchedFor(from)) return true;
           const others = this.parts.members().filter((m) => m.id !== from).length;
           return !this.policy.locked || others + 1 < this.policy.limit;
         },

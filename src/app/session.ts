@@ -350,7 +350,7 @@ export class Session {
         createLink: (info, initiator) => this.connect(info, initiator),
         acceptOffer: (from) => {
           // in for one of us is in for all
-          if (this.parts.vouchedFor(from)) return true;
+          if (this.room.expects(from) || this.parts.vouchedFor(from)) return true;
           const p = this.policy.peek();
           const all = this.memberList();
           // someone's phone used as a camera takes no place in the room
@@ -1735,7 +1735,7 @@ export class Session {
 
   private onIncomingChat(m: ChatMessage): void {
     if (!this.chat.visible || document.hidden) {
-      chime('message');
+      if (settings.peek().joinSound) chime('message');
       bumpTitle();
       systemNotify(m.name, m.kind === 'file' ? t('Sent {file}', { file: m.file?.name ?? '' }) : (m.text ?? ''), 'chat');
     }

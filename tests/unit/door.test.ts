@@ -27,7 +27,8 @@ const inside = (v: Visitor) => v.session.phase.peek() === 'room' && v.session.ro
 /** the room as each of them sees it: everyone inside is connected to everyone inside, and to nobody else */
 const oneRoom = (all: Visitor[]) => {
   const names = all.filter(inside).map((v) => v.name);
-  return all.every((v) => (inside(v) ? v.sees(...names.filter((n) => n !== v.name)) : v.sees()));
+  const alone = (v: Visitor) => !v.session.peers.peek().some((p) => p.link === 'connected');
+  return all.every((v) => (inside(v) ? v.sees(...names.filter((n) => n !== v.name)) : alone(v)));
 };
 
 describe('a room for two', () => {
@@ -79,6 +80,28 @@ describe('a room for two', () => {
       await pass(60_000);
       expect(ana.sees('Cleo') && cleo.sees('Ana'), app.describe()).toBe(true);
       expect([ben.screen, dan.screen], app.describe()).toEqual(['room, knocking: nobody', 'room, knocking: nobody']);
+      App.over();
+    }
+  });
+
+  it('someone who was let in, and drops out on the way while it becomes one for two: inside or at the door, not half', async () => {
+    for (let i = 0; i < 40; i++) {
+      const [after, away] = [Math.floor(i / 10) * 200, 2000 + (i % 10) * 2000];
+      const app = new App();
+      app.brokers.latency = 100;
+      app.paths.latency = 200;
+      const [ana, ben] = await pair(app, { roomLimit: 3 });
+      const cleo = await comes(app, 'Cleo', ana.code);
+      await pass(after);
+      cleo.page.online = false;
+      ana.do((s) => s.setPolicy({ locked: true, limit: 2 }));
+      await pass(away);
+      cleo.page.online = true;
+      cleo.tell('window', 'online');
+      // (it took 25 s of "connecting" when the ones inside had let her in, and then refused her connections)
+      await app.until(() => cleo.session.roomPhase.peek() === 'knocking' || cleo.sees('Ana', 'Ben'), 15_000);
+      expect(oneRoom([ana, ben, cleo]), `${after} ms after, for ${away} ms\n${app.describe()}`).toBe(true);
+      expect(inside(ana) && inside(ben)).toBe(true);
       App.over();
     }
   });

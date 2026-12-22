@@ -49,6 +49,9 @@
   --spring: cubic-bezier(0.34, 1.4, 0.64, 1);
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
+  /* a phone held sideways: the camera's cutout is over the edge of the page */
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
   --chat-w: 360px;
   color-scheme: dark;
 }
@@ -590,7 +593,8 @@ a:hover {
   min-height: 100dvh;
   display: grid;
   grid-template-rows: auto 1fr auto;
-  padding: calc(18px + var(--safe-t)) clamp(16px, 4vw, 48px) calc(18px + var(--safe-b));
+  padding: calc(18px + var(--safe-t)) calc(clamp(16px, 4vw, 48px) + var(--safe-r)) calc(18px + var(--safe-b))
+    calc(clamp(16px, 4vw, 48px) + var(--safe-l));
   gap: 18px;
 }
 
@@ -1015,6 +1019,7 @@ a:hover {
     'stage chat'
     'music chat'
     'bar chat';
+  padding: 0 var(--safe-r) 0 var(--safe-l);
   overflow: hidden;
 }
 
@@ -2376,7 +2381,7 @@ a:hover {
 .toasts {
   position: fixed;
   z-index: 80;
-  right: 16px;
+  right: calc(16px + var(--safe-r));
   bottom: calc(96px + var(--safe-b));
   display: grid;
   gap: 8px;
@@ -4354,6 +4359,7 @@ kbd {
     inset: 0;
     z-index: 50;
     width: auto;
+    padding: 0 var(--safe-r) 0 var(--safe-l);
     border-left: 0;
     background: var(--bg);
     animation: sheetup 0.3s var(--ease);
@@ -4390,7 +4396,7 @@ kbd {
     width: 100%;
     max-height: 92dvh;
     border-radius: 26px 26px 0 0;
-    padding-bottom: var(--safe-b);
+    padding: 0 var(--safe-r) var(--safe-b) var(--safe-l);
     animation: sheetup 0.3s var(--ease);
   }
 

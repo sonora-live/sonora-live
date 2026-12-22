@@ -568,8 +568,8 @@ export const IT: Record<string, string> = {
   'They open the link, or type the code on Sonora Live, and appear here.':
     'Basta aprire il link, o scrivere il codice su Sonora Live, per comparire qui.',
   'To watch: a parent, a guest': 'Per guardare: un genitore, un ospite',
-  'With this link they watch and listen, without being asked to play. (To film the keys with a phone: “A phone as a camera”, under More.)':
-    'Con questo link si guarda e si ascolta, senza dover suonare. (Per riprendere la tastiera con un telefono: “Un telefono come videocamera”, sotto “Altro”.)',
+  'With this link they watch and listen, without being asked to play. (To film the keys with a phone: “A phone as a camera”, in Settings, under Video.)':
+    'Con questo link si guarda e si ascolta, senza dover suonare. (Per riprendere la tastiera con un telefono: “Un telefono come videocamera”, in “Impostazioni”, sotto “Video”.)',
   'Copy the link to watch': 'Copia il link per guardare',
   'Waiting for the musicians': 'In attesa dei musicisti',
   'Invite your student or your teacher': 'Invita il tuo allievo o il tuo insegnante',

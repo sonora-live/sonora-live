@@ -20,10 +20,10 @@ async function pair(like: Partial<Visitor['tab']> = {}, settings: Partial<Settin
   audioGlobals();
   prepare();
   const ana = await app.enter('Ana', '', { ...KNOWN, ...settings }, { AudioContext: FakeContext, ...like });
-  await app.enter('Ben', ana.code);
+  const ben = await app.enter('Ben', ana.code);
   await app.until(() => app.whole());
   await pass(1000);
-  return { ana, media: ana.session.media };
+  return { ana, ben, media: ana.session.media };
 }
 
 const processors = (kind: string) => FakeContext.nodes.filter((n) => n.kind === kind) as FakeWorkletNode[];
@@ -108,6 +108,101 @@ describe('a processor that fails', () => {
     expect(processors('sonora-level')).toHaveLength(1);
     // (every copy the worker read from is closed: only the microphone itself is open)
     expect(ana.tab.open).toHaveLength(1);
+  });
+});
+
+describe('“Join and message sounds”', () => {
+  it.each([true, false])('%s: a message, and someone who leaves', async (joinSound) => {
+    const { ana, ben } = await pair({}, { joinSound });
+    const bells = () => FakeContext.nodes.filter((n) => n.kind === 'Oscillator').length;
+    let before = bells();
+    ben.do((s) => s.sendChat('Again from bar 12?'));
+    await pass(1000);
+    expect(ana.chat.at(-1)).toBe('Ben: Again from bar 12?');
+    expect(bells() > before).toBe(joinSound);
+    before = bells();
+    ben.do((s) => s.leave());
+    await pass(10_000);
+    expect(bells() > before).toBe(joinSound);
+  });
+});
+
+/** Chrome: the automatic level works on the microphone's frames, in a worker (its messages, and a way to answer). */
+function frames() {
+  class Worker {
+    static all: Worker[] = [];
+    readonly page = thisPage();
+    told: { gainDb?: number }[] = [];
+    onmessage?: (e: { data: { gainDb: number } }) => void;
+    constructor() {
+      Worker.all.push(this);
+    }
+    postMessage(m: { gainDb?: number }) {
+      this.told.push(m);
+    }
+    terminate() {}
+  }
+  class Levelled {
+    label = 'levelled';
+    readyState = 'live';
+    enabled = true;
+    stop() {
+      this.readyState = 'ended';
+    }
+  }
+  vi.stubGlobal('Worker', Worker);
+  vi.stubGlobal('MediaStreamTrackProcessor', class {});
+  vi.stubGlobal('MediaStreamTrackGenerator', Levelled);
+  return Worker;
+}
+
+describe('a metronome started and stopped (on speakers, its clicks are taken out of the microphone)', () => {
+  const startsAt = (n: FakeWorkletNode) => (n.made[0] as { processorOptions: { gainDb?: number } }).processorOptions;
+
+  it('the quiet microphone that was brought up stays as loud for the others', async () => {
+    const { ana } = await pair();
+    const { engine, metronome } = ana.session;
+    const level = processors('sonora-level').at(-1)!;
+    ana.page.run(() => (level.port.onmessage as (e: unknown) => void)({ data: { gainDb: 17 } }));
+    expect(engine.levelDb.peek()).toBe(17);
+    for (const _ of ['started', 'stopped']) {
+      const before = processors('sonora-level').length;
+      ana.do(() => metronome.toggle());
+      await pass(3000);
+      expect(processors('sonora-level').length).toBeGreaterThan(before);
+      expect(startsAt(processors('sonora-level').at(-1)!)).toEqual({ gainDb: 17 });
+    }
+  });
+
+  it('the same in Chrome, where the level moves from a worker to the audio context and back', async () => {
+    let made!: ReturnType<typeof frames>;
+    const { ana } = await pair({}, {}, () => (made = frames()));
+    const mine = () => made.all.filter((w) => w.page === ana.page).at(-1)!;
+    ana.page.run(() => mine().onmessage!({ data: { gainDb: 17 } }));
+    ana.do((s) => s.metronome.toggle());
+    await pass(3000);
+    expect(startsAt(processors('sonora-level').at(-1)!)).toEqual({ gainDb: 17 });
+    ana.do((s) => s.metronome.toggle());
+    await pass(3000);
+    expect(mine().told[0].gainDb).toBe(17);
+  });
+
+  it('and while what the audio context works with is still downloading', async () => {
+    const { ana, media } = await pair({}, {}, () => {
+      frames();
+      const real = fetch;
+      vi.stubGlobal('fetch', async (url: string) => (await new Promise((r) => setTimeout(r, 2000)), real(url)));
+    });
+    const sent = () => media.sentAudio.peek();
+    const levelled = sent();
+    expect(levelled).not.toBe(media.audio.peek());
+    ana.do((s) => s.metronome.toggle());
+    for (let i = 0; i < 30; i++) {
+      await pass(100);
+      expect(sent()).not.toBe(media.audio.peek());
+    }
+    // its own work by now
+    expect(sent()).not.toBe(levelled);
   });
 });
 

@@ -579,8 +579,8 @@ export const FR: Record<string, string> = spaced({
   'They open the link, or type the code on Sonora Live, and appear here.':
     'Il suffit d’ouvrir le lien, ou de saisir le code sur Sonora Live, pour apparaître ici.',
   'To watch: a parent, a guest': 'Pour regarder : un parent, un invité',
-  'With this link they watch and listen, without being asked to play. (To film the keys with a phone: “A phone as a camera”, under More.)':
-    'Avec ce lien, on regarde et on écoute, sans être invité à jouer. (Pour filmer le clavier avec un téléphone : « Un téléphone comme caméra », sous « Plus ».)',
+  'With this link they watch and listen, without being asked to play. (To film the keys with a phone: “A phone as a camera”, in Settings, under Video.)':
+    'Avec ce lien, on regarde et on écoute, sans être invité à jouer. (Pour filmer le clavier avec un téléphone : « Un téléphone comme caméra », dans « Réglages », sous « Vidéo ».)',
   'Copy the link to watch': 'Copier le lien pour regarder',
   'Waiting for the musicians': 'En attente des musiciens',
   'Invite your student or your teacher': 'Invitez votre élève ou votre professeur',

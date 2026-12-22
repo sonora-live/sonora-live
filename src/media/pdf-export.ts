@@ -1,13 +1,16 @@
 // The annotated score as a PDF to keep: the original pages (a PDF stays vector and searchable; a picture becomes a
-// page), with everyone's ink laid on top as it was drawn: highlighter multiplied under the notes, pen on top.
+// page; a PDF that cannot be written into, pictures of its pages), with everyone's ink laid on top as it was drawn:
+// highlighter multiplied under the notes, pen on top.
 // pdf-lib is loaded only when someone saves.
 
 import { drawStroke, drawText, type Ink, type Stroke, type TextNote } from './ink-core.ts';
-import { isPdf } from './pdf.ts';
+import { isPdf, openScore } from './pdf.ts';
 import { MAX_PIXELS } from './canvas-size.ts';
 
 /** how many pixels a layer of ink gets per point of the page (sharp when printed) */
 const INK_SCALE = 3;
+/** the width of an A4 page (points) */
+const A4 = 595;
 
 /** The most a picture w × h can be enlarged, up to `want`, and still be a canvas the browser makes. */
 const fitting = (w: number, h: number, want: number) => Math.min(want, Math.sqrt(MAX_PIXELS / (w * h)));
@@ -44,9 +47,9 @@ export function onPaper(box: Box, turned: number): Box & { degrees: number } {
 
 export async function exportAnnotated(blob: Blob, name: string, ink: Ink[]): Promise<Blob> {
   const lib = await import('pdf-lib');
-  let doc: import('pdf-lib').PDFDocument;
+  let doc: Doc;
   if (isPdf(blob.type, name)) {
-    doc = await lib.PDFDocument.load(await blob.arrayBuffer(), { ignoreEncryption: true });
+    doc = await writable(lib, blob).catch(() => pictures(lib, blob, name));
   } else {
     doc = await lib.PDFDocument.create();
     const bmp = await createImageBitmap(blob);
@@ -54,10 +57,9 @@ export async function exportAnnotated(blob: Blob, name: string, ink: Ink[]): Pro
     const [bw, bh] = [Math.round(bmp.width * s), Math.round(bmp.height * s)];
     const png = await toPng(bw, bh, (g) => g.drawImage(bmp, 0, 0, bw, bh));
     const img = await doc.embedPng(png);
-    // an A4-wide page (595 pt), as tall as the picture asks
-    const w = 595;
-    const h = (w * bmp.height) / bmp.width;
-    doc.addPage([w, h]).drawImage(img, { x: 0, y: 0, width: w, height: h });
+    // an A4-wide page, as tall as the picture asks
+    const h = (A4 * bmp.height) / bmp.width;
+    doc.addPage([A4, h]).drawImage(img, { x: 0, y: 0, width: A4, height: h });
     bmp.close();
   }
   const pages = doc.getPages();
@@ -97,12 +99,49 @@ export async function exportAnnotated(blob: Blob, name: string, ink: Ink[]): Pro
   return new Blob([bytes as BlobPart], { type: 'application/pdf' });
 }
 
+type Doc = import('pdf-lib').PDFDocument;
+type Lib = typeof import('pdf-lib');
+
+/** The PDF itself. Not when it is encrypted, as a bought score may be that everyone can open but not change (what is
+ * written into it would be in the clear among the rest, and no reader opens that), nor when it is damaged. */
+async function writable(lib: Lib, blob: Blob): Promise<Doc> {
+  const doc = await lib.PDFDocument.load(await blob.arrayBuffer());
+  if (!doc.getPages().length) throw new Error('no pages');
+  return doc;
+}
+
+/** Its pages as they are shown here, each a picture on a page of the same shape. */
+async function pictures(lib: Lib, blob: Blob, name: string): Promise<Doc> {
+  const doc = await lib.PDFDocument.create();
+  const score = await openScore(blob, name);
+  try {
+    const canvas = document.createElement('canvas');
+    for (let i = 0; i < score.pages; i++) {
+      await score.measure(i);
+      const aspect = score.aspect(i);
+      // A4, upright or on its side
+      const w = aspect < 1 ? A4 / aspect : A4;
+      const h = w * aspect;
+      await score.render(i, canvas, w, fitting(w, h, INK_SCALE));
+      const img = await doc.embedJpg(await bytesOf(canvas, 'image/jpeg', 0.92));
+      doc.addPage([w, h]).drawImage(img, { x: 0, y: 0, width: w, height: h });
+    }
+    return doc;
+  } finally {
+    score.close();
+  }
+}
+
 async function toPng(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): Promise<ArrayBuffer> {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   draw(c.getContext('2d')!);
-  const blob = await new Promise<Blob>((r, j) => c.toBlob((b) => (b ? r(b) : j(new Error('no image'))), 'image/png'));
+  return bytesOf(c, 'image/png');
+}
+
+async function bytesOf(c: HTMLCanvasElement, type: string, quality?: number): Promise<ArrayBuffer> {
+  const blob = await new Promise<Blob>((r, j) => c.toBlob((b) => (b ? r(b) : j(new Error('no image'))), type, quality));
   return blob.arrayBuffer();
 }
 

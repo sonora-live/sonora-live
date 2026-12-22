@@ -56,7 +56,7 @@ export function ShareSheet() {
           <div style="display:grid;gap:10px;flex:1;min-width:220px">
             <p class="lead" style="margin:0">
               {t(
-                'With this link they watch and listen, without being asked to play. (To film the keys with a phone: “A phone as a camera”, under More.)',
+                'With this link they watch and listen, without being asked to play. (To film the keys with a phone: “A phone as a camera”, in Settings, under Video.)',
               )}
             </p>
             <div class="code-actions">

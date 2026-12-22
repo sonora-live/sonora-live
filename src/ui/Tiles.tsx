@@ -196,6 +196,8 @@ export function SelfPip() {
       data-role="self"
       data-testid="self-view"
       onPointerDown={(e) => {
+        // (a right click opens a menu, and that takes the release: the picture would follow the mouse from then on)
+        if (e.button !== 0) return;
         const el = ref.current!;
         const parent = el.offsetParent as HTMLElement;
         const r = el.getBoundingClientRect();
@@ -210,6 +212,11 @@ export function SelfPip() {
         const dy = e.clientY - st.py;
         if (!drag && Math.hypot(dx, dy) < 6) return;
         setDrag({ x: st.x + dx, y: st.y + dy });
+      }}
+      onPointerCancel={() => {
+        // taken away by the system: back to its corner
+        start.current = null;
+        setDrag(null);
       }}
       onPointerUp={() => {
         const el = ref.current!;

@@ -1,6 +1,7 @@
 // Real browsers, real WebRTC: two or three Chromium instances meet in a room through the local relay of the
 // development server (the public MQTT brokers are replaced by server/relay.ts), with fake camera and microphone.
 
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { media, closeAll } from './media.ts';
 import { Q, codeOf, connected, enter, peers, person, urlFor, type Role } from './people.ts';
@@ -1400,6 +1401,63 @@ test('a shared score: same page for everyone, ink seen by all, undo, and saved w
   // closed for everyone by the one who opened it
   await a.getByTestId('score-close').click();
   await expect(b.getByTestId('score')).toHaveCount(0);
+});
+
+test('a protected score (it opens, but may not be changed), as some are sold: saved with what was written on it', async ({
+  browser,
+}) => {
+  // two pages, "Sonata page 1" and "2", encrypted (AES) with an empty password for those who open it
+  const pdf = readFileSync(new URL('files/protected-score.pdf', import.meta.url));
+  const { PDFDocument } = await import('pdf-lib');
+  await expect(PDFDocument.load(pdf)).rejects.toThrow(/encrypted/);
+  const p = await person(browser, 'Clara', 'teacher');
+  await enter(p);
+  await p.getByTestId('btn-music').click();
+  await p.getByTestId('chip-score').click();
+  const chooser = p.waitForEvent('filechooser');
+  await p.getByTestId('score-open').click();
+  await (await chooser).setFiles({ name: 'Sonata.pdf', mimeType: 'application/pdf', buffer: pdf });
+  await expect(p.getByTestId('score-page')).toHaveText('1 of 2');
+  await p.getByTestId('ink-pen').click();
+  const box = (await p.getByTestId('score-ink').boundingBox())!;
+  await p.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.5);
+  await p.mouse.down();
+  await p.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.5, { steps: 10 });
+  await p.mouse.up();
+  const saved = p.waitForEvent('download');
+  await p.getByTestId('score-save').click();
+  // anyone can open it, it has both pages, and they are not blank
+  const file = readFileSync((await (await saved).path())!);
+  const out = await PDFDocument.load(file);
+  expect(out.getPages().map((x) => [x.getWidth(), Math.round(x.getHeight())])).toEqual([
+    [595, 842],
+    [595, 842],
+  ]);
+  // (looked at here, where the same reader shows it: some black on each page, the pen's color on the first)
+  const paint = (page: number) =>
+    p.evaluate((n) => {
+      type S = { sonora: { score: { setPage(n: number): void } } };
+      (window as unknown as S).sonora.score.setPage(n);
+      const c = document.querySelector<HTMLCanvasElement>('[data-testid=score] canvas')!;
+      const px = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+      let [black, ink] = [0, 0];
+      for (let i = 0; i < px.length; i += 4) {
+        const [r, g, b] = [px[i], px[i + 1], px[i + 2]];
+        if (Math.max(r, g, b) < 100) black++;
+        if (Math.max(r, g, b) - Math.min(r, g, b) > 80) ink++;
+      }
+      return [black > 100, ink > 100];
+    }, page);
+  await p.evaluate(
+    (bytes) => {
+      type S = { sonora: { score: { load(f: File): boolean } } };
+      (window as unknown as S).sonora.score.load(new File([new Uint8Array(bytes)], 'Saved.pdf'));
+    },
+    [...file],
+  );
+  await expect(p.getByTestId('score')).toHaveAccessibleName(/Saved/);
+  await expect.poll(() => paint(0)).toEqual([true, true]);
+  await expect.poll(() => paint(1)).toEqual([true, false]);
 });
 
 test('keyboard shortcuts: one key each, out of the way while typing or while the keys play the piano', async ({

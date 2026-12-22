@@ -67,9 +67,13 @@ export class World<P extends Someone> {
     this.lines.push(`${((Date.now() - this.start) / 1000).toFixed(1)} s  ${args.map(String).join(' ')}`);
   }
 
-  /** For a failure: everyone's screen, and the last things that happened. */
+  /** For a failure: everyone’s screen, and the last things that happened (LINES=400 for more of them). */
   describe(): string {
     const screens = [...this.people.values()].map((p) => `  ${p.name}: ${p.screen}`);
-    return [...screens, 'before that:', ...this.lines.slice(-40).map((l) => `  ${l}`)].join('\n');
+    return [
+      ...screens,
+      'before that:',
+      ...this.lines.slice(-(Number(process.env.LINES) || 40)).map((l) => `  ${l}`),
+    ].join('\n');
   }
 }

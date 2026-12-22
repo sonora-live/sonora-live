@@ -25,6 +25,8 @@ declare class AudioData {
 interface Start {
   readable: ReadableStream<AudioData>;
   writable: WritableStream<AudioData>;
+  /** the gain found for this microphone before (undefined: it is new) */
+  gainDb?: number;
 }
 
 let lev: Leveler | null = null;
@@ -38,13 +40,13 @@ self.onmessage = (e: MessageEvent<Start | { far: boolean }>) => {
     return;
   }
   if (!('readable' in e.data)) return;
-  const { readable, writable } = e.data;
+  const { readable, writable, gainDb } = e.data;
   const t = new TransformStream<AudioData, AudioData>({
     transform(frame, out) {
       const n = frame.numberOfFrames;
       const c = frame.numberOfChannels;
       if (!lev) {
-        lev = new Leveler(frame.sampleRate);
+        lev = new Leveler(frame.sampleRate, gainDb);
         lev.far = far;
       }
       const planes: Float32Array[] = [];

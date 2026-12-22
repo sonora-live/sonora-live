@@ -5,16 +5,17 @@ import { Leveler } from './level-core.ts';
 declare class AudioWorkletProcessor {
   readonly port: MessagePort;
 }
-declare function registerProcessor(name: string, ctor: new () => AudioWorkletProcessor): void;
+declare function registerProcessor(name: string, ctor: new (options: never) => AudioWorkletProcessor): void;
 declare const sampleRate: number;
 
 class LevelProcessor extends AudioWorkletProcessor {
-  private lev = new Leveler(sampleRate);
+  private readonly lev: Leveler;
   private blocks = 0;
   private alive = true;
 
-  constructor() {
+  constructor(options: { processorOptions?: { gainDb?: number } }) {
     super();
+    this.lev = new Leveler(sampleRate, options.processorOptions?.gainDb);
     this.port.onmessage = (e: MessageEvent<{ far?: boolean; stop?: boolean }>) => {
       if (typeof e.data?.far === 'boolean') this.lev.far = e.data.far;
       if (e.data?.stop) this.alive = false;
