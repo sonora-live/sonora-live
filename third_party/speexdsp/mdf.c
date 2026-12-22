@@ -182,6 +182,10 @@ struct SpeexEchoState_ {
    spx_int16_t *play_buf;
    int play_buf_pos;
    int play_buf_started;
+
+   /* Sonora Live: see speex_echo_hold() and speex_echo_levels() */
+   int hold;
+   float level[5];
 };
 
 static inline void filter_dc_notch16(const float *in, spx_word16_t radius, spx_word16_t *out, int len, spx_mem_t *mem, int stride)
@@ -530,13 +534,14 @@ EXPORT void speex_echo_state_reset(SpeexEchoState *st)
    M = st->M;
    C=st->C;
    K=st->K;
-   for (i=0;i<N*M;i++)
+   /* Sonora Live: of every channel (Speex cleared the first one's only: the right one kept its old filter) */
+   for (i=0;i<N*M*C*K;i++)
       st->W[i] = 0;
 #ifdef TWO_PATH
-   for (i=0;i<N*M;i++)
+   for (i=0;i<N*M*C*K;i++)
       st->foreground[i] = 0;
 #endif
-   for (i=0;i<N*(M+1);i++)
+   for (i=0;i<N*(M+1)*K;i++)
       st->X[i] = 0;
    for (i=0;i<=st->frame_size;i++)
    {
@@ -576,6 +581,7 @@ EXPORT void speex_echo_state_reset(SpeexEchoState *st)
       st->play_buf[i] = 0;
    st->play_buf_pos = PLAYBACK_DELAY*st->frame_size;
    st->play_buf_started = 0;
+   st->hold = 0; /* Sonora Live */
 
 }
 
@@ -803,6 +809,20 @@ EXPORT void speex_echo_cancellation(SpeexEchoState *st, const float *in, const f
       for (i=0;i<st->frame_size;i++)
          st->e[chan*N+i] = SUB16(st->input[chan*st->frame_size+i], st->e[chan*N+i+st->frame_size]);
       Sff += mdf_inner_prod(st->e+chan*N, st->e+chan*N, st->frame_size);
+      /* Sonora Live */
+      if (chan == 0)
+      {
+         float dy = 0, yy = 0;
+         for (i=0;i<st->frame_size;i++)
+         {
+            float y = st->input[i] - st->e[i];
+            dy += st->input[i]*y;
+            yy += y*y;
+         }
+         st->level[2] = Sff;
+         st->level[3] = dy;
+         st->level[4] = yy;
+      }
 #endif
    }
 
@@ -888,6 +908,8 @@ EXPORT void speex_echo_cancellation(SpeexEchoState *st, const float *in, const f
       for (i=0;i<st->frame_size;i++)
          st->e[chan*N+i] = SUB16(st->input[chan*st->frame_size+i], st->y[chan*N+i+st->frame_size]);
       See += mdf_inner_prod(st->e+chan*N, st->e+chan*N, st->frame_size);
+      if (chan == 0)
+         st->level[1] = See; /* Sonora Live */
    }
 #endif
 
@@ -922,7 +944,7 @@ EXPORT void speex_echo_cancellation(SpeexEchoState *st, const float *in, const f
       update_foreground = 1;
 
    /* Do we update? */
-   if (update_foreground)
+   if (update_foreground && !st->hold) /* Sonora Live: hold */
    {
       st->Davg1 = st->Davg2 = 0;
       st->Dvar1 = st->Dvar2 = FLOAT_ZERO;
@@ -942,7 +964,7 @@ EXPORT void speex_echo_cancellation(SpeexEchoState *st, const float *in, const f
          reset_background = 1;
       if (FLOAT_GT(FLOAT_MUL32U(NEG32(st->Davg2), ABS32(st->Davg2)), FLOAT_MULT(VAR_BACKTRACK,st->Dvar2)))
          reset_background = 1;
-      if (reset_background)
+      if (reset_background && !st->hold) /* Sonora Live: hold */
       {
          /* Copy foreground filter to background filter */
          for (i=0;i<N*M*C*K;i++)
@@ -956,6 +978,7 @@ EXPORT void speex_echo_cancellation(SpeexEchoState *st, const float *in, const f
                st->e[chan*N+i] = SUB16(st->input[chan*st->frame_size+i], st->y[chan*N+i+st->frame_size]);
          }
          See = Sff;
+         st->level[1] = st->level[2]; /* Sonora Live */
          st->Davg1 = st->Davg2 = 0;
          st->Dvar1 = st->Dvar2 = FLOAT_ZERO;
       }
@@ -1002,6 +1025,8 @@ EXPORT void speex_echo_cancellation(SpeexEchoState *st, const float *in, const f
       Sey += mdf_inner_prod(st->e+chan*N+st->frame_size, st->y+chan*N+st->frame_size, st->frame_size);
       Syy += mdf_inner_prod(st->y+chan*N+st->frame_size, st->y+chan*N+st->frame_size, st->frame_size);
       Sdd += mdf_inner_prod(st->input+chan*st->frame_size, st->input+chan*st->frame_size, st->frame_size);
+      if (chan == 0)
+         st->level[0] = Sdd; /* Sonora Live */
 
       /* Convert error to frequency domain */
       spx_fft(st->fft_table, st->e+chan*N, st->E+chan*N);
@@ -1028,7 +1053,9 @@ EXPORT void speex_echo_cancellation(SpeexEchoState *st, const float *in, const f
       st->screwed_up += 50;
       for (i=0;i<st->frame_size*C;i++)
          out[i] = 0;
-   } else if (SHR32(Sff, 2) > ADD32(Sdd, SHR32(MULT16_16(N, 10000),6)))
+   /* Sonora Live: not during a hold. Two people on the same note are now and then in opposite phase: the microphone is then
+      softer than either, and what is left without the echo louder than the microphone, rightly. */
+   } else if (!st->hold && SHR32(Sff, 2) > ADD32(Sdd, SHR32(MULT16_16(N, 10000),6)))
    {
       /* AEC seems to add lots of echo instead of removing it, let's see if it will improve */
       st->screwed_up++;
@@ -1284,3 +1311,28 @@ EXPORT int speex_echo_ctl(SpeexEchoState *st, int request, void *ptr)
    }
    return 0;
 }
+
+/* Sonora Live: 1: hold the filter in use (the foreground one) as it is, and let the other one learn freely, whatever
+   comes of it. 0: as Speex does it, the one in use follows the other when that is the better one. 2: the same, and what
+   the other one has learned meanwhile is dropped. */
+void speex_echo_hold(SpeexEchoState *st, int hold)
+{
+   int i;
+   st->hold = hold == 1;
+   if (hold == 2)
+   {
+      for (i=0;i<st->window_size*st->M*st->C*st->K;i++)
+         st->W[i] = st->foreground[i];
+      st->Davg1 = st->Davg2 = 0;
+      st->Dvar1 = st->Dvar2 = FLOAT_ZERO;
+   }
+}
+
+/* Sonora Live: energies in the last frame, of the first microphone channel (pre-emphasized): the microphone (d), what the
+   free filter leaves of it, what the filter in use leaves of it, and with y the echo as the filter in use has it: d*y,
+   y*y. */
+const float *speex_echo_levels(SpeexEchoState *st) { return st->level; }
+/* Sonora Live: the last frame of the first microphone channel (pre-emphasized), and the spectrum of the last two frames of
+   the far end (likewise). */
+const float *speex_echo_near(SpeexEchoState *st) { return st->input; }
+const float *speex_echo_far(SpeexEchoState *st) { return st->X; }

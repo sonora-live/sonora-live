@@ -17,10 +17,11 @@
 // listener asks for one person, needs their sound to pass here: their element is then muted.
 //
 // Browsers' own echo cancelling is made for speech and pulls the piano played here down whenever the others play; the
-// music-safe one is linear (it only subtracts the echo it has learned), so the piano keeps every note. One
-// canceller per source of echo (src/media/aec-core.ts): the voices and what this page plays reach the microphone by
-// different ways, with different delays. With the browser's cancelling, only the second runs, and only while a track
-// or the metronome plays: the browser does not know what the page itself plays. Which one runs, and when, is
+// music-safe one is linear (it only subtracts the echo it has learned), so the piano is left as it is; except when
+// both play the same notes from the first seconds on, before it knows the echo: it then takes some of the piano for it
+// (src/media/aec-core.ts). One canceller per source of echo: the voices and what this page plays reach the microphone
+// by different ways, with different delays. With the browser's cancelling, only the second runs, and only while a
+// track or the metronome plays: the browser does not know what the page itself plays. Which one runs, and when, is
 // decided in src/media/mic-plan.ts.
 //
 // The engine's state (`state`), one at a time:

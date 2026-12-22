@@ -89,8 +89,9 @@ one thing that is open. `closeAll()` when the lesson is left.
 ## Left as they are, on purpose
 
 - **The echo canceller's search for the delay** (`aec-core.ts`) and the other audio worklets: plain numbers, looked at
-  once per block. A tagged union would allocate on the audio thread, where a late block is a hole in the sound. The two
-  states that matter (idle, running) are drawn at the top of the file.
+  once per block. A tagged union would allocate on the audio thread, where a late block is a hole in the sound. The
+  states that matter are drawn at the top of the file: idle and running, and what is known of the echo (`new`, `known`,
+  `held` while someone plays here).
 - **A WebRTC negotiation** (`makingOffer`, `ignoreOffer`, `polite` in `peer.ts`): the "perfect negotiation" pattern under
   the names it has in the standard. The state is the browser's (`signalingState`); a second one beside it would lie.
 - **The piano's voices** (`piano.ts`: key down, sostenuto, half damped, releasing): they are independent of each other,

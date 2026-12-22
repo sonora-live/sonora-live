@@ -3,7 +3,7 @@
 // when it starts, and sources that reach the microphone by different ways cancelled each by its own.
 
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EchoStage, FRAME } from '../../src/media/aec-core.ts';
 
 // minutes of sound go through the canceller: seconds of work, more on a busy machine
@@ -203,5 +203,123 @@ describe('finding how late the echo comes', () => {
     const ring = (s as unknown as { ring: Float32Array }).ring;
     // (a delay longer than what is kept would read what has not been played yet, and punch holes in the microphone)
     expect(ring.length).toBeGreaterThan((240 - 8) * FRAME);
+  });
+});
+
+describe('someone plays here while the others play', () => {
+  // the same performances whatever ran before
+  beforeEach(() => {
+    seed = 7919;
+  });
+
+  const BARS = [
+    [48, 52, 55],
+    [53, 57, 60],
+    [55, 59, 62],
+    [48, 55, 64],
+  ];
+  const TUNE = [72, 76, 79, 76, 77, 81, 77, 72, 74, 79, 83, 79, 76, 72, 67, 72];
+
+  /** A piece for two hands, as one person plays it between `from` and `to`: each piano has its own tuning and strings
+   * (the stiffer, the sharper their overtones), and each hand its own timing. `up`: in another key. */
+  function piece(seconds: number, { gain = 0.25, late = 0, from = 0, to = seconds, up = 0 } = {}): Float32Array {
+    const x = new Float32Array(seconds * SR);
+    const tuning = new Map<number, number>();
+    const stiff = 0.0005 + 0.0003 * rnd();
+    const key = (t: number, note: number, g: number, length: number) => {
+      if (t < from || t > to - 0.3) return;
+      if (!tuning.has(note)) tuning.set(note, 5 * rnd());
+      const f = 440 * 2 ** ((note + up - 69 + tuning.get(note)! / 100) / 12);
+      const at = Math.round((t + 0.015 * rnd()) * SR);
+      for (let h = 1; h <= 5; h++) {
+        const phase = Math.PI * rnd();
+        const w = (2 * Math.PI * f * h * Math.sqrt(1 + stiff * h * h)) / SR;
+        for (let i = 0; i < length * SR && at + i < x.length; i++)
+          x[at + i] += (g / h) * Math.sin(w * i + phase) * Math.min(1, i / 60) * Math.exp((-2.5 * i) / SR);
+      }
+    };
+    for (let k = 0, t = 0.2 + late; t < seconds - 0.5; k++, t += 0.6) {
+      if (k % 4 === 0) for (const note of BARS[(k / 4) % 4]) key(t, note, 0.6 * gain, 2.3);
+      key(t, TUNE[k % 16], gain, 0.8);
+    }
+    return x;
+  }
+
+  /** `near` played here over the echo of `far`: what is sent, the delays used, and what is left of that echo between two
+   * moments (dB, once `near` is silent). */
+  function together(far: Float32Array, near: Float32Array, echo: Float32Array) {
+    const s = new EchoStage(wasm, SR, TAIL);
+    const out = sum(near, echo).map((v) => v + 0.0003 * rnd());
+    const delays = [s.delayMs];
+    for (let at = 0; at + FRAME <= out.length; at += FRAME) {
+      s.process([out.subarray(at, at + FRAME)], far.subarray(at, at + FRAME));
+      if (s.delayMs !== delays.at(-1)) delays.push(s.delayMs);
+    }
+    const removed = (a: number, b: number) => db(power(echo, a, b) / power(out, a, b));
+    return { out, delays, removed };
+  }
+
+  it('teacher and student play the same notes at the same time: the student keeps their piano', () => {
+    // (it took up to 10 dB of it away: the filter had learned to make the student's notes out of the teacher's)
+    // (the teacher has played it once alone: what the echo is like is known by then)
+    const far = piece(19);
+    const near = piece(19, { late: 0.02, from: 10, to: 16 });
+    const { out, removed } = together(far, near, echoOf(far, 50, 0.1));
+    for (let t = 10.5; t < 15.5; t += 0.5)
+      expect(db(power(out, t, t + 0.5) / power(near, t, t + 0.5)), `at ${t} s`).toBeGreaterThan(-2);
+    // and it has forgotten nothing of the echo meanwhile
+    expect(removed(16.5, 18.5)).toBeGreaterThan(8);
+  });
+
+  it('a student louder than the echo, in a rhythm of their own: the echo is not looked for in their playing', () => {
+    // (always 0.3 s after the teacher: it went there, and took nothing out any more)
+    seed = 31_676; // (three performances in eight fooled it like that; this is one)
+    const far = piece(18);
+    const near = piece(18, { up: 5, late: 0.3, from: 10 });
+    expect(together(far, near, echoOf(far, 50, 0.05)).delays).toEqual([0]);
+  });
+
+  it('the sound moves to another speaker while both play: its echo is found, however long they go on', () => {
+    const far = piece(26);
+    const near = piece(26, { up: 5, late: 0.4, from: 5, to: 22 });
+    const moved = echoOf(far, (t) => (t < 9 ? 50 : 400), 1).map((v, i) => v * (i < 9 * SR ? 0.1 : 0.4));
+    const { delays, removed } = together(far, near, moved);
+    expect(delays.at(-1)).toBeGreaterThan(300);
+    expect(removed(23, 25.5)).toBeGreaterThan(8);
+  });
+
+  it('the volume is turned up: that is no one playing here, the louder echo is taken out within seconds', () => {
+    const far = piece(12);
+    const louder = echoOf(far, 50, 1).map((v, i) => v * (i < 6 * SR ? 0.07 : 0.4));
+    expect(together(far, new Float32Array(far.length), louder).removed(8.5, 11.5)).toBeGreaterThan(8);
+  });
+
+  it('a stereo microphone: when the delay changes, the right channel starts afresh like the left', () => {
+    // (it went on with what it had learned for the other delay, which added echo instead of taking it out)
+    const far = notes(12, 0.3);
+    const mic = echoOf(far, (t) => (t < 6 ? 260 : 160), 0.4).map((v) => v + 0.0003 * rnd());
+    const s = new EchoStage(wasm, SR, TAIL, true, 2);
+    const [left, right] = [Float32Array.from(mic), Float32Array.from(mic)];
+    const delays: number[] = [];
+    for (let at = 0; at + FRAME <= mic.length; at += FRAME) {
+      s.process([left.subarray(at, at + FRAME), right.subarray(at, at + FRAME)], far.subarray(at, at + FRAME));
+      if (s.delayMs !== (delays.at(-1) ?? 0)) delays.push(s.delayMs);
+    }
+    expect(delays.length).toBeGreaterThan(0);
+    // both hear the same here: the same is sent
+    expect(
+      Math.max(
+        ...[1, 3, 5, 7, 9, 11].map((t) =>
+          power(
+            sum(
+              left,
+              right.map((v) => -v),
+            ),
+            t,
+            t + 1,
+          ),
+        ),
+      ),
+    ).toBeLessThan(1e-6);
   });
 });
