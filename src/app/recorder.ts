@@ -311,17 +311,17 @@ export class Recorder {
   }
 
   private async read(): Promise<void> {
-    const { ids, sure } = await liveRecordings();
+    const live = await liveRecordings();
     const old = Date.now() - SAVED_DAYS * 86400_000;
     const list: Kept[] = [];
-    for (const k of await listRecordings(ids, sure)) {
+    for (const k of await listRecordings(live)) {
       if (!k.saved || k.head.started >= old) list.push(k);
       else for (const m of k.files) await removeRecording(m.id);
     }
     this.kept.value = list;
     // another tab is recording: once it is over (saved, or closed halfway) its recording is seen here
     const mine = this.phase.peek();
-    for (const id of ids) {
+    for (const id of live) {
       if (this.watched.has(id) || ('take' in mine && mine.take.id === id)) continue;
       this.watched.add(id);
       void liveOver(id)

@@ -193,6 +193,10 @@ function placeOf(id: string): Backend {
   return b;
 }
 
+/** a piece that cannot be stored is tried this many times, this far apart (ms) */
+const TRIES = 3;
+const AGAIN_MS = 250;
+
 /** One recording being written: its pieces, in order, each stored as it comes. */
 export class RecWriter {
   private opened: Promise<void> | null = null;
@@ -245,7 +249,7 @@ export class RecWriter {
       await this.open();
       while (this.queue.length) {
         const data = this.queue[0];
-        await placeOf(this.meta.id).put(this.meta.id, this.stored + 1, data);
+        await this.put(data);
         this.stored++;
         this.bytes += data.size;
         this.queue.shift();
@@ -255,6 +259,18 @@ export class RecWriter {
       this.failed = true;
       this.storing = null;
       this.onfail?.();
+    }
+  }
+
+  /** One piece: a storage that fails for a moment is not a full one, and ends no recording. */
+  private async put(data: Blob): Promise<void> {
+    for (let tries = 1; ; tries++) {
+      try {
+        return await placeOf(this.meta.id).put(this.meta.id, this.stored + 1, data);
+      } catch (e) {
+        if (tries === TRIES || this.unwanted) throw e;
+        await new Promise((r) => setTimeout(r, AGAIN_MS));
+      }
     }
   }
 
@@ -347,22 +363,24 @@ export async function removeRecording(id: string): Promise<void> {
 /** The lesson a file was recorded in: a voice's id is its lesson's, and "-v" and a number. */
 export const lessonOf = (id: string): string => id.replace(/-v\d+$/, '');
 
-/** The recordings kept in this browser, newest first, without those being made (`live`; `sure`: that is all of them). */
-export async function listRecordings(live: Set<string>, sure: boolean): Promise<Kept[]> {
+/** nothing in it after this long: nothing was recorded (a recording being made has its first piece after a second) */
+const EMPTY_MS = 60_000;
+
+/** The recordings kept in this browser, newest first, without those being made (`live`). */
+export async function listRecordings(live: Set<string>): Promise<Kept[]> {
   const out: RecMeta[] = [];
   for (const b of backends()) {
     const ids = await b.ids().catch(() => []);
     for (const id of ids) {
       if (live.has(lessonOf(id))) continue;
       home.set(id, b);
-      const meta = await b.meta(id);
+      const meta = await b.meta(id).catch(() => null);
       if (meta?.done) out.push({ ...meta, id });
       else {
         // interrupted: whatever its description says, it is what its pieces are
         const first = await b.first(id).catch(() => undefined);
         if (first) out.push(meta ? { ...meta, id } : await describe(id, first));
-        // nothing was recorded: only what a start left behind (or, where that cannot be told, is just making)
-        else if (first === null && (sure || Date.now() - startOf(id) > 60_000)) await removeRecording(id);
+        else if (first === null && Date.now() - startOf(id) > EMPTY_MS) await removeRecording(id);
       }
     }
   }
@@ -432,17 +450,17 @@ export function holdLive(id: string): () => void {
   };
 }
 
-/** The recordings being made, in this tab and the others (`sure`: the browser can say). */
-export async function liveRecordings(): Promise<{ ids: Set<string>; sure: boolean }> {
+/** The recordings being made, in this tab and the others. */
+export async function liveRecordings(): Promise<Set<string>> {
   const ids = new Set(here);
   try {
     const q = await locks()?.query();
     for (const l of [...(q?.held ?? []), ...(q?.pending ?? [])])
       if (l.name?.startsWith(LOCK)) ids.add(l.name.slice(LOCK.length));
-    return { ids, sure: !!q };
   } catch {
-    return { ids, sure: false };
+    // a browser that cannot say: this tab's own
   }
+  return ids;
 }
 
 /** When another tab's recording is over (saved, or its tab gone). */

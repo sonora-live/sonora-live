@@ -399,6 +399,20 @@ describe('when something goes wrong', () => {
     expect(await rec.start()).toBe(true);
   });
 
+  it('a storage that fails for a moment does not end it, and no piece is missing', async () => {
+    const { rec } = await tab();
+    await rec.start();
+    await wait(3000);
+    setTimeout(() => (h.full = true), 900);
+    setTimeout(() => (h.full = false), 1300);
+    await wait(3000);
+    expect(rec.state.value).toBe('recording');
+    expect(h.toasts).toEqual([]);
+    void rec.stop();
+    await wait(500);
+    expect(await text(0)).toBe(pieces(6));
+  });
+
   it('a full disk in the browser’s database ends it too', async () => {
     h.noOpfs = true;
     const { rec } = await tab();
