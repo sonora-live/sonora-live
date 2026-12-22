@@ -59,8 +59,23 @@ export function mqttParse(
   return buf.slice(pos);
 }
 
+const PING_EVERY_MS = 20_000;
 /** how long an answer to a keep-alive ping may take before the socket counts as dead */
 const PONG_TIMEOUT_MS = 10_000;
+/**
+ * A message sent on a socket that has been silent for this long is followed by a ping, answered within this time or
+ * the socket is dead: after a change of network it looks open and carries nothing, and what we send now is what
+ * repairs the lesson (or someone's first hello). Waiting for the next regular ping would take up to half a minute.
+ */
+const SILENT_MS = 5000;
+const URGENT_PONG_MS = 4000;
+/**
+ * What we promise the broker: to be heard from this often (it drops a client silent for one and a half times as
+ * long). Much longer than between our pings: Chrome runs the timers of a page hidden for five minutes once a minute
+ * (unless it is connected to someone), and a teacher waiting for a student with another tab in front was dropped by
+ * the brokers again and again, unreachable for part of every minute.
+ */
+const KEEP_ALIVE_S = 120;
 
 export class MqttClient {
   readonly url: string;
@@ -73,7 +88,11 @@ export class MqttClient {
   private buf: Uint8Array = new Uint8Array(0);
   private packetId = 1;
   private keepAlive: ReturnType<typeof setInterval> | null = null;
-  private pongTimer: ReturnType<typeof setTimeout> | null = null;
+  /** a ping is out: the socket is dead unless something arrives by then */
+  private pong: { timer: ReturnType<typeof setTimeout>; by: number } | null = null;
+  private heardAt = 0;
+  /** what to do with a socket that does not answer */
+  private dead: () => void = () => {};
   /** the connection attempt in progress (a second connect() joins it rather than racing it) */
   private pending: Promise<void> | null = null;
 
@@ -120,9 +139,9 @@ export class MqttClient {
       const sock = ws;
       this.ws = sock;
       sock.binaryType = 'arraybuffer';
-      // CONNECT: protocol "MQTT" level 4, clean session, keep-alive 30 s
+      // CONNECT: protocol "MQTT" level 4, clean session, keep-alive
       sock.onopen = () => {
-        if (mine()) sock.send(mqttPacket(1, 0, [...utf8('MQTT'), 4, 0x02, 0, 30, ...utf8(clientId)]));
+        if (mine()) sock.send(mqttPacket(1, 0, [...utf8('MQTT'), 4, 0x02, 0, KEEP_ALIVE_S, ...utf8(clientId)]));
       };
       sock.onerror = () => fail('connection error');
       sock.onclose = () => {
@@ -136,6 +155,8 @@ export class MqttClient {
       };
       sock.onmessage = (ev) => {
         if (!mine()) return;
+        this.heardAt = Date.now();
+        this.answered();
         const data = new Uint8Array(ev.data as ArrayBuffer);
         const all = new Uint8Array(this.buf.length + data.length);
         all.set(this.buf);
@@ -152,12 +173,9 @@ export class MqttClient {
               settled = true;
               clearTimeout(timer);
               this.stopKeepAlive();
-              // a ping every 20 s; no answer within 10 s means the socket is dead (half-open after a network change)
-              this.keepAlive = setInterval(() => {
-                this.send(mqttPacket(12, 0, []));
-                if (this.pongTimer) clearTimeout(this.pongTimer);
-                this.pongTimer = setTimeout(() => fail('no answer to ping'), PONG_TIMEOUT_MS);
-              }, 20_000);
+              // no answer to a ping: the socket is dead (half-open after a network change)
+              this.dead = () => fail('no answer to ping');
+              this.keepAlive = setInterval(() => this.ping(PONG_TIMEOUT_MS), PING_EVERY_MS);
               resolve();
             } else if (type === 3) {
               // PUBLISH
@@ -166,12 +184,8 @@ export class MqttClient {
               let p = 2 + tl;
               if ((flags >> 1) & 3) p += 2; // packet identifier (QoS > 0)
               this.onMessage(topic, body.slice(p));
-            } else if (type === 13) {
-              // PINGRESP
-              if (this.pongTimer) clearTimeout(this.pongTimer);
-              this.pongTimer = null;
             }
-            // SUBACK, UNSUBACK: nothing to do
+            // PINGRESP, SUBACK, UNSUBACK: nothing to do
           });
         } catch {
           fail('malformed');
@@ -188,9 +202,22 @@ export class MqttClient {
 
   private stopKeepAlive(): void {
     if (this.keepAlive) clearInterval(this.keepAlive);
-    if (this.pongTimer) clearTimeout(this.pongTimer);
     this.keepAlive = null;
-    this.pongTimer = null;
+    this.answered();
+  }
+
+  private answered(): void {
+    if (this.pong) clearTimeout(this.pong.timer);
+    this.pong = null;
+  }
+
+  private ping(patience: number): void {
+    this.send(mqttPacket(12, 0, []));
+    // (one asked before and not answered yet keeps its time, unless this one is in more of a hurry)
+    const by = Date.now() + patience;
+    if (this.pong && this.pong.by <= by) return;
+    this.answered();
+    this.pong = { by, timer: setTimeout(() => this.dead(), patience) };
   }
 
   private send(p: Uint8Array<ArrayBuffer>): void {
@@ -217,6 +244,7 @@ export class MqttClient {
     body.set(t);
     body.set(payload, t.length);
     this.send(mqttPacket(3, 0, body));
+    if (Date.now() - this.heardAt > SILENT_MS) this.ping(URGENT_PONG_MS);
   }
 
   close(): void {

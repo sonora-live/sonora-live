@@ -26,27 +26,44 @@ export interface TurnConfig {
 
 const STUN: RTCIceServer = { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] };
 
-let apiServers: RTCIceServer[] | null = null;
-let apiFetchedAt = 0;
+/** relay addresses from the credentials endpoint are kept this long */
+const API_KEEP_MS = 30 * 60_000;
+/** the endpoint did not answer: not asked again for this long, so its slowness is not added to every connection */
+const API_RETRY_MS = 20_000;
+const API_TIMEOUT_MS = 2500;
 
-async function fromApi(url: string): Promise<RTCIceServer[]> {
-  if (apiServers && Date.now() - apiFetchedAt < 30 * 60_000) return apiServers;
+/** the endpoint's last answer (`servers` empty: it had none), and until when it holds */
+let answer: { url: string; servers: RTCIceServer[]; until: number } | null = null;
+/** the request under way: several connections starting together share it */
+let asking: { url: string; servers: Promise<RTCIceServer[]> } | null = null;
+
+function fromApi(url: string): Promise<RTCIceServer[]> {
+  if (answer?.url === url && Date.now() < answer.until) return Promise.resolve(answer.servers);
+  if (asking?.url === url) return asking.servers;
+  const servers = askApi(url).then((list) => {
+    // none this time (direct connections still work on most networks): asked again soon, not in half an hour
+    answer = { url, servers: list, until: Date.now() + (list.length ? API_KEEP_MS : API_RETRY_MS) };
+    asking = null;
+    return list;
+  });
+  asking = { url, servers };
+  return servers;
+}
+
+/** The relays the endpoint offers; none when it does not answer, or not as expected. */
+async function askApi(url: string): Promise<RTCIceServer[]> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), API_TIMEOUT_MS);
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 2500);
     const r = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
-    clearTimeout(timer);
     const j = await r.json();
     const list = (Array.isArray(j) ? j : j?.iceServers) as RTCIceServer[] | undefined;
-    if (Array.isArray(list)) {
-      apiServers = list.filter((s) => s && s.urls);
-      apiFetchedAt = Date.now();
-      return apiServers;
-    }
+    return Array.isArray(list) ? list.filter((s) => s && s.urls) : [];
   } catch {
-    // no TURN this time: direct connections still work for most networks
+    return [];
+  } finally {
+    clearTimeout(timer);
   }
-  return [];
 }
 
 function splitUrls(s: string): string[] {
@@ -66,6 +83,10 @@ export function usable(urls: string[], username?: string, credential?: string): 
   return ok.some((u) => /^turns?:/i.test(u)) ? { urls: ok, username, credential } : { urls: ok };
 }
 
+/**
+ * The servers for a new connection. Ask every time: what takes a request is remembered here (and calling it once at
+ * start-up makes the first connection quick).
+ */
 export async function iceServers(user?: TurnConfig | null, b: BuiltInTurn = builtInTurn()): Promise<RTCIceServer[]> {
   const list: RTCIceServer[] = [STUN];
   const add = (s: RTCIceServer | null) => s && list.push(s);

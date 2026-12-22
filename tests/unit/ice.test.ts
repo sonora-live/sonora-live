@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hasBuiltInTurn, iceServers } from '../../src/net/ice.ts';
 import { NO_TURN, scramble, unscramble } from '../../src/net/scramble.ts';
 
@@ -35,6 +35,73 @@ describe('ICE servers', () => {
       credential: 'p1-secret-password',
     });
     expect(hasBuiltInTurn(built)).toBe(true);
+  });
+
+  describe('the credentials endpoint', () => {
+    const relay = [{ urls: 'turn:relay.example:80', username: 'u', credential: 'p' }];
+    let at = 0;
+    /** a page with nothing remembered of the endpoint: every test asks another one */
+    const page = () => ({ ...NO_TURN, api: `https://api.relay.example/${++at}` });
+    const relays = async (b: typeof NO_TURN) =>
+      (await iceServers(null, b)).filter((s) => String(s.urls).startsWith('turn')).length;
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('is asked once for all the connections made in half an hour, also when they start together', async () => {
+      const asked = vi.fn(async () => Response.json(relay));
+      vi.stubGlobal('fetch', asked);
+      const b = page();
+      expect(await Promise.all([relays(b), relays(b), relays(b)])).toEqual([1, 1, 1]);
+      await vi.advanceTimersByTimeAsync(29 * 60_000);
+      expect(await relays(b)).toBe(1);
+      expect(asked).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+      expect(await relays(b)).toBe(1);
+      expect(asked).toHaveBeenCalledTimes(2);
+    });
+
+    it('that failed once is asked again soon: the lesson is not without a relay for half an hour', async () => {
+      let works = false;
+      const asked = vi.fn(async () => {
+        if (!works) throw new TypeError('network');
+        return Response.json(relay);
+      });
+      vi.stubGlobal('fetch', asked);
+      const b = page();
+      expect(await relays(b)).toBe(0);
+      works = true;
+      // (not for every connection, though: one that is slow to fail would delay each of them)
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await relays(b)).toBe(0);
+      expect(asked).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(await relays(b)).toBe(1);
+    });
+
+    it('that does not answer, or stops halfway, holds a connection up for two and a half seconds at the most', async () => {
+      const aborted = (signal: AbortSignal) =>
+        new Promise<never>((_, no) => signal.addEventListener('abort', () => no(new DOMException('', 'AbortError'))));
+      for (const fetch of [
+        (_: string, o: RequestInit) => aborted(o.signal!),
+        async (_: string, o: RequestInit) => ({ json: () => aborted(o.signal!) }),
+      ]) {
+        vi.stubGlobal('fetch', fetch);
+        let got = -1;
+        void relays(page()).then((n) => (got = n));
+        await vi.advanceTimersByTimeAsync(2400);
+        expect(got).toBe(-1);
+        await vi.advanceTimersByTimeAsync(200);
+        expect(got).toBe(0);
+      }
+    });
+
+    it('that answers with something else (its plan is over) gives no relay, and breaks nothing', async () => {
+      for (const body of [{ error: 'quota' }, [], null, [null, {}]]) {
+        vi.stubGlobal('fetch', async () => Response.json(body));
+        expect(await relays(page())).toBe(0);
+      }
+    });
   });
 
   it('works with nothing built in (direct paths only)', async () => {

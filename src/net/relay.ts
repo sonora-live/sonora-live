@@ -3,11 +3,15 @@
 // (`?relay=local`, used by the browser tests). Only the short, encrypted handshake goes through a relay: audio,
 // video, chat and MIDI travel directly between the browsers over WebRTC.
 
+import { signal, type ReadonlySignal } from '@preact/signals';
 import { MqttClient } from './mqtt.ts';
 
 export interface Relay {
   /** Connect; resolves as soon as one connection works, rejects if none does. */
   start(): Promise<void>;
+  /** The network came back: reconnect what is down now, rather than at its next attempt. `all`: also what looks
+   * connected (its socket may have died without a sign, while the page was asleep or the network changed). */
+  kick(all?: boolean): void;
   /** Messages published on `topic` by anyone (this client included). */
   subscribe(topic: string, cb: (data: Uint8Array) => void): () => void;
   publish(topic: string, data: Uint8Array): void;
@@ -17,7 +21,30 @@ export interface Relay {
   readonly total: number;
   /** called whenever `up` changes */
   onChange: () => void;
+  /** nobody new can find us: no broker reachable, for longer than renewing the connections takes */
+  readonly unreachable: ReadonlySignal<boolean>;
   close(): void;
+}
+
+/** without any broker for this long: worth telling the person */
+export const UNREACHABLE_AFTER_MS = 5000;
+
+/** Says so when no broker has been reachable for a while, and takes it back as soon as one is. */
+class Reach {
+  readonly unreachable = signal(false);
+  private timer: ReturnType<typeof setTimeout> | null = null;
+
+  /** `anew`: the wait starts again (a page that slept, whose time without brokers tells nothing) */
+  update(up: number, anew = false): void {
+    if (up || anew) this.stop();
+    if (up) this.unreachable.value = false;
+    else this.timer ??= setTimeout(() => (this.unreachable.value = true), UNREACHABLE_AFTER_MS);
+  }
+
+  stop(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  }
 }
 
 /** Free public MQTT brokers with WebSocket access (the same set as Boom Buds, checked 2026-10). */
@@ -29,71 +56,115 @@ export const PUBLIC_BROKERS = [
 
 type Listener = (data: Uint8Array) => void;
 
+/** the first wait before trying a broker again, doubled after every attempt that fails, up to the longest one */
+const RETRY_MS = 1000;
+const RETRY_MAX_MS = 30_000;
+
+/**
+ * One broker, which is always in one of three states:
+ *
+ *               works                 drops
+ *   trying ───────────────► up ───────────────────┐
+ *    ▲  │ fails                                    ▼
+ *    │  └────────────────────────────────────► waiting
+ *    └───── the wait is over, or kick() ──────────┘
+ *
+ * (kick(true) tries those that are up again too: they may only look it.)
+ *
+ * One attempt or one wait at a time: with timers of their own, every return to the page added another endless round
+ * of attempts at a broker the network blocks (a school's firewall).
+ */
+type BrokerState = { at: 'trying' } | { at: 'up' } | { at: 'waiting'; timer: ReturnType<typeof setTimeout> };
+
+interface Broker {
+  client: MqttClient;
+  now: BrokerState;
+  /** the next wait */
+  delay: number;
+}
+
 /** Publishes to every connected broker and listens on all of them (the room layer drops duplicates). */
 export class MqttRelay implements Relay {
   onChange: () => void = () => {};
-  private clients: MqttClient[];
+  private brokers: Broker[];
   private subs = new Map<string, Set<Listener>>();
   private closed = false;
   /** messages published while no broker was reachable (sent as soon as one is) */
   private backlog: { topic: string; data: Uint8Array; at: number }[] = [];
+  private reach = new Reach();
+  readonly unreachable: ReadonlySignal<boolean> = this.reach.unreachable;
 
   constructor(urls: string[] = PUBLIC_BROKERS) {
-    this.clients = urls.map((u) => {
-      const c = new MqttClient(u);
-      c.onMessage = (topic, payload) => {
+    this.brokers = urls.map((u) => {
+      const client = new MqttClient(u);
+      const b: Broker = { client, now: { at: 'trying' }, delay: RETRY_MS };
+      client.onMessage = (topic, payload) => {
         for (const cb of this.subs.get(topic) ?? []) cb(payload);
       };
-      c.onClose = () => {
-        this.onChange();
-        this.retry(c, 1000);
+      client.onClose = () => {
+        this.wait(b);
+        this.changed();
       };
-      return c;
+      return b;
     });
   }
 
   get up(): number {
-    return this.clients.filter((c) => c.connected).length;
+    return this.brokers.filter((b) => b.client.connected).length;
   }
 
   get total(): number {
-    return this.clients.length;
+    return this.brokers.length;
   }
 
-  private async open(c: MqttClient): Promise<void> {
-    await c.connect(`sl${Math.random().toString(36).slice(2, 12)}`);
-    for (const t of this.subs.keys()) c.subscribe(t);
-    const now = Date.now();
-    for (const m of this.backlog.splice(0)) if (now - m.at < 20_000) c.publish(m.topic, m.data);
+  private changed(anew = false): void {
+    this.reach.update(this.up, anew);
     this.onChange();
   }
 
-  private retry(c: MqttClient, delay: number): void {
-    setTimeout(() => {
-      if (this.closed || c.connected) return;
-      this.open(c).catch(() => this.retry(c, Math.min(delay * 2, 30_000)));
-    }, delay);
-  }
-
-  start(): Promise<void> {
-    return new Promise((resolve, reject) => {
-      let failed = 0;
-      for (const c of this.clients) {
-        this.open(c).then(resolve, () => {
-          if (++failed === this.clients.length) reject(new Error('no relay reachable'));
-          if (!this.closed) this.retry(c, 3000);
-        });
-      }
-    });
-  }
-
-  /** Reconnect dropped brokers now (the network came back). `all`: also those that look connected, whose
-   * socket may have died silently while the page was asleep (a phone switching apps). */
-  kick(all = false): void {
-    for (const c of this.clients) {
-      // a new connection replaces the current one (connect() closes it first and ignores its late events)
-      if (all || !c.connected) this.open(c).catch(() => this.retry(c, 2000));
+  /** An attempt at this broker, now: true if it works; if not, the next one is planned. */
+  private async attempt(b: Broker): Promise<boolean> {
+    if (b.now.at === 'waiting') clearTimeout(b.now.timer);
+    b.now = { at: 'trying' };
+    try {
+      // (closes the connection it had, if any, and ignores its late events)
+      await b.client.connect(`sl${Math.random().toString(36).slice(2, 12)}`);
+    } catch {
+      if (!this.closed) this.wait(b);
+      return false;
     }
+    b.now = { at: 'up' };
+    b.delay = RETRY_MS;
+    for (const t of this.subs.keys()) b.client.subscribe(t);
+    const now = Date.now();
+    for (const m of this.backlog.splice(0)) if (now - m.at < 20_000) b.client.publish(m.topic, m.data);
+    this.changed();
+    return true;
+  }
+
+  private wait(b: Broker): void {
+    b.now = { at: 'waiting', timer: setTimeout(() => void this.attempt(b), b.delay) };
+    b.delay = Math.min(b.delay * 2, RETRY_MAX_MS);
+  }
+
+  async start(): Promise<void> {
+    this.reach.update(0);
+    const works = this.brokers.map(async (b) => {
+      if (!(await this.attempt(b))) throw new Error('not reachable');
+    });
+    try {
+      await Promise.any(works);
+    } catch {
+      throw new Error('no relay reachable');
+    }
+  }
+
+  kick(all = false): void {
+    for (const b of this.brokers) {
+      b.delay = RETRY_MS;
+      if (b.now.at === 'waiting' || (all && b.now.at === 'up')) void this.attempt(b);
+    }
+    this.changed(true);
   }
 
   subscribe(topic: string, cb: Listener): () => void {
@@ -101,23 +172,23 @@ export class MqttRelay implements Relay {
     if (!set) {
       set = new Set();
       this.subs.set(topic, set);
-      for (const c of this.clients) if (c.connected) c.subscribe(topic);
+      for (const { client } of this.brokers) if (client.connected) client.subscribe(topic);
     }
     set.add(cb);
     return () => {
       set.delete(cb);
       if (set.size || this.subs.get(topic) !== set) return;
       this.subs.delete(topic);
-      for (const c of this.clients) if (c.connected) c.unsubscribe(topic);
+      for (const { client } of this.brokers) if (client.connected) client.unsubscribe(topic);
     };
   }
 
   publish(topic: string, data: Uint8Array): void {
     let sent = false;
-    for (const c of this.clients) {
+    for (const { client } of this.brokers) {
       // only a socket that can send now: one being replaced (a reconnect) would drop it silently
-      if (c.ready) {
-        c.publish(topic, data);
+      if (client.ready) {
+        client.publish(topic, data);
         sent = true;
       }
     }
@@ -130,7 +201,11 @@ export class MqttRelay implements Relay {
   close(): void {
     this.closed = true;
     this.backlog = [];
-    for (const c of this.clients) c.close();
+    this.reach.stop();
+    for (const b of this.brokers) {
+      if (b.now.at === 'waiting') clearTimeout(b.now.timer);
+      b.client.close();
+    }
   }
 }
 
@@ -155,6 +230,8 @@ export class LocalRelay implements Relay {
   private ws: WebSocket | null = null;
   private subs = new Map<string, Set<Listener>>();
   private closed = false;
+  private reach = new Reach();
+  readonly unreachable: ReadonlySignal<boolean> = this.reach.unreachable;
 
   constructor(url?: string) {
     this.url = url ?? new URL('relay', location.href.split('#')[0].split('?')[0]).href.replace(/^http/, 'ws');
@@ -164,7 +241,16 @@ export class LocalRelay implements Relay {
     return this.ws && this.ws.readyState === WebSocket.OPEN ? 1 : 0;
   }
 
+  private changed(): void {
+    if (!this.closed) this.reach.update(this.up);
+    this.onChange();
+  }
+
+  /** (it tries again every second as it is) */
+  kick(): void {}
+
   start(timeoutMs = 4000): Promise<void> {
+    this.reach.update(this.up);
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(this.url);
       this.ws = ws;
@@ -175,7 +261,7 @@ export class LocalRelay implements Relay {
       ws.onopen = () => {
         clearTimeout(timer);
         for (const t of this.subs.keys()) this.send({ type: 'sub', topic: t });
-        this.onChange();
+        this.changed();
         resolve();
       };
       ws.onerror = () => {
@@ -183,7 +269,7 @@ export class LocalRelay implements Relay {
         reject(new Error('local relay not reachable'));
       };
       ws.onclose = () => {
-        this.onChange();
+        this.changed();
         if (!this.closed) setTimeout(() => this.start().catch(() => {}), 1000);
       };
       ws.onmessage = (ev) => {
@@ -226,6 +312,7 @@ export class LocalRelay implements Relay {
 
   close(): void {
     this.closed = true;
+    this.reach.stop();
     this.ws?.close();
     this.ws = null;
   }
@@ -237,11 +324,14 @@ export class MemoryRelay implements Relay {
   readonly total = 1;
   onChange: () => void = () => {};
   up = 1;
+  readonly unreachable: ReadonlySignal<boolean> = signal(false);
   private mine: { topic: string; cb: Listener }[] = [];
 
   start(): Promise<void> {
     return Promise.resolve();
   }
+
+  kick(): void {}
 
   subscribe(topic: string, cb: Listener): () => void {
     let set = MemoryRelay.hub.get(topic);

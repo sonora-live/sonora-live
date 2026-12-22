@@ -40,6 +40,24 @@ class FakeWS {
   publishes() {
     return this.sent.filter((x) => x[0] >> 4 === 3).length;
   }
+  pings() {
+    return this.sent.filter((x) => x[0] >> 4 === 12).length;
+  }
+  pong() {
+    this.onmessage?.({ data: mqttPacket(13, 0, []).buffer as ArrayBuffer });
+  }
+}
+
+/** Every socket opened so far that waits for an answer gets one. */
+async function answer(works: boolean): Promise<void> {
+  for (const s of sockets) {
+    if (s.readyState !== 0 || s.closed) continue;
+    if (works) {
+      s.open();
+      s.connack();
+    } else s.dies();
+  }
+  await vi.advanceTimersByTimeAsync(0);
 }
 
 const g = globalThis as unknown as { WebSocket: unknown };
@@ -150,6 +168,40 @@ describe('MQTT client sockets', () => {
     expect(c.connected).toBe(true);
   });
 
+  it('a page hidden for long (its timers run once a minute) keeps what it promised the brokers', () => {
+    void new MqttClient('wss://k').connect('a').catch(() => {});
+    sockets[0].open();
+    // CONNECT: 2 bytes of header, "MQTT" with its length, version, flags, then the seconds
+    const [hi, lo] = sockets[0].sent[0].slice(10, 12);
+    expect((hi << 8) | lo).toBeGreaterThanOrEqual(90);
+  });
+
+  it('a message sent after a long silence finds out within seconds whether the connection is dead', async () => {
+    const c = new MqttClient('wss://s');
+    let drops = 0;
+    c.onClose = () => drops++;
+    const p = c.connect('a');
+    sockets[0].open();
+    sockets[0].connack();
+    await p;
+    c.publish('t', new Uint8Array([1]));
+    expect(sockets[0].pings()).toBe(0); // it answered a moment ago
+    await vi.advanceTimersByTimeAsync(10_000);
+    c.publish('t', new Uint8Array([2]));
+    c.publish('t', new Uint8Array([3]));
+    await vi.advanceTimersByTimeAsync(1000);
+    sockets[0].pong();
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(drops).toBe(0);
+    // another Wi-Fi: the socket looks open, and carries nothing. Asking again does not give it more time
+    for (let i = 0; i < 4; i++) {
+      c.publish('t', new Uint8Array([4]));
+      await vi.advanceTimersByTimeAsync(1100);
+    }
+    expect(drops).toBe(1);
+    expect(c.connected).toBe(false);
+  });
+
   it('close() really leaves it disconnected', async () => {
     const c = new MqttClient('wss://w');
     const p = c.connect('a');
@@ -176,5 +228,89 @@ describe('relay across a reconnection', () => {
     sockets[1].connack();
     await vi.advanceTimersByTimeAsync(0);
     expect(sockets[1].publishes()).toBe(1);
+  });
+});
+
+describe('the brokers of a page', () => {
+  const urls = ['wss://a', 'wss://b'];
+
+  it('one that is blocked is tried by one attempt at a time, however often the page comes back', async () => {
+    const r = new MqttRelay(urls);
+    void r.start().catch(() => {});
+    await answer(false);
+    for (let i = 0; i < 30; i++) {
+      r.kick(i % 2 === 0);
+      await answer(false);
+    }
+    const before = sockets.length;
+    for (let s = 0; s < 300; s++) {
+      await vi.advanceTimersByTimeAsync(1000);
+      await answer(false);
+    }
+    // 1, 2, 4, 8, 16, then every 30 seconds
+    expect((sockets.length - before) / urls.length).toBeLessThanOrEqual(15);
+    expect((sockets.length - before) / urls.length).toBeGreaterThanOrEqual(10);
+    r.close();
+    const closed = sockets.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sockets.length).toBe(closed);
+  });
+
+  it('back after a long absence, those that look fine are connected again too; after a short one they are not', async () => {
+    const r = new MqttRelay(urls);
+    const started = r.start();
+    await answer(true);
+    await started;
+    const told: number[] = [];
+    r.onChange = () => told.push(r.up);
+    r.kick();
+    expect(sockets).toHaveLength(2);
+    r.kick(true);
+    expect(sockets).toHaveLength(4);
+    expect(told.at(-1)).toBe(0); // and the page hears that they are not there for a moment
+    await answer(true);
+    expect(told.at(-1)).toBe(2);
+    r.close();
+  });
+
+  it('says that nobody can be reached after five seconds without any, and takes it back at once', async () => {
+    const r = new MqttRelay(urls);
+    const said: boolean[] = [];
+    r.unreachable.subscribe((v) => void said.push(v));
+    void r.start().catch(() => {});
+    await answer(false);
+    await vi.advanceTimersByTimeAsync(4900);
+    expect(said).toEqual([false]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(said).toEqual([false, true]);
+    // one of them is enough
+    const trying = () => sockets.filter((s) => s.readyState === 0 && !s.closed);
+    while (!trying().length) await vi.advanceTimersByTimeAsync(1000);
+    const [one] = trying();
+    one.open();
+    expect(r.unreachable.value).toBe(true); // (connected, and not let in yet)
+    one.connack();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(said).toEqual([false, true, false]);
+    r.close();
+  });
+
+  it('does not say so while the connections are only being renewed', async () => {
+    const r = new MqttRelay(urls);
+    const started = r.start();
+    await answer(true);
+    await started;
+    const said: boolean[] = [];
+    r.unreachable.subscribe((v) => void said.push(v));
+    for (let i = 0; i < 5; i++) {
+      r.kick(true);
+      await vi.advanceTimersByTimeAsync(2000);
+      await answer(true);
+      await vi.advanceTimersByTimeAsync(3000);
+    }
+    expect(said).toEqual([false]);
+    r.close();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(said).toEqual([false]);
   });
 });
