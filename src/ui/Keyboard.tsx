@@ -62,7 +62,8 @@ const from = signal<number | null>(null);
 export function PianoKeys({ onClose }: { onClose: () => void }) {
   const hub = session.midi;
   void hub.version.value; // redraw on every change
-  const peers = session.peers.value;
+  // (a phone used as a camera plays nothing)
+  const peers = session.peers.value.filter((p) => !p.info.of);
   const s = settings.value;
   const qwerty = s.midi.qwerty;
   const [octave, setOctave] = useState(4);

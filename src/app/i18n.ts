@@ -32,6 +32,8 @@ const LOADERS: Record<Exclude<Lang, 'en'>, () => Promise<Record<string, string>>
 /** the dictionaries loaded so far (a new one re-renders what is on screen) */
 const dicts = signal<Partial<Record<Lang, Record<string, string>>>>({});
 const loading = new Map<Lang, Promise<void>>();
+/** a dictionary that did not come is asked for again after this long */
+const RETRY_MS = 10_000;
 
 /** Load a language's dictionary (once). */
 export function loadLang(l: Lang): Promise<void> {
@@ -45,6 +47,7 @@ export function loadLang(l: Lang): Promise<void> {
       () => {
         // offline before it was ever cached: English until it can load
         loading.delete(l);
+        setTimeout(() => l === lang.peek() && void loadLang(l), RETRY_MS);
       },
     );
     loading.set(l, p);
@@ -125,4 +128,12 @@ const timeOfDay = perLang((l) => new Intl.DateTimeFormat(l, { hour: '2-digit', m
 export function clock(ms: number): string {
   const d = new Date(ms);
   return Number.isNaN(d.getTime()) ? '' : timeOfDay().format(d);
+}
+
+const dayAndTime = perLang((l) => new Intl.DateTimeFormat(l, { dateStyle: 'medium', timeStyle: 'short' }));
+
+/** A date and a time, the same way. */
+export function when(ms: number): string {
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? '' : dayAndTime().format(d);
 }

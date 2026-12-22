@@ -195,7 +195,8 @@ export class BackingTrack {
 
   play(): void {
     const s = this.shared.peek();
-    if (!s.id || s.playing || !this.canControl) return;
+    // (it is still being opened here: whoever presses Play would join it in the middle, without the count-in)
+    if (!s.id || s.playing || !this.canControl || !this.files.doc.peek()) return;
     const dur = this.duration.peek();
     // from the start again once at the end
     const from = dur > 0 && s.pos >= dur - 0.05 ? (s.loop?.a ?? 0) : s.pos;

@@ -52,7 +52,7 @@ export function YouTubeView({ small = false }: { small?: boolean }) {
     video.coming();
     const failed = (why: WhyNot) => alive && video.failed(why);
     const late = setTimeout(() => video.player.peek().is === 'coming' && failed('unreachable'), UNREACHABLE_MS);
-    loadYouTube().then(
+    loadYouTube(tries > 0).then(
       (yt) => {
         if (!alive) return;
         player = new (yt as YT).Player(el, {

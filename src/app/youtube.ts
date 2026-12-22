@@ -110,6 +110,9 @@ const valid = (id: string) => (/^[\w-]{11}$/.test(id) ? id : null);
 /** YouTube offers these speeds */
 export const YT_RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
+/** longer than any video is */
+const MAX_LENGTH_S = 100 * 3600;
+
 const LEAD_MS = 600;
 const TICK_MS = 250;
 /** further off than this, a seek (YouTube's speeds are too coarse to catch up smoothly) */
@@ -164,7 +167,14 @@ export class SharedVideo {
     this.state = new SharedState<Video>(host, {
       name: 'yt',
       nothing: noVideo,
-      write: (s) => ({ id: s.id, playing: s.playing, ...leaving(this.timeline(s)), rate: s.rate, ref: s.ref }),
+      write: (s) => ({
+        id: s.id,
+        playing: s.playing,
+        ...leaving(this.timeline(s)),
+        rate: s.rate,
+        ref: s.ref,
+        len: this.duration.peek() || undefined,
+      }),
       read: (msg, from) => this.read(msg, from),
     });
     this.shared = this.state.now;
@@ -242,7 +252,15 @@ export class SharedVideo {
   onControl(from: string, msg: Record<string, unknown>): void {
     if (msg.t === 'yt-at') return this.onReport(from, msg);
     const was = this.state.receive(from, msg);
-    if (!was) return;
+    if (was) this.changed(was, from);
+    // how long it is, only a player says: where there is none, one of the others
+    const len = Number(msg.len);
+    if (this.player.peek().is !== 'ready' && msg.id === this.shared.peek().id && len > 0 && len < MAX_LENGTH_S)
+      this.duration.value = len;
+  }
+
+  /** Someone changed what plays. */
+  private changed(was: VideoShared, from: string): void {
     const s = this.shared.peek();
     if (s.id && s.id !== was.id && s.by !== this.host.selfId()) {
       const name = this.state.nameOf(s.by) || this.state.nameOf(from);
@@ -539,11 +557,16 @@ export class SharedVideo {
   }
 }
 
-/** YouTube's IFrame API, loaded once (it calls a global when ready). */
+/** YouTube's IFrame API, loaded once (it calls a global when ready). `again`: it did not come, ask anew. (Its script
+ * loads another one: when that one is lost nobody is told, and the first does nothing more as long as `YT` is there.) */
 let api: Promise<unknown> | null = null;
-export function loadYouTube(): Promise<unknown> {
+export function loadYouTube(again = false): Promise<unknown> {
   const w = window as unknown as { YT?: { Player?: unknown }; onYouTubeIframeAPIReady?: () => void };
   if (w.YT?.Player) return Promise.resolve(w.YT);
+  if (again) {
+    api = null;
+    w.YT = undefined;
+  }
   if (!api) {
     api = new Promise((resolve, reject) => {
       const prev = w.onYouTubeIframeAPIReady;

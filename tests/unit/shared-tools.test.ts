@@ -25,6 +25,8 @@ const h = vi.hoisted(() => {
     lengths: new Map<string, number>(),
     /** how soon the track can be heard here, ms (headphones without a wire: later) */
     soon: 150,
+    /** how long a file takes to open, ms */
+    opening: 0,
     /** the annotated score can be saved */
     saves: false,
   };
@@ -65,6 +67,7 @@ vi.mock('../../src/media/stretch.ts', () => ({
     seg: { at: number; input: number; rate: number } | null = null;
     duration = 240;
     static async create(_ctx: unknown, data: ArrayBuffer) {
+      if (h.opening) await new Promise((r) => setTimeout(r, h.opening));
       if (h.unreadable.has(new TextDecoder().decode(data).split('|')[0])) throw new Error('cannot decode');
       return new P();
     }
@@ -320,6 +323,7 @@ beforeEach(() => {
   h.unreadable.clear();
   h.lengths.clear();
   h.soon = 150;
+  h.opening = 0;
   h.saves = false;
   settings.value = { ...settings.value, nudge: {} };
   metronome({ countIn: false, bpm: 100, beats: 4 });
@@ -666,6 +670,21 @@ describe('in time', () => {
     expect(Math.abs(t.backing.shared.value.anchor - s.backing.shared.value.anchor)).toBeLessThan(2);
   });
 
+  it('Play pressed while the track is still being opened does not start it in the middle, without its count-in', async () => {
+    metronome({ countIn: true, bpm: 60, beats: 4 });
+    h.opening = 3000;
+    const t = w.join('teacher');
+    void t.backing.load(track());
+    await wait(500);
+    t.backing.play();
+    expect(t.backing.shared.value.playing).toBe(false);
+    await wait(3000);
+    t.backing.play();
+    expect(t.backing.shared.value).toMatchObject({ playing: true, pos: 0 });
+    await wait(1000);
+    expect(h.voices.flatMap((v) => v.log).length).toBeGreaterThan(0);
+  });
+
   it('the first notes are heard on headphones that play late, too', async () => {
     const t = w.join('teacher');
     t.backing.load(track());
@@ -841,6 +860,26 @@ describe('the video', () => {
     expect(p.state).toBe(1);
     expect(p.now()).toBeCloseTo(1.4, 0);
   });
+
+  for (const who of ['the one who pressed Play', 'someone else'])
+    it(`at its end, where YouTube does not play it (${who}): one press on Play starts it again too`, async () => {
+      const t = w.join('teacher');
+      const s = w.join('student');
+      const [blocked, sees] = who === 'someone else' ? [s, t] : [t, s];
+      t.video.open('dQw4w9WgXcQ');
+      await wait(50);
+      const p = player(60);
+      sees.video.attach(p);
+      blocked.video.failed('owner');
+      t.video.play();
+      await w.sayAgain(12);
+      expect(blocked.video.duration.value).toBe(60);
+      expect([t.video.shared.value.playing, s.video.shared.value.playing]).toEqual([false, false]);
+      blocked.video.play();
+      await wait(3000);
+      expect(p.state).toBe(1);
+      expect(p.now()).toBeLessThan(4);
+    });
 
   it('another video starts from its own beginning, with its own length', async () => {
     const t = w.join('teacher');

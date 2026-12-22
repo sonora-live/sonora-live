@@ -7,7 +7,7 @@ import { Circle, Download, Square, Trash2, TriangleAlert, X } from 'lucide-preac
 import { session } from '../app/session.ts';
 import { settings, update } from '../app/settings.ts';
 import { fileName } from '../app/recorder.ts';
-import { t } from '../app/i18n.ts';
+import { t, when } from '../app/i18n.ts';
 import { Seg, ToggleRow } from './common.tsx';
 import { menu } from './state.ts';
 import { HeldNote } from './Host.tsx';
@@ -164,7 +164,7 @@ export function RecoverBanner() {
         <b>{t('A recording was interrupted')}</b>
         <small>
           {t('{when}, {length}: everything up to the last second was kept.', {
-            when: new Date(k.head.started).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
+            when: when(k.head.started),
             length: clock(k.head.durationMs ?? 0),
           })}
         </small>

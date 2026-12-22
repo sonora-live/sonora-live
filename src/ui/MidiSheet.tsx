@@ -166,7 +166,8 @@ export function MidiSheet() {
   const present = d.present.value;
   const connected = d.connected.value;
   const s = settings.value.midi;
-  const peers = session.peers.value;
+  // (a phone used as a camera plays nothing, and hears nothing)
+  const peers = session.peers.value.filter((p) => !p.info.of);
   const piano = hub.piano;
   const loaded = piano.loaded.value;
   const total = piano.total.value;

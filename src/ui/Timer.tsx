@@ -8,7 +8,7 @@ import { Timer as TimerIcon } from 'lucide-preact';
 import { session } from '../app/session.ts';
 import { settings, update } from '../app/settings.ts';
 import { chime, toast } from '../app/notify.ts';
-import { t } from '../app/i18n.ts';
+import { clock, t } from '../app/i18n.ts';
 import { Seg } from './common.tsx';
 import { menu, toggleMenu } from './state.ts';
 
@@ -52,7 +52,7 @@ export function LessonTimer() {
           toast({
             kind: 'info',
             title: t('Five minutes left'),
-            body: t('The lesson ends at {time}.', { time: clockOf(end) }),
+            body: t('The lesson ends at {time}.', { time: clock(end) }),
           });
         }, soon),
       );
@@ -96,8 +96,6 @@ export function LessonTimer() {
     </div>
   );
 }
-
-const clockOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /** Its two choices (the chip's menu, and Settings → Room). */
 export function TimerSettings() {

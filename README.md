@@ -250,7 +250,7 @@ depends on what the browser allows:
 - **Testing with two devices in the same room?** Each microphone hears the other device's speakers directly, and
   no echo cancelling can remove that: it howls. Use headphones on at least one, or separate rooms.
 - **Cable or 5 GHz Wi-Fi** beats a crowded 2.4 GHz network; the connection panel shows what you get.
-- **Point a second camera at the keys**: a webcam above the keyboard (*Settings → Video*), or a phone (*More → A phone
+- **Point a second camera at the keys**: a webcam above the keyboard, or a phone, both in *Settings → Video* (*A phone
   as a camera*: it sends its picture only, so it cannot howl, and takes no place in the room).
 - **Teaching on a digital piano?** Connect it on both sides: you play to each other's instruments, and the microphones
   switch to voice only so you can talk over the music (one switch in the MIDI panel keeps the piano in the microphone).
