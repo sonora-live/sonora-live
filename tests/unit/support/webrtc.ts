@@ -29,6 +29,8 @@ export class DirectPaths {
   readonly all: FakeConnection[] = [];
   /** how long a server takes to tell a page its public address, ms (Infinity: none answers, as in some schools) */
   asked = 0;
+  /** how long a browser takes to tell the statistics of a connection, ms; of one closed meanwhile it never does (Firefox) */
+  measuring = 0;
   /** no direct path between any two people (and no relay) */
   blocked = false;
   readonly RTCPeerConnection: typeof RTCPeerConnection;
@@ -211,6 +213,10 @@ export class FakeConnection {
   }
 
   async getStats(): Promise<Map<string, unknown>> {
+    if (this.net.measuring) {
+      await new Promise((r) => setTimeout(r, this.net.measuring));
+      if (this.closed) return new Promise(() => {});
+    }
     if (this.connectionState !== 'connected') return new Map();
     const candidateType = this.page.lan && this.page.lan === this.far?.page.lan ? 'host' : 'srflx';
     return new Map<string, unknown>([

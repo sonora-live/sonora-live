@@ -184,6 +184,26 @@ describe('a lesson', () => {
   });
 });
 
+describe('someone leaves at the moment their connection is measured', () => {
+  // (their notes wait as long as their sound needs, the picture gives way on a narrow line: both from what is measured)
+  it.each([0, 100, 200, 300])('%i ms into it: the others are measured as before', async (into) => {
+    const app = new App();
+    const ana = await app.enter('Ana', '', { roomLimit: 3 });
+    const ben = await app.enter('Ben', ana.code);
+    await app.enter('Cleo', ana.code);
+    await app.until(() => app.whole());
+    app.paths.measuring = 400;
+    const measured = () => ana.session.peers.peek().find((p) => p.info.name === 'Cleo')?.stats?.at ?? 0;
+    // (just told: the next ones are asked for at the next full second)
+    const last = measured();
+    await app.until(() => measured() > last);
+    await pass(600 + into);
+    ben.do((s) => s.leave());
+    await pass(5000);
+    expect(Date.now() - measured()).toBeLessThan(2500);
+  });
+});
+
 describe('what the screen says of the room', () => {
   it('someone waiting outside a full room is in it once everyone inside has left', async () => {
     const app = new App();

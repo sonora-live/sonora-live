@@ -152,6 +152,8 @@ export class PeerLink {
   private crossedTimer: ReturnType<typeof setTimeout> | null = null;
   private prev: Map<string, { t: number; v: Record<string, number> }> = new Map();
   private closed = false;
+  /** the statistics are being asked for: they will not come (Firefox never answers for a connection closed meanwhile) */
+  private noStats: (() => void) | null = null;
   /** keeps video from queuing ahead of sound and MIDI (src/net/guard.ts) */
   readonly guard = new LatencyGuard();
   /** measurement counters at the last poll: the guard only takes new measurements */
@@ -605,12 +607,12 @@ export class PeerLink {
 
   async stats(): Promise<LinkStats | null> {
     if (this.closed) return null;
-    let report: RTCStatsReport;
-    try {
-      report = await this.pc.getStats();
-    } catch {
-      return null;
-    }
+    const report = await new Promise<RTCStatsReport | null>((answer) => {
+      this.noStats = () => answer(null);
+      this.pc.getStats().then(answer, this.noStats);
+    });
+    this.noStats = null;
+    if (!report || this.closed) return null;
     const now = performance.now();
     const all = new Map<string, Record<string, unknown>>();
     report.forEach((v) => all.set((v as { id: string }).id, v as Record<string, unknown>));
@@ -787,6 +789,7 @@ export class PeerLink {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.noStats?.();
     this.clearTimers();
     this.setState('closed');
     try {
