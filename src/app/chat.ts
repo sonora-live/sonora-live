@@ -3,13 +3,8 @@
 //
 // Whoever joins later is handed what was written so far in the same lesson. A teacher stays in the room all afternoon,
 // and one student follows the other: what was written with the first is none of the second one's business. So each
-// message knows whom it is for:
-//
-//   written alone here ──► unheard ──someone comes──► this lesson ──everyone has gone──► those who were there
-//                                                      (handed to all who join it)        (handed to them alone)
-//                                                                      ▲                         │
-//                                                                      └──they come back, nobody─┘
-//                                                                         else came meanwhile
+// message knows the lesson it was written in (src/app/lesson.ts says which that is); what is written here alone belongs
+// to the one that whoever comes first is in.
 
 import { signal } from '@preact/signals';
 import type { Role } from '../net/room.ts';
@@ -45,7 +40,12 @@ export interface ChatMessage {
   text?: string;
   file?: ChatFile;
   mine: boolean;
+  /** the lesson it was written in ('': alone here, for whoever comes first). Only this side's: it is told to nobody */
+  lesson?: string;
 }
+
+/** (what the others are sent of a message) */
+type Written = Omit<ChatMessage, 'mine' | 'lesson'>;
 
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
@@ -62,13 +62,13 @@ export class Chat {
   readonly typing = signal<{ id: string; name: string; until: number }[]>([]);
   /** the panel is visible (no unread counting then) */
   visible = false;
-  /** whom a message is for, by its id: nobody has it yet, or these people alone. (Not in here: this lesson's) */
-  private readonly audience = new Map<string, 'unheard' | ReadonlySet<string>>();
+  /** the lesson that goes on now */
+  private lesson = '';
 
   /** false: it is here already */
   add(m: ChatMessage): boolean {
     if (this.messages.peek().some((x) => x.id === m.id)) return false;
-    const list = [...this.messages.peek(), m].sort((a, b) => a.ts - b.ts);
+    const list = [...this.messages.peek(), { lesson: this.lesson, ...m }].sort((a, b) => a.ts - b.ts);
     this.messages.value = list.slice(-500);
     if (!m.mine && m.kind !== 'system' && !this.visible) this.unread.value = this.unread.peek() + 1;
     if (!m.mine) this.typing.value = this.typing.peek().filter((t) => t.id !== m.from);
@@ -97,48 +97,33 @@ export class Chat {
     this.unread.value = 0;
   }
 
-  /** Written while nobody else is here: for whoever comes first. */
-  unheard(id: string): void {
-    this.audience.set(id, 'unheard');
-  }
-
-  /** Everyone has gone: what was written until now was for these people. */
-  allGone(who: ReadonlySet<string>): void {
-    for (const m of this.messages.peek()) if (!this.audience.has(m.id)) this.audience.set(m.id, who);
-  }
-
-  /** They are back, and it was the same lesson all along: whoever joins it is handed that too. */
-  allBack(who: ReadonlySet<string>): void {
-    for (const [id, w] of this.audience) if (w === who) this.audience.delete(id);
-  }
-
-  /** The next lesson begins, with someone else: a line where it does (`text`), if anything was written before. */
-  nextLesson(text: string): void {
+  /** Another lesson begins: a line where it does (`text`), if anything was written in the one before. `since`: when the
+   * one it begins with came. */
+  begins(lesson: string, text = '', since = Date.now()): void {
     const all = this.messages.peek();
-    if (!all.some((m) => m.kind === 'text' && this.audience.get(m.id) instanceof Set)) return;
+    const last = all.findLast((m) => m.kind === 'text' && m.lesson && m.lesson === this.lesson);
+    this.lesson = lesson;
+    if (!text || !last) return;
     // (what was written for them while waiting comes after it)
-    const waiting = all.find((m) => this.audience.get(m.id) === 'unheard');
-    this.system(text, waiting && waiting.ts - 1);
+    const waiting = all.find((m) => m.lesson === '');
+    this.system(text, Math.max(last.ts, Math.min(since, waiting?.ts ?? since) - 1));
   }
 
-  /** What someone who joins is handed; `was`: whether they are one of these people. */
-  forNewcomer(was: (who: ReadonlySet<string>) => boolean): Omit<ChatMessage, 'mine'>[][] {
-    const parts = this.history((m) => {
-      const who = this.audience.get(m.id);
-      return !who || who === 'unheard' || was(who);
-    });
-    for (const [id, who] of this.audience) if (who === 'unheard') this.audience.delete(id);
-    return parts;
+  /** Someone is in the lesson now: what was written while waiting is part of it. */
+  heard(): void {
+    const all = this.messages.peek();
+    if (all.some((m) => m.lesson === ''))
+      this.messages.value = all.map((m) => (m.lesson ? m : { ...m, lesson: this.lesson }));
   }
 
-  /** Text messages (files stay with the people who were there), or some of them, in parts of a size that every browser
-   * takes as one message. */
-  history(which: (m: ChatMessage) => boolean = () => true): Omit<ChatMessage, 'mine'>[][] {
-    const parts: Omit<ChatMessage, 'mine'>[][] = [];
+  /** What was written in this lesson, or some of it, in parts of a size that every browser takes as one message.
+   * (Files stay with the people who were there.) */
+  history(which: (m: ChatMessage) => boolean = () => true): Written[][] {
+    const parts: Written[][] = [];
     let room = 0;
-    for (const { mine: _mine, ...m } of this.messages
+    for (const { mine: _mine, lesson: _lesson, ...m } of this.messages
       .peek()
-      .filter((x) => x.kind === 'text' && which(x))
+      .filter((x) => x.kind === 'text' && x.lesson === this.lesson && which(x))
       .slice(-150)) {
       const size = 200 + 3 * (m.text?.length ?? 0);
       if (size > room) {
@@ -174,6 +159,7 @@ export class Chat {
         kind: 'text',
         text: m.text.slice(0, 4000),
         mine: m.from === selfId,
+        lesson: this.lesson,
       });
     }
     if (add.length) this.messages.value = [...this.messages.peek(), ...add].sort((a, b) => a.ts - b.ts).slice(-500);
@@ -185,7 +171,6 @@ export class Chat {
   clear(): void {
     for (const m of this.messages.peek()) if (m.file?.url) URL.revokeObjectURL(m.file.url);
     this.messages.value = [];
-    this.audience.clear();
     this.unread.value = 0;
     this.typing.value = [];
   }

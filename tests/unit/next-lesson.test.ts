@@ -1,5 +1,6 @@
 // A teacher stays in the room and one student follows the other: what belongs to the lesson before (its chat, its
-// clock) is not the next one's. Whole lessons (support/app.ts); the rules are in src/app/session.ts, `with()`.
+// clock) is not the next one's. Whole lessons (support/app.ts); the rules are in src/app/lesson.ts, and tested without
+// an app in lesson.test.ts.
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { App, type Visitor } from './support/app.ts';
@@ -95,10 +96,14 @@ describe('the next student', () => {
     says(ana, SECRET);
     await pass(60_000);
     expect(phone.chat.join()).not.toContain('March');
+    // (nor is it sent there: a page of the release before keeps what it gets, and hands it to whoever comes)
+    expect(ana.sent.chat).toBe(1);
     ben.do((s) => s.leave());
     app.people.delete('Ben');
     await pass(60_000);
     const cleo = await next(app, 'Cleo', ana);
+    const kept = { id: 'kept', from: ana.session.selfId, name: 'Ana', ts: Date.now(), kind: 'text', text: SECRET };
+    phone.do((s) => s['parts'].links().forEach((l) => l.sendControl({ t: 'history', messages: [kept] })));
     await pass(10_000);
     expect(cleo.chat.join()).not.toContain('March');
   });
@@ -124,6 +129,73 @@ describe('the next student', () => {
       );
       App.over();
     }
+  });
+
+  it('nor who comes after that one, or comes back: whoever was away does not bring the old chat along', async () => {
+    for (const how of ['shut the laptop', 'left'] as const)
+      for (const then of ['Cleo reloads', 'Dan joins', 'Cleo is offline for a minute'] as const) {
+        const app = new App();
+        const [ana, ben] = await lesson(app);
+        if (how === 'left') ben.do((s) => s.leave());
+        else {
+          ben.hide();
+          ben.page.sleep();
+        }
+        app.people.delete('Ben');
+        await pass(100_000);
+        const cleo = await next(app, 'Cleo', ana);
+        await pass(60_000);
+        app.people.set('Ben', ben);
+        if (how === 'left') ben.comeBack();
+        else {
+          ben.page.wake();
+          ben.back();
+        }
+        await app.until(() => ben.sees('Ana', 'Cleo') && cleo.sees('Ana', 'Ben'), 120_000);
+        await pass(10_000);
+        ana.do((s) => s.setPolicy({ locked: false, limit: 4 }));
+        let reader = cleo;
+        if (then === 'Dan joins') reader = await app.enter('Dan', ana.code);
+        else if (then === 'Cleo reloads') await cleo.reload();
+        else {
+          cleo.page.online = false;
+          await pass(70_000);
+          cleo.page.online = true;
+          cleo.tell('window', 'online');
+        }
+        await app.until(() => reader.sees('Ana', 'Ben', ...(reader === cleo ? [] : ['Cleo'])), 120_000);
+        await pass(10_000);
+        for (const v of [cleo, reader]) expect(v.chat.join(), `Ben ${how}, ${then}`).not.toContain('March');
+        App.over();
+      }
+  });
+
+  it('nor when the one before slept through a whole lesson, and finds the teacher alone', async () => {
+    const app = new App();
+    const [ana, ben] = await lesson(app);
+    ben.hide();
+    ben.page.sleep();
+    app.people.delete('Ben');
+    await pass(100_000);
+    const cleo = await next(app, 'Cleo', ana);
+    says(ana, 'Cleo, that was lovely');
+    cleo.do((s) => s.leave());
+    app.people.delete('Cleo');
+    await pass(60_000);
+    app.people.set('Ben', ben);
+    ben.page.wake();
+    ben.back();
+    await app.until(() => ben.sees('Ana') && ana.sees('Ben'), 120_000);
+    await pass(10_000);
+    // neither lesson goes on: Ben reads nothing of hers, and hands nothing of his to whoever comes next
+    expect(ben.chat.join()).not.toContain('lovely');
+    says(ben, 'I fell asleep');
+    const dan = await app.enter('Dan', ana.code);
+    await app.until(() => dan.sees('Ana', 'Ben'), 60_000);
+    await pass(10_000);
+    expect(dan.chat.join()).not.toContain('March');
+    expect(dan.chat.join()).not.toContain('lovely');
+    expect(dan.chat).toContain('Ben: I fell asleep');
   });
 
   it('has a clock of their own after the teacher has reloaded the page between the lessons too', async () => {
@@ -181,6 +253,29 @@ describe('the same lesson', () => {
     await pass(3000);
     expect(again.session.selfId).not.toBe(ben.session.selfId);
     goesOn(ana, again, 'a new tab');
+  });
+
+  it('from another device: the clock goes on, but a name alone is no proof, so not the chat', async () => {
+    const app = new App();
+    const [ana, ben] = await lesson(app);
+    ben.do((s) => s.leave());
+    app.people.delete('Ben');
+    await pass(60_000);
+    const laptop = await next(app, 'Ben', ana);
+    expect(clock(ana)).toBeGreaterThan(5);
+    expect(laptop.chat.join()).not.toContain('March');
+    expect(ana.chat).toContain(LINE);
+    // (both at once, the usual way: it is one lesson, and all of it is there)
+    laptop.do((s) => s.leave());
+    app.people.delete('Ben');
+    await pass(60_000);
+    const [phone, tablet] = [await next(app, 'Emma', ana), await next(app, 'Emma', ana)];
+    says(ana, 'Emma, the left hand alone');
+    phone.do((s) => s.leave());
+    await tablet.reload();
+    await app.until(() => tablet.sees('Ana'), 60_000);
+    await pass(5000);
+    expect(tablet.chat).toContain('Ana: Emma, the left hand alone');
   });
 
   it('whoever joins in the middle of it reads what was written so far, also from a teacher who dropped out', async () => {

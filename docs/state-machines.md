@@ -31,14 +31,15 @@ with the source and fails when they differ.
 | [`LinkState`](../src/net/peer.ts)                | `connecting` `connected` `reconnecting` `closed`                 | `PeerLink.setState()`, one for each connection. A person outlives their connections: only `Participants` listens to this.                                                                                      |
 | [`CameraPhase`](../src/app/session.ts)           | `opening` `joined` `stopped` `taken` `failed`                    | `enterAsCamera()`, `leaveCamera()`: a phone used as someone's camera.                                                                                                                                          |
 | [`UpdateState`](../src/app/update.ts)            | `current` `asking` `waiting` `installing`                        | `look()`, `install()`: a new release never reloads a page that is in a lesson.                                                                                                                                 |
+| [`LessonState`](../src/app/lesson.ts)            | `new` `on` `over`                                                | `Lesson`: never set, but derived each time from who is here and was heard within a minute (`is()`). It says what our lesson is to someone who comes: does it go on with them, or does another one begin?       |
 
 The room's rules (its limit, its host, who holds the shared controls) are no machine but a value that everybody has a copy
 of, like the shared tools below. Copies meet again after any absence, and [`agree()`](../src/net/policy.ts) says which
 holds, the same on both sides: ask it, wherever two of them meet.
 
-When one lesson ends and the next begins, in a room the teacher stays in all afternoon, follows from who comes: the
-session keeps who was in it (`company`, and `before` once they have all gone). Someone who was not is the next student,
-with a clock of their own, and is handed nothing of the chat before (`Chat` knows whom each message is for).
+A room is not a lesson: a teacher stays in it all afternoon, and one student follows the other. Which lesson this is has
+an id that everyone in it shares, and whoever meets compares theirs ([`goOn()`](../src/app/lesson.ts) says which goes on,
+the same on both sides). Each message in the chat knows the lesson it was written in, and is handed to nobody of another.
 
 How they lean on each other, from the bottom up: brokers carry the room's messages; the room says who is there; each
 person in it gets a participant; a participant has at most one link; the session puts devices, tools and the screen on
@@ -103,5 +104,8 @@ one thing that is open. `closeAll()` when the lesson is left.
   as on the real instrument. Every combination exists.
 - **What only counts for the latest that was asked** (`videoGen`, `outputLook`): a counter compared after each wait. There is no
   state to name, only "am I still the last one asked?".
+- **Who is the same person** on another device: nobody can tell. A name is no proof (two students called Emma may follow
+  each other), so the clock of the lesson goes on for them, but they are not handed its chat. Whoever joins from the
+  second device before leaving on the first is in the same lesson, and has all of it.
 - **What the browser remembers better than we do**: whether a data channel is open, a track has ended, the page is
   hidden. It is asked each time.

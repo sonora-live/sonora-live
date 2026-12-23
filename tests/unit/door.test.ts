@@ -610,7 +610,9 @@ describe('a room in two halves', () => {
 describe('anything, in any order, with someone at the door', () => {
   const sequences = Number(process.env.SEQUENCES ?? 12);
   const from = Number(process.env.FROM ?? 1);
-  for (let seed = from; seed < from + sequences; seed++)
+  // (7057: two of them each took the other for the host, for good)
+  const known = process.env.FROM ? [] : [7057];
+  for (const seed of [...Array.from({ length: sequences }, (_, i) => from + i), ...known])
     it(`sequence ${seed}`, { timeout: 60_000 }, async () => {
       const app = new App(seed);
       const random = seeded(seed * 31_337);
