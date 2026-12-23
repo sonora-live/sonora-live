@@ -276,4 +276,10 @@ test('someone leaves the lesson: their phone, a camera until then, films for nob
   await expect(b.getByText('Camera and microphone are off')).toBeVisible();
   await expect(phone.getByTestId('camera-mode')).toContainText('This camera is stopped', { timeout: 5000 });
   await expect(tile).toHaveCount(0);
+  // Leo comes back for another hour: the phone is still where it was, and starts again from its own button
+  await b.getByRole('button', { name: 'Rejoin' }).click();
+  await enter(b);
+  await phone.getByTestId('cam-restart').click();
+  await expect(phone.getByTestId('camera-mode')).toContainText('Live: a camera of Leo', { timeout: 25_000 });
+  await expect(tile).toBeVisible({ timeout: 15_000 });
 });

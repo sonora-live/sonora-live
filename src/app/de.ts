@@ -557,6 +557,7 @@ export const DE: Record<string, string> = {
   "Microphone blocked. Allow it from the icon in {browser}'s address bar: it starts at once.":
     'Mikrofon blockiert. Erlaube es über das Symbol in der Adressleiste von {browser}: Es startet sofort.',
   'Try again': 'Nochmal versuchen',
+  'Start again': 'Neu starten',
   'Send the link (or the code) to the other person.': 'Schick den Link (oder den Code) an die andere Person.',
   'Your camera shows a still image, not you: Windows is blocking it. Check Settings → Privacy & security → Camera, the camera key or cover, and close other apps using it (Teams, Zoom). Then turn the camera off and on below.':
     'Deine Kamera zeigt ein Standbild statt dich: Windows blockiert sie. Prüfe Einstellungen → Datenschutz und Sicherheit → Kamera, die Kamerataste oder -abdeckung und schließ andere Apps, die sie nutzen (Teams, Zoom). Schalte die Kamera dann unten aus und wieder ein.',

@@ -1828,6 +1828,8 @@ test('comforts: the library reopens last week’s track in one tap, the keys can
     .locator('input[type=file]')
     .setInputFiles({ name: 'Autumn Leaves.wav', mimeType: 'audio/wav', buffer: wav(4) });
   await expect(b.getByTestId('backing-track')).toContainText('Autumn Leaves.wav', { timeout: 20_000 });
+  // (once it has opened: a file that does not play is not kept)
+  await expect(a.getByTestId('track-play')).toBeEnabled({ timeout: 20_000 });
   await a.getByRole('button', { name: 'Remove the track for everyone' }).click();
   await expect(b.getByTestId('backing-track')).toHaveCount(0);
   // … and opened again, for both, with one tap

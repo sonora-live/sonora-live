@@ -558,6 +558,7 @@ export const IT: Record<string, string> = {
   "Microphone blocked. Allow it from the icon in {browser}'s address bar: it starts at once.":
     'Microfono bloccato. Consentilo dall’icona nella barra degli indirizzi di {browser}: parte subito.',
   'Try again': 'Riprova',
+  'Start again': 'Riavvia',
   'Send the link (or the code) to the other person.': 'Manda il link (o il codice) all’altra persona.',
   'Your camera shows a still image, not you: Windows is blocking it. Check Settings → Privacy & security → Camera, the camera key or cover, and close other apps using it (Teams, Zoom). Then turn the camera off and on below.':
     'La fotocamera mostra un’immagine fissa, non te: Windows la sta bloccando. Controlla Impostazioni → Privacy e sicurezza → Fotocamera, il tasto o il copriobiettivo della fotocamera, e chiudi le altre app che la usano (Teams, Zoom). Poi spegni e riaccendi la fotocamera qui sotto.',
