@@ -637,6 +637,7 @@ export class Session {
         micOff: !this.media.micOn.peek(),
         at: Date.now(),
         lesson: this.lesson.kept,
+        others: this.lesson.others,
         name: settings.peek().name.trim(),
       };
       localStorage.setItem(LAST_KEY, JSON.stringify(v));
@@ -646,19 +647,21 @@ export class Session {
   }
 
   /** The lesson left last in this browser, in this room, a few hours ago at most (`lesson`: by the same person). */
-  private lastLesson(): { micOff: boolean; lesson?: string } | null {
+  private lastLesson(): { micOff: boolean; lesson?: string; others: boolean } | null {
     try {
       const v = JSON.parse(localStorage.getItem(LAST_KEY) ?? 'null') as {
         code?: string;
         micOff?: boolean;
         at?: number;
         lesson?: unknown;
+        others?: unknown;
         name?: unknown;
       } | null;
       if (!v || v.code !== this.code.peek() || Date.now() - (v.at ?? 0) >= SAME_LESSON_MS) return null;
       // (a brother or sister on the family's laptop is somebody else)
       const same = v.name === settings.peek().name.trim();
-      return { micOff: v.micOff === true, lesson: same ? validWord({ id: v.lesson, is: 'over' })?.id : undefined };
+      const lesson = same ? validWord({ id: v.lesson, is: 'over' })?.id : undefined;
+      return { micOff: v.micOff === true, lesson, others: v.others !== false };
     } catch {
       return null;
     }
@@ -700,7 +703,8 @@ export class Session {
     const before = this.lessonBefore();
     this.began.value = before?.began ?? 0;
     this.inTouch = before?.inTouch ?? 0;
-    this.lesson.start(this.lastLesson()?.lesson);
+    const last = this.lastLesson();
+    this.lesson.start(last?.lesson, last?.others);
     this.chat.begins(this.lesson.name);
     this.markInLesson(true);
     unlockChimes();

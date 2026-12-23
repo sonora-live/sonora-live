@@ -151,6 +151,28 @@ describe('the next student', () => {
       expect.soft(clock(ana)).toBeLessThan(1);
     });
 
+  it('(a teacher with a tablet reloads the page in between) nor then; what was written for them meanwhile, they read', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana', '', { roomLimit: 4 });
+    const tablet = await app.enter('Tablet', ana.code, { name: 'Ana', roomLimit: 4 });
+    const ben = await app.enter('Ben', ana.code);
+    await app.until(() => connected(ben, 'Ana') && connected(ana, 'Ben') && connected(tablet, 'Ben'));
+    says(ana, SECRET);
+    await pass(20 * 60_000);
+    ben.do((s) => s.leave());
+    app.people.delete('Ben');
+    await pass(30_000);
+    await ana.reload();
+    await app.until(() => connected(ana, 'Ana'), 60_000);
+    await pass(5 * 60_000);
+    says(ana, 'Cleo, warm up with the scales');
+    const cleo = await app.enter('Cleo', ana.code);
+    await app.until(() => connected(cleo, 'Ana'), 60_000);
+    await pass(10_000);
+    expect.soft(cleo.chat.join()).not.toContain('March');
+    expect.soft(cleo.chat.join()).toContain('warm up');
+  });
+
   it('nor from the phone that films the teacher’s hands', async () => {
     const app = new App();
     const ana = await app.enter('Ana', '', { roomLimit: 3 });
@@ -277,6 +299,27 @@ describe('the next student', () => {
 });
 
 describe('the same lesson', () => {
+  // (Maria took the other one for herself on another device, and their lesson for over: with the student's mother
+  // another one began, in the middle of it)
+  for (const reloads of ['nobody', 'the teacher', 'the student'])
+    it(`Maria teaches Maria, and somebody else joins them: it goes on (${reloads} reloaded the page before)`, async () => {
+      const app = new App();
+      const t = await app.enter('T', '', { name: 'Maria', roomLimit: 3 });
+      const s = await app.enter('S', t.code, { name: 'Maria' });
+      await app.until(() => connected(t, 'Maria') && connected(s, 'Maria'));
+      says(t, 'Bar 12: left hand alone');
+      await pass(20 * 60_000);
+      if (reloads !== 'nobody') await (reloads === 'the teacher' ? t : s).reload();
+      await app.until(() => connected(t, 'Maria') && connected(s, 'Maria'), 60_000);
+      await pass(5 * 60_000);
+      const mother = await app.enter('Mamma', t.code);
+      await app.until(() => [t, s].every((v) => connected(v, 'Mamma')), 60_000);
+      await pass(10_000);
+      expect.soft(clock(t)).toBeGreaterThan(24);
+      expect.soft(mother.chat.join()).toContain('Bar 12');
+      expect.soft(t.chat).not.toContain(LINE);
+    });
+
   const goesOn = (ana: Visitor, ben: Visitor, why: string) => {
     expect(ben.chat, why).toEqual(expect.arrayContaining([`Ana: ${SECRET}`, 'Ben: Sorry, I have been ill']));
     expect(clock(ana), why).toBeGreaterThan(5);

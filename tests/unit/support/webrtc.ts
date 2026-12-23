@@ -295,7 +295,8 @@ export class FakeConnection {
       if (this.far === far && this.reaches) far.page.event(() => deliver(far));
       else if (reliable) this.late.push(deliver);
     };
-    if (this.reaches) outside(() => setTimeout(arrives, this.net.latency));
+    // (what waits goes first: a reliable channel keeps the order)
+    if (this.reaches && !(reliable && this.late.length)) outside(() => setTimeout(arrives, this.net.latency));
     else if (reliable) this.late.push(deliver);
   }
 

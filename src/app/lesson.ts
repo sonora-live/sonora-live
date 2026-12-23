@@ -99,7 +99,7 @@ export class Lesson<L extends { readonly id: string }> {
   private current = '';
   /** someone else has been in it */
   private shared = false;
-  /** the names of those who have */
+  /** the names of those who have ('': they gave none, or it is not known any more) */
   private names = new Set<string>();
   /** the lesson each person was in when they last said so, and when they were last heard. (`old`: a page of before
    * December 2026 does not speak of lessons: it is in ours, and comes along into the next) */
@@ -111,11 +111,12 @@ export class Lesson<L extends { readonly id: string }> {
 
   constructor(private readonly host: LessonHost<L>) {}
 
-  /** The page comes into the room: back in the lesson it was in a moment ago (`id`), or with none. */
-  start(id?: string): void {
+  /** The page comes into the room: back in the lesson it was in a moment ago (`id`; `others`: see there), or with none. */
+  start(id?: string, others = true): void {
     this.current = id || `0.${this.host.newId()}`;
     this.shared = !!id;
     this.names.clear();
+    if (id && others) this.names.add('');
     this.said.clear();
   }
 
@@ -129,20 +130,32 @@ export class Lesson<L extends { readonly id: string }> {
     return this.shared ? this.current : undefined;
   }
 
+  /** Has anyone been in it whose name is not ours? */
+  get others(): boolean {
+    for (const n of this.names) if (n !== this.host.name()) return true;
+    return false;
+  }
+
+  /** Is that ourselves, on the tablet or in a second tab, which stay in the room all afternoon as we do? Whoever has our
+   * name; but not when nobody else has been here: that is Maria, taught by Maria. */
+  private ourselves(name?: string): boolean {
+    return !!name && name === this.host.name() && this.others;
+  }
+
   /**
-   * What our lesson is now. Two do not keep it going: someone out of reach (their connection may be repaired; but whoever
-   * shut the laptop at the end looks the same for a minute, and the next student is at the door), and somebody with our
-   * own name (the teacher's tablet, or a second tab, which stay in the room all afternoon as we do).
+   * What our lesson is now. Two do not keep it going: we ourselves, on another device, and someone out of reach (their
+   * connection may be repaired; but whoever shut the laptop at the end looks the same for a minute, and the next student
+   * is at the door).
    */
   is(): LessonState {
-    const me = this.host.name();
-    for (const [id, s] of this.said) if (this.has(id) && this.host.inReach(id) && !(me && s.name === me)) return 'on';
+    for (const [id, s] of this.said) if (this.has(id) && this.host.inReach(id) && !this.ourselves(s.name)) return 'on';
     return this.shared ? 'over' : 'new';
   }
 
-  /** Is anybody in it with us? Also someone out of reach, or our own tablet: what is written now is for them. */
+  /** Is anybody in it with us? Also someone out of reach: what is written now is for them. (With nobody but our own tablet
+   * here, it is for whoever comes next.) */
   get company(): boolean {
-    for (const id of this.said.keys()) if (this.has(id)) return true;
+    for (const [id, s] of this.said) if (this.has(id) && !this.ourselves(s.name)) return true;
     return false;
   }
 
@@ -217,7 +230,7 @@ export class Lesson<L extends { readonly id: string }> {
     if (s.old) s.id = this.current;
     if (this.has(from.id)) {
       this.shared = true;
-      if (theirs.name) this.names.add(theirs.name);
+      this.names.add(theirs.name ?? '');
     }
     // they come over to ours, once they know what it is now
     else this.correct(from);

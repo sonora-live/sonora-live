@@ -272,7 +272,7 @@ describe('people who meet', () => {
     expect(ana.lesson.kept).not.toBe(first);
   });
 
-  it('nor does someone out of reach keep it going, nor our own tablet; what is written now is for them all the same', () => {
+  it('nor does someone out of reach keep it going (what is written now is for them all the same), nor our own tablet', () => {
     const room = new Room(seeded(7));
     const [ana, ben, tablet] = [room.add('ana'), room.add('ben'), room.add('tablet')];
     [ana.name, ben.name, tablet.name] = ['Ana', 'Ben', 'Ana'];
@@ -290,6 +290,8 @@ describe('people who meet', () => {
     expect([ana.lesson.is(), ana.lesson.kept]).toEqual(['on', first]);
     for (const p of [ana, tablet]) room.part(p, ben);
     expect([ana.lesson.is(), tablet.lesson.is()]).toEqual(['over', 'over']);
+    // (what is written now, between two students, is for the next one)
+    expect(ana.lesson.company).toBe(false);
     const cleo = room.add('cleo');
     for (const p of [ana, tablet]) room.connect(p, cleo);
     room.settle();
