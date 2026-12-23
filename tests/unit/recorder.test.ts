@@ -592,6 +592,24 @@ describe('a page that went before anything was recorded', () => {
     await next.rec.save(kept);
     expect(next.rec.kept.value[0].head.durationMs).toBeLessThan(3500);
   });
+
+  it('“Save it” pressed twice gives one file', async () => {
+    const { rec } = await tab();
+    await rec.start();
+    await wait(6000);
+    crash();
+    const next = await tab();
+    await next.rec.refresh();
+    const [kept] = next.rec.kept.value;
+    // (an hour takes a moment to put together)
+    const first = next.rec.save(kept);
+    expect(next.rec.resaving.value.has(kept.id)).toBe(true);
+    await Promise.all([first, next.rec.save(kept)]);
+    expect(h.saved).toHaveLength(1);
+    // and once more, whenever it is asked for again
+    await next.rec.save(next.rec.kept.value[0]);
+    expect(h.saved).toHaveLength(2);
+  });
 });
 
 describe('a second tab', () => {

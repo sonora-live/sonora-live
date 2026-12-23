@@ -22,8 +22,17 @@ interface Box {
   height: number;
 }
 
+/** A box from its lower left corner (a file may give any two opposite ones: its size is then negative). */
+const upright = (b: Box): Box => ({
+  x: Math.min(b.x, b.x + b.width),
+  y: Math.min(b.y, b.y + b.height),
+  width: Math.abs(b.width),
+  height: Math.abs(b.height),
+});
+
 /** The part of a page that is shown: its crop box, inside its paper. */
-export function shown(crop: Box, media: Box): Box {
+export function shown(cropBox: Box, mediaBox: Box): Box {
+  const [crop, media] = [upright(cropBox), upright(mediaBox)];
   const x = Math.max(crop.x, media.x);
   const y = Math.max(crop.y, media.y);
   const width = Math.min(crop.x + crop.width, media.x + media.width) - x;

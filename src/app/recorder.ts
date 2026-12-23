@@ -100,6 +100,8 @@ export class Recorder {
   private told = new Map<string, number>();
   /** the recordings on this device: interrupted ones to recover, finished ones to save again */
   readonly kept = signal<Kept[]>([]);
+  /** those being saved again (their ids): an hour takes a moment to put together */
+  readonly resaving = signal<ReadonlySet<string>>(new Set());
   /** why it could not start (shown where it was started) */
   readonly error = signal<string | null>(null);
 
@@ -297,10 +299,16 @@ export class Recorder {
     }
   }
 
-  /** Save a kept recording as files: again, or what an interruption left to save. */
+  /** Save a kept recording as files: again, or what an interruption left to save (once, however often it is pressed). */
   async save(k: Kept): Promise<void> {
-    for (const m of k.files) if (k.saved || !m.done) await this.saveFile(m, () => assemble(m));
-    await this.refresh();
+    if (this.resaving.peek().has(k.id)) return;
+    this.resaving.value = new Set([...this.resaving.peek(), k.id]);
+    try {
+      for (const m of k.files) if (k.saved || !m.done) await this.saveFile(m, () => assemble(m));
+      await this.refresh();
+    } finally {
+      this.resaving.value = new Set([...this.resaving.peek()].filter((id) => id !== k.id));
+    }
   }
 
   async remove(k: Kept): Promise<void> {

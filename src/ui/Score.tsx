@@ -178,8 +178,9 @@ export function ScoreView() {
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [, setMeasured] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  /** the page that could not be drawn, and how often drawing was asked for again */
-  const [undrawn, setUndrawn] = useState<{ doc: unknown; page: number } | null>(null);
+  /** the page in the picture: a scan takes a second or two to be drawn, and until then it is the one before (or that it
+   * could not be drawn); and how often drawing was asked for again */
+  const [paper, setPaper] = useState<{ doc: unknown; page: number; failed: boolean } | null>(null);
   const [again, setAgain] = useState(0);
   const paint = useRef({ ink: () => {}, stroke: () => {} });
   const hand = useMemo(
@@ -218,6 +219,14 @@ export function ScoreView() {
   const width = Math.round(fitW * zoom.value);
   const height = Math.round(width * aspect);
 
+  // the ink goes with the picture, and nobody writes on a page that is not there yet
+  const seen = paper && paper.doc === doc ? paper.page : null;
+  const turning = seen !== page;
+  // a new page is read from its top
+  useLayoutEffect(() => {
+    if (wrap.current) wrap.current.scrollTop = 0;
+  }, [doc, seen]);
+
   // a page of another shape than the first one is shown as it is once it is measured; the next one is made ready
   useEffect(() => {
     if (!doc) return;
@@ -240,7 +249,7 @@ export function ScoreView() {
     let on = true;
     doc.render(page, c, width).then(
       () => {
-        if (on) setUndrawn(null);
+        if (on) setPaper((p) => (p?.doc === doc && p.page === page && !p.failed ? p : { doc, page, failed: false }));
         drawnAgain();
       },
       (e) => {
@@ -248,7 +257,7 @@ export function ScoreView() {
         if (!on) return;
         // not the page before under this one's number
         c.width = c.height = 0;
-        setUndrawn({ doc, page });
+        setPaper({ doc, page, failed: true });
       },
     );
     return () => {
@@ -267,7 +276,7 @@ export function ScoreView() {
       const now = hand.now.peek();
       const taken = now.at === 'erasing' ? now.taken : NONE;
       for (const k of score.ink.peek()) {
-        if (k.page !== page || taken.has(k.id)) continue;
+        if (k.page !== seen || taken.has(k.id)) continue;
         if (k.kind === 'text') drawText(g, k as TextNote, pw, ph);
         else drawStroke(g, k as Stroke, pw, ph);
       }
@@ -277,17 +286,17 @@ export function ScoreView() {
       if (!liveCanvas.current) return;
       const { g, pw, ph, ratio } = blank(liveCanvas.current, width, height);
       for (const k of score.live.peek()) {
-        if (k.page !== page) continue;
+        if (k.page !== seen) continue;
         drawStroke(g, k, pw, ph);
         penLabel(g, k, pw, ph, ratio);
       }
       const now = hand.now.peek();
-      if (now.at === 'drawing' && now.stroke.page === page) drawStroke(g, now.stroke, pw, ph);
+      if (now.at === 'drawing' && now.stroke.page === seen) drawStroke(g, now.stroke, pw, ph);
       drawnAgain();
     },
   };
-  useEffect(() => paint.current.ink(), [ink, page, width, height]);
-  useEffect(() => paint.current.stroke(), [live, page, width, height]);
+  useLayoutEffect(() => paint.current.ink(), [ink, seen, width, height]);
+  useLayoutEffect(() => paint.current.stroke(), [live, seen, width, height]);
 
   useEffect(() => {
     if (pageCanvas.current && inkCanvas.current && liveCanvas.current)
@@ -321,7 +330,7 @@ export function ScoreView() {
 
   const down = (e: PointerEvent) => {
     const tl = tool.value;
-    if (tl === 'view' || e.button > 0) return;
+    if (tl === 'view' || e.button > 0 || turning) return;
     e.preventDefault();
     const [at] = points([e]);
     const began = hand.down({ pointer: e.pointerId, pen: e.pointerType === 'pen', tool: tl, sheet: sheet(), at });
@@ -505,7 +514,7 @@ export function ScoreView() {
             )}
           </div>
         )}
-        {undrawn && undrawn.doc === doc && undrawn.page === page && (
+        {!turning && paper?.failed && (
           <div class="score-wait score-undrawn" role="alert">
             {t('This page could not be shown.')}
             <p>
@@ -515,7 +524,10 @@ export function ScoreView() {
             </p>
           </div>
         )}
-        <div class="score-page-box" style={doc ? `width:${width}px;height:${height}px` : 'display:none'}>
+        <div
+          class={`score-page-box ${turning ? 'turning' : ''}`}
+          style={doc ? `width:${width}px;height:${height}px` : 'display:none'}
+        >
           <canvas ref={pageCanvas} class="score-canvas" style={`width:${width}px;height:${height}px`} />
           <canvas ref={inkCanvas} class="score-canvas" style={`width:${width}px;height:${height}px`} />
           <canvas

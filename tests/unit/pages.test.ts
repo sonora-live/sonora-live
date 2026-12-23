@@ -1,7 +1,7 @@
 // The pages of a score: opened quickly, the right one shown, and saved with the ink where it was drawn.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PDFDocument, degrees } from 'pdf-lib';
+import { PDFDocument, PDFName, degrees } from 'pdf-lib';
 import { onPaper, shown } from '../../src/media/pdf-export.ts';
 import { pdfDoc, type PdfPages } from '../../src/media/pdf.ts';
 import { pixelRatio } from '../../src/media/canvas-size.ts';
@@ -19,10 +19,16 @@ describe('a page saved with its ink', () => {
         p.setRotation(degrees(r));
         if (crop) p.setCropBox(...crop);
       }
+    // (a box is any two opposite corners)
+    const corners = [
+      [0, 842, 595, 0],
+      [595, 842, 0, 0],
+    ];
+    for (const c of corners) src.addPage([595, 842]).node.set(PDFName.of('MediaBox'), src.context.obj(c));
     const bytes = await src.save();
     const ours = await PDFDocument.load(bytes);
     const seen = await pdfjs.getDocument({ data: new Uint8Array(bytes), verbosity: 0 }).promise;
-    for (let i = 0; i < crops.length * 4; i++) {
+    for (let i = 0; i < src.getPageCount(); i++) {
       const page = ours.getPage(i);
       const view = (await seen.getPage(i + 1)).getViewport({ scale: 1 });
       const at = onPaper(shown(page.getCropBox(), page.getMediaBox()), page.getRotation().angle);

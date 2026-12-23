@@ -169,7 +169,12 @@ export function RecoverBanner() {
           })}
         </small>
       </div>
-      <button class="btn btn-sm btn-primary" onClick={() => void rec.save(k)} data-testid="rec-recover-save">
+      <button
+        class="btn btn-sm btn-primary"
+        onClick={() => void rec.save(k)}
+        disabled={rec.resaving.value.has(k.id)}
+        data-testid="rec-recover-save"
+      >
         <Download /> {t('Save it')}
       </button>
       {/* (nothing is thrown away here: this is where a message is closed) */}
@@ -244,6 +249,7 @@ export function RecordingsSection() {
                   title={t('Save again')}
                   aria-label={t('Save again')}
                   onClick={() => void rec.save(k)}
+                  disabled={rec.resaving.value.has(k.id)}
                 >
                   <Download />
                 </button>
@@ -251,6 +257,7 @@ export function RecordingsSection() {
                   <button
                     class="btn btn-sm btn-danger"
                     onClick={() => void rec.remove(k)}
+                    disabled={rec.resaving.value.has(k.id)}
                     data-testid="rec-delete-sure"
                   >
                     {t('Delete it for good')}
@@ -261,6 +268,7 @@ export function RecordingsSection() {
                     title={t('Delete')}
                     aria-label={t('Delete')}
                     onClick={() => (k.saved ? void rec.remove(k) : (sure.value = k.id))}
+                    disabled={rec.resaving.value.has(k.id)}
                     data-testid="rec-delete"
                   >
                     <Trash2 />

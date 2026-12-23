@@ -1373,6 +1373,7 @@ test('a shared score: same page for everyone, ink seen by all, undo, and saved w
   await expect(b.getByTestId('score-page')).toHaveText('1 of 2', { timeout: 20_000 });
   await a.getByRole('button', { name: 'Next page' }).click();
   await expect(b.getByTestId('score-page')).toHaveText('2 of 2');
+  for (const p of [a, b]) await expect(p.locator('.score-page-box')).not.toHaveClass(/turning/);
 
   // he circles something: she sees it
   await b.getByTestId('ink-pen').click();
@@ -1396,6 +1397,45 @@ test('a shared score: same page for everyone, ink seen by all, undo, and saved w
   await a.getByTestId('score-text').press('Enter');
   await expect.poll(() => ink(b)).toEqual([1, 1]);
   // his undo takes back his stroke only
+  await b.getByTestId('ink-undo').click();
+  await expect.poll(() => ink(a)).toEqual([1]);
+
+  // a page that takes a while to be drawn (a scan): until then her word stays on the page it was written on, and what he
+  // does with the pen lands on none
+  type Doc = { render(...a: unknown[]): Promise<unknown> };
+  await b.evaluate(() => {
+    const w = window as unknown as { sonora: { score: { doc: { value: Doc } } }; drawIt: () => void };
+    const doc = w.sonora.score.doc.value;
+    const render = doc.render.bind(doc);
+    const held = new Promise<void>((r) => (w.drawIt = r));
+    doc.render = (...a) => held.then(() => render(...a));
+  });
+  const inked = () =>
+    b
+      .locator('canvas.score-canvas')
+      .nth(1)
+      .evaluate((c: HTMLCanvasElement) =>
+        c
+          .getContext('2d')!
+          .getImageData(0, 0, c.width, c.height)
+          .data.some((v) => v > 0),
+      );
+  expect(await inked()).toBe(true);
+  await a.getByRole('button', { name: 'Previous page' }).click();
+  await expect(b.getByTestId('score-page')).toHaveText('1 of 2');
+  const scribble = async () => {
+    await b.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3);
+    await b.mouse.down();
+    await b.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.4, { steps: 5 });
+    await b.mouse.up();
+  };
+  await scribble();
+  expect(await inked()).toBe(true);
+  expect(await ink(b)).toEqual([1]);
+  await b.evaluate(() => (window as unknown as { drawIt: () => void }).drawIt());
+  await expect.poll(inked).toBe(false);
+  await scribble();
+  await expect.poll(() => ink(a)).toEqual([1, 0]);
   await b.getByTestId('ink-undo').click();
   await expect.poll(() => ink(a)).toEqual([1]);
 
@@ -1516,19 +1556,22 @@ test('the computer keyboard keeps playing the piano with a track playing, whatev
 }) => {
   const a = await person(browser, 'Clara', 'teacher');
   await enter(a);
-  type H = { sonora: { midi: { fromScreen(m: number[]): void } }; __notes: number[] };
+  type H = { sonora: { midi: { fromScreen(m: number[]): void } }; __notes: number[]; __ended: number[] };
   // every note the on-screen piano plays
   await a.evaluate(() => {
     const w = window as unknown as H;
     const hub = w.sonora.midi;
     const play = hub.fromScreen.bind(hub);
     w.__notes = [];
+    w.__ended = [];
     hub.fromScreen = (m: number[]) => {
       if ((m[0] & 0xf0) === 0x90) w.__notes.push(m[1]);
+      if ((m[0] & 0xf0) === 0x80) w.__ended.push(m[1]);
       play(m);
     };
   });
   const notes = () => a.evaluate(() => (window as unknown as H).__notes.length);
+  const ended = () => a.evaluate(() => (window as unknown as H).__ended.length);
   await openTool(a, 'keys');
   const qwerty = a.getByRole('button', { name: /computer keys/i });
   if ((await qwerty.getAttribute('class'))?.includes('btn-ghost')) await qwerty.click();
@@ -1554,6 +1597,14 @@ test('the computer keyboard keeps playing the piano with a track playing, whatev
   await a.keyboard.press('KeyD');
   await expect.poll(notes).toBe(3);
   expect(await beats.inputValue()).toBe(before);
+  // Command on a Mac: a key let go while it is down is told to nobody, so its note ends here
+  await a.keyboard.down('KeyG');
+  await expect.poll(notes).toBe(4);
+  expect(await ended()).toBe(3);
+  await a.keyboard.down('Meta');
+  await expect.poll(ended).toBe(4);
+  await a.keyboard.up('Meta');
+  await a.keyboard.up('KeyG');
   // the track played on all along
   expect(
     await a.evaluate(
@@ -1565,7 +1616,7 @@ test('the computer keyboard keeps playing the piano with a track playing, whatev
   // typing still types
   if (!(await a.getByPlaceholder('Message').isVisible())) await a.getByTestId('btn-chat').click();
   await a.getByPlaceholder('Message').press('KeyF');
-  expect(await notes()).toBe(3);
+  expect(await notes()).toBe(4);
 });
 
 test('the voices, the track and the metronome all play on the same output, the chosen one where the browser can', async ({

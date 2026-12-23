@@ -3688,6 +3688,12 @@ emoji-picker {
   display: block;
 }
 
+/* the page before, still there while the next one is drawn (said only when that takes a while) */
+.score-page-box.turning .score-canvas {
+  opacity: 0.4;
+  transition: opacity 0.2s 0.3s;
+}
+
 .score-ink {
   touch-action: pan-x pan-y pinch-zoom;
 }

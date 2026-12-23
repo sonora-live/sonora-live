@@ -110,6 +110,8 @@ export function PianoKeys({ onClose }: { onClose: () => void }) {
     const held = new Map<string, number>();
     let pedal = false;
     const down = (e: KeyboardEvent) => {
+      // (on a Mac, a key let go while Command is down is not told to anyone)
+      if (e.key === 'Meta') return blur();
       if (e.metaKey || e.ctrlKey || e.altKey || typesText(pressedIn(e))) return;
       if (e.code === 'Space' && pressedWithSpace(pressedIn(e))) return;
       if (e.repeat) {
