@@ -131,26 +131,6 @@ describe('how notes end', () => {
     expect(level.did.length).toBe(falling);
   });
 
-  it('caught again from half pedal, it keeps what it has left and goes on falling by itself', () => {
-    const p = new Piano();
-    p.setSound('teacher', 'epiano');
-    p.midi([0xb0, 64, 90], 'teacher');
-    p.midi([0x90, 60, 100], 'teacher');
-    p.midi([0x80, 60, 0], 'teacher');
-    const level = sources[0].level!;
-    p.midi([0xb0, 64, 40], 'teacher'); // half down: fading
-    expect(level.did.at(-1)![1]).toBe(0);
-    level.value = 0.1;
-    p.midi([0xb0, 64, 100], 'teacher');
-    expect(level.did.at(-2)).toEqual(['set', 0.1, 0]);
-    const [what, to, , tau] = level.did.at(-1)!;
-    expect(what).toBe('towards');
-    expect(to).toBeGreaterThan(0);
-    expect(to).toBeLessThanOrEqual(0.1);
-    expect(tau).toBeGreaterThan(0.5);
-    expect(sources[0].stopped).toBeNull();
-  });
-
   it('"all notes off" lets the keys go; what the pedal holds rings on, and the pedal is still down', () => {
     const p = new Piano();
     p.setSound('teacher', 'strings');

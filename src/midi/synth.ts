@@ -6,22 +6,15 @@ export type InstrumentSound = 'grand' | 'epiano' | 'organ' | 'strings';
 
 export const SOUNDS: InstrumentSound[] = ['grand', 'epiano', 'organ', 'strings'];
 
-/** A level that falls by itself: towards `to`, with time constant `tau` (s). */
-export interface Ring {
-  to: number;
-  tau: number;
-}
-
 export interface SynthVoice {
   /** what stops the voice (and ends it: onended) */
   main: AudioScheduledSourceNode;
   /** the other sources, stopped with it */
   others: AudioScheduledSourceNode[];
+  /** what the damper turns down, from 1: the note's own rise and fall is made before it (see Voice in piano.ts) */
   out: GainNode;
   /** how fast it fades once let go (s) */
   releaseTau: number;
-  /** how it fades while held (absent: it does not) */
-  ring?: Ring;
 }
 
 const hz = (note: number) => 440 * Math.pow(2, (note - 69) / 12);
@@ -54,6 +47,8 @@ export function synthNote(
   const v = Math.max(1, Math.min(127, vel)) / 127;
   const out = ctx.createGain();
   out.connect(dest);
+  const level = ctx.createGain();
+  level.connect(out);
   if (sound === 'epiano') {
     // carrier and modulator at the same pitch: the index (brightness) follows the velocity and decays fast;
     // a quiet high modulator adds the tine's attack
@@ -72,15 +67,14 @@ export function synthNote(
     tineIdx.gain.setValueAtTime(f * 1.4 * v, now);
     tineIdx.gain.setTargetAtTime(0, now, 0.02);
     tine.connect(tineIdx).connect(car.frequency);
-    const level = 0.12 + 0.3 * Math.pow(v, 1.4);
-    out.gain.setValueAtTime(0, now);
-    out.gain.linearRampToValueAtTime(level, now + 0.003);
+    const loud = 0.12 + 0.3 * Math.pow(v, 1.4);
+    level.gain.setValueAtTime(0, now);
+    level.gain.linearRampToValueAtTime(loud, now + 0.003);
     // long, lower notes longer
-    const ring = { to: level * 0.35, tau: 0.9 + (108 - note) / 45 };
-    out.gain.setTargetAtTime(ring.to, now + 0.003, ring.tau);
-    car.connect(out);
+    level.gain.setTargetAtTime(loud * 0.35, now + 0.003, 0.9 + (108 - note) / 45);
+    car.connect(level);
     for (const o of [car, mod, tine]) o.start(now);
-    return { main: car, others: [mod, tine], out, releaseTau: 0.12, ring };
+    return { main: car, others: [mod, tine], out, releaseTau: 0.12 };
   }
   if (sound === 'organ') {
     // an organ does not know velocity: every key the same, until it is let go
@@ -94,10 +88,10 @@ export function synthNote(
     const cg = ctx.createGain();
     cg.gain.setValueAtTime(0.025, now);
     cg.gain.setTargetAtTime(0, now, 0.004);
-    click.connect(cg).connect(out);
-    out.gain.setValueAtTime(0, now);
-    out.gain.linearRampToValueAtTime(0.16, now + 0.006);
-    o.connect(out);
+    click.connect(cg).connect(level);
+    level.gain.setValueAtTime(0, now);
+    level.gain.linearRampToValueAtTime(0.16, now + 0.006);
+    o.connect(level);
     o.start(now);
     click.start(now);
     click.stop(now + 0.05);
@@ -125,10 +119,9 @@ export function synthNote(
   depth.gain.linearRampToValueAtTime(9, now + 0.6);
   vib.connect(depth);
   for (const o of oscs) depth.connect(o.detune);
-  lp.connect(out);
-  const level = 0.07 + 0.09 * v;
-  out.gain.setValueAtTime(0, now);
-  out.gain.setTargetAtTime(level, now, 0.16 - 0.1 * v);
+  lp.connect(level);
+  level.gain.setValueAtTime(0, now);
+  level.gain.setTargetAtTime(0.07 + 0.09 * v, now, 0.16 - 0.1 * v);
   for (const o of [...oscs, vib]) o.start(now);
   return { main: oscs[0], others: [oscs[1], vib], out, releaseTau: 0.28 };
 }

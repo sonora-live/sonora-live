@@ -18,7 +18,7 @@
 
 import { computed } from '@preact/signals';
 import { LOAD_ORDER, nearestSample, SampleLoader, SAMPLES, sampleName, type LayerName } from './samples.ts';
-import { synthNote, type InstrumentSound, type Ring } from './synth.ts';
+import { synthNote, type InstrumentSound } from './synth.ts';
 import { engine } from '../media/engine.ts';
 import { isMobile } from '../app/platform.ts';
 
@@ -97,8 +97,12 @@ interface Voice {
   others?: AudioScheduledSourceNode[];
   /** how fast it fades once let go (s); null: no damper, it rings on */
   damper: number | null;
-  /** how its level falls by itself while it sounds, when the graph does it (a sample falls by itself) */
-  ring?: Ring;
+  /**
+   * What the damper turns down. Its level is looked at when a key or a pedal comes up, and must be right before the
+   * audio thread has made anything of the note (key down and up arrive together after a stall). So the rise and fall that
+   * a synthesised note makes by itself is a gain of its own, before this one: of what was only scheduled, the browser
+   * says 1, and a soft note let go at once was a bang.
+   */
   out: GainNode;
   player: string;
   /** key still down */
@@ -258,7 +262,7 @@ export class Piano {
     const sound = this.soundOf(player);
     if (sound !== 'grand') {
       const s = synthNote(ctx, this.bus, sound, note, vel);
-      this.track(note, player, { src: s.main, others: s.others, out: s.out, damper: s.releaseTau, ring: s.ring });
+      this.track(note, player, { src: s.main, others: s.others, out: s.out, damper: s.releaseTau });
       return;
     }
     const gain = velocityGain(vel);
@@ -338,18 +342,19 @@ export class Piano {
     f.type = 'lowpass';
     f.frequency.setValueAtTime(Math.min(12000, 600 + gain * 8000), now);
     f.frequency.exponentialRampToValueAtTime(400, now + 2.5);
-    const out = ctx.createGain();
+    const level = ctx.createGain();
     const decay = 0.6 + (108 - note) / 30;
-    out.gain.setValueAtTime(0, now);
-    out.gain.linearRampToValueAtTime(gain * 0.5, now + 0.004);
-    out.gain.setTargetAtTime(0, now + 0.004, decay);
-    osc.connect(f).connect(out).connect(this.bus);
+    level.gain.setValueAtTime(0, now);
+    level.gain.linearRampToValueAtTime(gain * 0.5, now + 0.004);
+    level.gain.setTargetAtTime(0, now + 0.004, decay);
+    const out = ctx.createGain();
+    osc.connect(f).connect(level).connect(out).connect(this.bus);
     osc.start(now);
     osc.stop(now + decay * 6);
-    this.track(note, player, { src: osc, out, damper: damperOf(note), ring: { to: 0, tau: decay } });
+    this.track(note, player, { src: osc, out, damper: damperOf(note) });
   }
 
-  private track(note: number, player: string, made: Pick<Voice, 'src' | 'others' | 'out' | 'damper' | 'ring'>): void {
+  private track(note: number, player: string, made: Pick<Voice, 'src' | 'others' | 'out' | 'damper'>): void {
     const v: Voice = { note, player, ...made, keyDown: true, sostenuto: false, halfDamped: false, releasing: false };
     this.voices.push(v);
     v.src.onended = () => {
@@ -373,13 +378,19 @@ export class Piano {
     }
   }
 
+  /** Whatever its damper was doing: it stays where it is. */
+  private hold(v: Voice, now: number): void {
+    const left = v.out.gain.value;
+    v.out.gain.cancelScheduledValues(now);
+    v.out.gain.setValueAtTime(left, now);
+  }
+
   /** Stop it `s` seconds from now, without a click. */
   private cut(v: Voice, s: number): void {
     const now = this.ctx!.currentTime;
     try {
       v.releasing = true;
-      v.out.gain.cancelScheduledValues(now);
-      v.out.gain.setValueAtTime(v.out.gain.value, now);
+      this.hold(v, now);
       v.out.gain.linearRampToValueAtTime(0, now + s * 0.8);
       v.src.stop(now + s);
       for (const o of v.others ?? []) o.stop(now + s);
@@ -412,8 +423,7 @@ export class Piano {
     if (v.releasing) return;
     v.releasing = true;
     try {
-      v.out.gain.cancelScheduledValues(now);
-      v.out.gain.setValueAtTime(v.out.gain.value, now);
+      this.hold(v, now);
       v.out.gain.setTargetAtTime(0, now, tau);
       v.src.stop(now + tau * 7);
       for (const o of v.others ?? []) o.stop(now + tau * 7);
@@ -438,13 +448,10 @@ export class Piano {
       }
       // fully down and it was: nothing touches the string (a pedal sends many values on its way)
       if (value >= 64 && !v.halfDamped) continue;
-      const left = v.out.gain.value;
-      v.out.gain.cancelScheduledValues(now);
-      v.out.gain.setValueAtTime(left, now);
+      this.hold(v, now);
       // touching lightly (half pedal), or lifted again: the string keeps what it has left, and rings on
       v.halfDamped = value < 64;
       if (v.halfDamped) v.out.gain.setTargetAtTime(0, now, halfPedalTau(value));
-      else if (v.ring) v.out.gain.setTargetAtTime(Math.min(left, v.ring.to), now, v.ring.tau);
     }
   }
 
