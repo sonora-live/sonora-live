@@ -469,7 +469,7 @@ export const IT: Record<string, string> = {
   'A soft chime when someone joins, leaves or writes.': 'Un suono leggero quando qualcuno entra, esce o scrive.',
   'Video quality': 'Qualità video',
   '{quality}. Smooth motion is kept first, so hands stay fluid.':
-    '{quality}. La priorità va alla fluidità, così le mani restano nitide in movimento.',
+    '{quality}. La priorità va alla fluidità, così le mani restano fluide.',
   'Second camera': 'Seconda fotocamera',
   'Stop second camera': 'Ferma seconda fotocamera',
   Add: 'Aggiungi',

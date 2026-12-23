@@ -479,7 +479,7 @@ export const FR: Record<string, string> = spaced({
   'A soft chime when someone joins, leaves or writes.': 'Un léger carillon quand quelqu’un arrive, part ou écrit.',
   'Video quality': 'Qualité vidéo',
   '{quality}. Smooth motion is kept first, so hands stay fluid.':
-    '{quality}. La fluidité passe en premier : les mains restent nettes en mouvement.',
+    '{quality}. La fluidité passe en premier : les mains restent fluides.',
   'Second camera': 'Deuxième caméra',
   'Stop second camera': 'Arrêter la deuxième caméra',
   Add: 'Ajouter',
