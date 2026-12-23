@@ -205,7 +205,6 @@ export function VideoView(props: {
   );
 }
 
-/** Level bars (0..1). */
 /**
  * Level bars (0..1). The level changes at every frame: only this small component follows it, and only when the
  * number of lit bars changes (the components around it do not re-render with the meter).
@@ -221,9 +220,10 @@ export function LevelBars({
   n?: number;
   on?: boolean;
 }) {
-  const litSig = useComputed(() => (on ? Math.round(level.value * n * 1.15) : 0));
+  // (always follows the level, also while off: a computed that reads no signal once is never computed again)
+  const litSig = useComputed(() => Math.round(level.value * n * 1.15));
   const clipSig = useComputed(() => !!clipping?.value);
-  const lit = litSig.value;
+  const lit = on ? litSig.value : 0;
   const clip = clipSig.value;
   return (
     <span class="bars" aria-hidden="true">

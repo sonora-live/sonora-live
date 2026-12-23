@@ -187,10 +187,10 @@ effect(() => {
     // (at the start, whole: what an older version kept is written as this one reads it)
     const stored = s === kept ? null : JSON.parse(localStorage.getItem(KEY) ?? 'null');
     localStorage.setItem(KEY, JSON.stringify(withChanges(stored, kept, s)));
+    kept = s;
   } catch {
-    // private mode / storage full: preferences last for this visit
+    // private mode / storage full: preferences last for this visit, or until there is room again
   }
-  kept = s;
 });
 
 export function update(patch: Partial<Settings>): void {

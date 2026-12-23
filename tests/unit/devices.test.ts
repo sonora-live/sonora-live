@@ -143,6 +143,13 @@ function bluetoothPiano(name = 'FP-30X') {
     near: true,
     /** has the MIDI service */
     midi: true,
+    /** picked on a Mac: a connection asked for while it is off is there once it is on, however late */
+    mac: false,
+    waiting: [] as (() => void)[],
+    back() {
+      piano.near = true;
+      for (const on of piano.waiting.splice(0)) on();
+    },
     /** switched off, or out of range */
     drop() {
       piano.near = false;
@@ -152,6 +159,7 @@ function bluetoothPiano(name = 'FP-30X') {
       connected: false,
       async connect() {
         piano.asked++;
+        if (!piano.near && piano.mac) await new Promise<void>((on) => piano.waiting.push(on));
         if (!piano.near) throw new Error('out of range');
         this.connected = true;
         ch ??= Object.assign(new EventTarget(), {
@@ -235,6 +243,46 @@ describe('a Bluetooth instrument', () => {
     chosen.near = true;
     await vi.advanceTimersByTimeAsync(60_000);
     expect([d.connected.value, d.bleFailed.value]).toEqual([true, null]);
+  });
+
+  it('switched off, on a Mac, where the browser waits for ever: it is said, and it can be tried again', async () => {
+    const { d } = lesson();
+    chosen.mac = true;
+    chosen.near = false;
+    void d.connectBluetooth();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect([d.bleBusy.value, d.bleFailed.value]).toEqual([true, null]);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect([d.bleBusy.value, d.bleFailed.value]).toEqual([false, 'FP-30X']);
+    // switched on later: this page does not keep it from a tablet
+    chosen.back();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect([chosen.gatt.connected, d.selected.value.kind]).toEqual([false, 'none']);
+    // tried again before that: the old attempt does not take it away from the new one
+    chosen.near = false;
+    void d.connectBluetooth();
+    await vi.advanceTimersByTimeAsync(21_000);
+    void d.connectBluetooth();
+    await vi.advanceTimersByTimeAsync(1000);
+    chosen.back();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect([d.connected.value, chosen.gatt.connected, d.bleFailed.value]).toEqual([true, true, null]);
+    // dropped, and picked by hand while it is off: said too, and it comes back by itself all the same
+    chosen.drop();
+    await vi.advanceTimersByTimeAsync(3000);
+    void d.connectBluetooth();
+    await vi.advanceTimersByTimeAsync(21_000);
+    expect([d.bleBusy.value, d.bleFailed.value]).toEqual([false, 'FP-30X']);
+    chosen.back();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect([d.connected.value, d.bleFailed.value]).toEqual([true, null]);
+    // off again, and another instrument chosen meanwhile: it is not held on to when it is switched on
+    chosen.drop();
+    await vi.advanceTimersByTimeAsync(3000);
+    d.select(null);
+    chosen.back();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(chosen.gatt.connected).toBe(false);
   });
 
   it('picked again while it is connected, it stays connected', async () => {

@@ -234,11 +234,14 @@ export class MidiDevices {
       if (cur.kind === 'bluetooth' && cur.ble.device.id === device.id) {
         // the one in use, picked again (as people do when it drops): the browser has one connection to it, and a
         // second one here would end with the first
-        await cur.ble.connect();
+        await inTime(cur.ble.connect());
         return true;
       }
       const ble = new BleMidiDevice(device);
-      await ble.connect();
+      await inTime(ble.connect()).catch((e) => {
+        ble.close();
+        throw e;
+      });
       ble.onMessage = (m) => this.onMessage(m);
       ble.onStatus = (on) => {
         if (on) this.bleFailed.value = null;
@@ -272,6 +275,14 @@ export class MidiDevices {
   close(): void {
     this.use({ kind: 'none' });
   }
+}
+
+/** how long someone waits for a Bluetooth instrument (ms): browsers give up by themselves, except on a Mac */
+const PATIENCE_MS = 20_000;
+function inTime(connecting: Promise<void>): Promise<void> {
+  let limit: ReturnType<typeof setTimeout>;
+  const late = new Promise<void>((_, no) => (limit = setTimeout(() => no(new Error('no answer')), PATIENCE_MS)));
+  return Promise.race([connecting, late]).finally(() => clearTimeout(limit));
 }
 
 function cleanName(name: string): string {

@@ -4,11 +4,16 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const KEY = 'sonora.settings.v1';
 let disk: Map<string, string>;
+let full = false;
 beforeEach(() => {
   disk = new Map();
+  full = false;
   vi.stubGlobal('localStorage', {
     getItem: (k: string) => disk.get(k) ?? null,
-    setItem: (k: string, v: string) => void disk.set(k, v),
+    setItem: (k: string, v: string) => {
+      if (full) throw new DOMException('full', 'QuotaExceededError');
+      disk.set(k, v);
+    },
   });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -40,4 +45,13 @@ it('what is taken away is gone, and a storage emptied meanwhile is filled again'
   disk.clear();
   page.update({ mirror: false });
   expect(kept()).toMatchObject({ mirror: false, nudge: { leo: 3 }, midi: { sound: 'grand' } });
+});
+
+it('what was chosen while the storage was full is kept once there is room again', async () => {
+  const page = await tab();
+  full = true;
+  page.update({ micId: 'the good one' });
+  full = false;
+  page.update({ mirror: false });
+  expect(kept()).toMatchObject({ micId: 'the good one', mirror: false });
 });

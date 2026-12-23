@@ -26,6 +26,17 @@ test('a student types the teacher’s code and presses the large button, not “
   await connected(student, 1);
 });
 
+test('muted and unmuted before the lesson: the microphone’s bars move again', async ({ browser }) => {
+  const p = await person(browser, 'Leo', 'student');
+  const lit = p.locator('.preview-meter .bars .on');
+  await expect(lit.first()).toBeVisible();
+  await p.getByRole('button', { name: 'Mute microphone', exact: true }).click();
+  await expect(lit).toHaveCount(0);
+  await p.waitForTimeout(500);
+  await p.getByRole('button', { name: 'Unmute microphone' }).click();
+  await expect(lit.first()).toBeVisible();
+});
+
 const cam = (p: Page) =>
   p.evaluate(
     () => (window as unknown as { sonora: { media: { cam: { value: { is: string } } } } }).sonora.media.cam.value.is,

@@ -130,6 +130,9 @@ export function encodeBleMidi(messages: number[][], nowMs = performance.now()): 
   return new Uint8Array(bytes);
 }
 
+/** the instruments picked, and by whom last: the browser has one connection to each, whoever asks for it */
+const holders = new WeakMap<BtDevice, BleMidiDevice>();
+
 export const webBluetoothAvailable = (): boolean =>
   typeof navigator !== 'undefined' &&
   'bluetooth' in navigator &&
@@ -195,6 +198,7 @@ export class BleMidiDevice {
 
   constructor(device: BtDevice) {
     this.device = device;
+    holders.set(device, this);
     device.addEventListener('gattserverdisconnected', this.onDrop);
   }
 
@@ -234,6 +238,12 @@ export class BleMidiDevice {
     let ch: BtCharacteristic;
     try {
       const server = await this.device.gatt!.connect();
+      if (this.link.peek().at === 'closed') {
+        // (a connection not made yet cannot be called off: it is there once the instrument is switched on, and nobody
+        // else could use it)
+        this.letGo();
+        throw new Error('closed while connecting');
+      }
       const service = await server.getPrimaryService(BLE_MIDI_SERVICE);
       ch = await service.getCharacteristic(BLE_MIDI_CHARACTERISTIC);
       // a fresh parser (a dropped connection may have cut a message), one listener even if the object is reused
@@ -303,6 +313,15 @@ export class BleMidiDevice {
     }
   }
 
+  private letGo(): void {
+    if (holders.get(this.device) !== this) return;
+    try {
+      this.device.gatt?.disconnect();
+    } catch {
+      // ignore
+    }
+  }
+
   /** Give the instrument back, once what is queued has gone out (the releases of what it sounds). */
   close(): void {
     const link = this.link.peek();
@@ -315,11 +334,7 @@ export class BleMidiDevice {
       this.queue = [];
       this.device.removeEventListener('gattserverdisconnected', this.onDrop);
       if (link.at === 'ready') link.ch.removeEventListener('characteristicvaluechanged', this.onValue);
-      try {
-        this.device.gatt?.disconnect();
-      } catch {
-        // ignore
-      }
+      this.letGo();
     };
     if (link.at === 'ready' && this.writing) {
       this.link.value = { at: 'closing', ch: link.ch };
