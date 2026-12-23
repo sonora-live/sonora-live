@@ -84,6 +84,19 @@ describe('another microphone', () => {
     expect(media.audioProblem.peek()).toBeNull();
   });
 
+  it('that is unplugged while the phone’s own cannot be opened for a second: it stands in all the same', async () => {
+    const { ana, media, tab } = await alone({ micId: 'interface' }, { ...PHONE, mics: [LAPTOP, INTERFACE] });
+    expect(names(ana)).toEqual(['Interface']);
+    const [track] = tab.open;
+    tab.lettingGoMs = 1000;
+    tab.devices(ana.page, (t) => (t.mics = [LAPTOP]));
+    await pass(100);
+    ana.page.run(() => track.end());
+    await pass(5000);
+    expect(names(ana)).toEqual(['Laptop']);
+    expect(media.audioProblem.peek()).toBeNull();
+  });
+
   it('chosen last time, and another app has it now: said, and not another one in its place', async () => {
     const { ana, media } = await alone({ micId: 'interface' }, { mics: [LAPTOP, { ...INTERFACE, busy: true }] });
     expect(names(ana)).toEqual([]);

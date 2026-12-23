@@ -261,3 +261,25 @@ describe('while the sound stands still (the phone rings, or nobody has tapped th
     expect(waiting()).toHaveLength(3);
   });
 });
+
+describe('the samples on mobile data', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('are not loaded on entering, but once someone plays, also on the keys of their screen', () => {
+    vi.stubGlobal('navigator', { userAgent: 'Android', connection: { type: 'cellular', effectiveType: '4g' } });
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', (url: string) => {
+      asked.push(url);
+      return new Promise(() => {});
+    });
+    const p = new Piano();
+    p.preload();
+    expect(asked).toEqual([]);
+    p.setSound('Ben', 'organ');
+    p.midi([0x90, 60, 80], 'Ben');
+    expect(asked).toEqual([]);
+    p.setSound('Ben', 'grand');
+    p.midi([0x90, 60, 80], 'Ben');
+    expect(asked).toHaveLength(1);
+  });
+});

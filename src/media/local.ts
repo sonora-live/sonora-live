@@ -108,8 +108,10 @@ async function openMicrophone(asked: Capture, id: string): Promise<OpenMic | Med
     if (id && why === 'none') {
       try {
         return await get('');
-      } catch {
-        // the first problem is the one to tell
+      } catch (e2) {
+        // (what keeps the other from opening is what keeps us without one: the one that is gone is not waited for, and a
+        // phone slow to let go of its own is asked again in a moment)
+        return problemOf(e2);
       }
     }
     return why;

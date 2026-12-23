@@ -201,7 +201,8 @@ export class Piano {
     return this.samples.load(layersToLoad(), isAppleWebKit() ? 'm4a' : 'ogg', urgent);
   }
 
-  /** Entering a lesson: load in the background, unless the connection is metered or slow. */
+  /** Entering a lesson: load in the background, unless the connection is metered or slow (then as soon as someone's
+   * instrument may be heard here, or with the first note). */
   preload(): void {
     const conn = (
       navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string; type?: string } }
@@ -265,6 +266,9 @@ export class Piano {
       this.track(note, player, { src: s.main, others: s.others, out: s.out, damper: s.releaseTau });
       return;
     }
+    // (someone who plays the keys on their screen says of no instrument beforehand, and on mobile data nothing was
+    // loaded on entering: their first note does it)
+    void this.load();
     const gain = velocityGain(vel);
     // very soft playing is also darker
     const cutoff = vel < 56 ? 900 + Math.pow(vel / 56, 1.6) * 9000 : pedals.soft ? 6500 : 0;
