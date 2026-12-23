@@ -23,6 +23,9 @@ const OVER = 1.6;
 const FLOOR = 0.18; // -15 dB
 /** neighbouring frequencies for the median (each side) */
 const SPREAD = 8;
+/** frequencies whose noise is told in one frame: all of them before the next block is full (at the start: within 8) */
+const PER_FRAME = 6;
+const PER_FRAME_AT_START = 33;
 /** frames left out of the noise estimate at the start (they hold the silence before it) */
 const WARMUP = 40;
 
@@ -84,8 +87,15 @@ export class ChannelDenoiser {
   private noise = new Float64Array(BINS);
   /** power smoothed over ~10 frames, steady enough for the minimum search */
   private slow = new Float64Array(BINS);
+  /** the lowest level in the present block, and in each of the last ones (a ring: `kept` of them, the next goes to `at`) */
   private blockMin = new Float64Array(BINS).fill(Infinity);
-  private mins: Float64Array[] = [];
+  private readonly mins = Array.from({ length: BLOCKS }, () => new Float64Array(BINS));
+  private kept = 0;
+  private at = 0;
+  /** the noise as those say, before the median; and the frequency from which `noise` still has to follow it */
+  private readonly raw = new Float64Array(BINS);
+  private next = BINS;
+  private readonly around = new Float64Array(2 * SPREAD + 1);
   private frames = 0;
   /** how much it lowers the signal: 0 (nothing) .. 1 (fully on) */
   amount = 1;
@@ -143,7 +153,8 @@ export class ChannelDenoiser {
     this.inBuf.copyWithin(0, HOP);
   }
 
-  /** Minimum statistics in blocks, then a median across neighbouring frequencies. */
+  /** Minimum statistics in blocks, then a median across neighbouring frequencies: of a few frequencies in each frame
+   * (all at once would be ten times the work of any other block, four times a second). */
   private updateNoise(): void {
     const { re, im } = this;
     const warm = this.frames >= WARMUP;
@@ -155,29 +166,45 @@ export class ChannelDenoiser {
     }
     this.frames++;
     if (!warm) return;
-    const full = (this.frames - WARMUP) % BLOCK === 0;
-    // until the first block is full, its minimum so far is the estimate (a quick start); then whole blocks
-    if (full) {
-      this.mins.push(this.blockMin);
-      if (this.mins.length > BLOCKS) this.mins.shift();
-      this.blockMin = new Float64Array(BINS).fill(Infinity);
-    } else if (this.mins.length || (this.frames - WARMUP) % 8 !== 0) {
-      return;
+    const into = (this.frames - WARMUP) % BLOCK;
+    if (into === 0) {
+      this.mins[this.at].set(this.blockMin);
+      this.at = (this.at + 1) % BLOCKS;
+      this.kept = Math.min(this.kept + 1, BLOCKS);
+      this.blockMin.fill(Infinity);
+      this.lowest();
+    } else if (!this.kept && into % 8 === 0) {
+      // until the first block is full, its minimum so far is the estimate: a quick start
+      this.lowest();
     }
-    const sources = this.mins.length ? this.mins : [this.blockMin];
-    const raw = new Float64Array(BINS);
-    for (let k = 0; k < BINS; k++) {
-      let m = Infinity;
-      for (const b of sources) if (b[k] < m) m = b[k];
-      raw[k] = m === Infinity ? 0 : m * BIAS;
+    for (let n = this.kept ? PER_FRAME : PER_FRAME_AT_START; n > 0 && this.next < BINS; n--, this.next++)
+      this.noise[this.next] = Math.min(this.raw[this.next], this.median(this.next));
+  }
+
+  /** The lowest level of each frequency over the blocks kept, raised to what the noise is on average. */
+  private lowest(): void {
+    const { raw } = this;
+    raw.set(this.kept ? this.mins[0] : this.blockMin);
+    for (let i = 1; i < this.kept; i++) {
+      const b = this.mins[i];
+      for (let k = 0; k < BINS; k++) if (b[k] < raw[k]) raw[k] = b[k];
     }
-    const win: number[] = [];
-    for (let k = 0; k < BINS; k++) {
-      win.length = 0;
-      for (let j = Math.max(0, k - SPREAD); j <= Math.min(BINS - 1, k + SPREAD); j++) win.push(raw[j]);
-      win.sort((a, b) => a - b);
-      this.noise[k] = Math.min(raw[k], win[win.length >> 1]);
+    for (let k = 0; k < BINS; k++) raw[k] *= BIAS;
+    this.next = 0;
+  }
+
+  /** The median of `raw` around frequency `k`. */
+  private median(k: number): number {
+    const { raw, around } = this;
+    const from = Math.max(0, k - SPREAD);
+    const n = Math.min(BINS - 1, k + SPREAD) - from + 1;
+    for (let i = 0; i < n; i++) {
+      const x = raw[from + i];
+      let at = i;
+      for (; at > 0 && around[at - 1] > x; at--) around[at] = around[at - 1];
+      around[at] = x;
     }
+    return around[n >> 1];
   }
 }
 

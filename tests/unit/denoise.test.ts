@@ -95,6 +95,26 @@ describe('steady noise reduction', () => {
     expect(Math.abs(db(rms(y, s + lag, s + lag + RATE * 0.3), rms(notes, s, s + RATE * 0.3)))).toBeLessThan(1);
   });
 
+  it('does about the same work in every block: no block of its own for the noise estimate', () => {
+    const d = new ChannelDenoiser();
+    const inside = d as unknown as { median(k: number): number };
+    const median = inside.median.bind(d);
+    let n = 0;
+    inside.median = (k) => (n++, median(k));
+    const x = noise(8 * RATE, 0.01);
+    const y = new Float32Array(128);
+    let most = 0;
+    let all = 0;
+    for (let i = 0; i + 128 <= x.length; i += 128) {
+      n = 0;
+      d.process(x.subarray(i, i + 128), y);
+      if (i > RATE) most = Math.max(most, n);
+      all += n;
+    }
+    expect(most).toBeLessThan(10);
+    expect(all).toBeGreaterThan(7 * 4 * 200); // (every frequency, four times a second)
+  });
+
   it('does nothing when its amount is zero, apart from the delay', () => {
     const x = noise(RATE * 2, 0.05, 3);
     const d = new ChannelDenoiser();
