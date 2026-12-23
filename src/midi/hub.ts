@@ -20,7 +20,7 @@ import { MidiDevices } from './devices.ts';
 import { EchoFilter } from './echo.ts';
 import { Piano } from './piano.ts';
 import { PeerPlayback } from './playback.ts';
-import { MidiSender, NoteState, forwardable, type MidiBytes } from './wire.ts';
+import { MidiSender, NoteState, PEDAL_CC, forwardable, type MidiBytes } from './wire.ts';
 
 export type PlayOn = 'auto' | 'instrument' | 'piano' | 'off';
 
@@ -190,8 +190,34 @@ export class MidiHub {
       const out = m.slice();
       const ch = this.outChannel.peek();
       if (ch >= 1 && ch <= 16) out[0] = (out[0] & 0xf0) | (ch - 1);
-      this.toInstrument(out);
+      this.together(out);
     }
+  }
+
+  /**
+   * One instrument plays for all of them: a key comes up when the last one lets it go, and a pedal is as deep as the
+   * deepest foot. (Two students on the teacher's piano cut each other's notes off, and lifted each other's pedal.)
+   * `played` already has what this message does to its player's hands.
+   */
+  private together(m: MidiBytes): void {
+    const type = m[0] & 0xf0;
+    const ch = m[0] & 0x0f;
+    const everyChannel = this.outChannel.peek() > 0;
+    const most = (of: (hands: NoteState, ch: number) => number) => {
+      let v = 0;
+      for (const { played } of this.remote.values())
+        for (let c = 0; c < 16; c++) if (everyChannel || c === ch) v = Math.max(v, of(played, c));
+      return v;
+    };
+    const held = (note: number) => most((hands, c) => hands.notes[c * 128 + note]) > 0;
+    const pedal = type === 0xb0 ? PEDAL_CC.indexOf(m[1]) : -1;
+    if (type === 0x80 || (type === 0x90 && m[2] === 0)) {
+      if (!held(m[1])) this.toInstrument(m);
+    } else if (pedal >= 0) this.toInstrument([m[0], m[1], most((hands, c) => hands.pedals[c * 3 + pedal])]);
+    // (all notes off: theirs)
+    else if (type === 0xb0 && most((hands, c) => hands.held(c).length))
+      for (const n of this.sounding.held(ch)) held(n) || this.toInstrument([0x80 | ch, n, 64]);
+    else this.toInstrument(m);
   }
 
   /** Snapshot for a peer that just connected (it learns what is held, e.g. the pedal). */
@@ -216,9 +242,11 @@ export class MidiHub {
     this.bump();
   }
 
-  /** Stop sending: release what the others hold of ours. */
+  /** Send what is played here, or stop: what the others hold of ours is released. */
   setSending(on: boolean): void {
-    if (!on && this.sending.peek()) for (const m of this.local.releaseAll()) this.sender.push(m);
+    if (on === this.sending.peek()) return;
+    // (and on again: a foot that stayed on the pedal says nothing more)
+    for (const m of on ? this.local.pedalsDown() : this.local.releaseAll()) this.sender.push(m);
     this.sending.value = on;
   }
 

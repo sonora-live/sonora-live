@@ -120,6 +120,77 @@ describe('MIDI to this side’s instrument', () => {
   });
 });
 
+describe('two others play on this side’s instrument', () => {
+  const two = () => {
+    const hub = new MidiHub();
+    const { sent, port } = instrument();
+    hub.devices.selected.value = port;
+    hub.playOn.value = 'instrument';
+    const who = (id: string) => {
+      const s = new MidiSender((p) => hub.fromPeer(id, p.slice().buffer as ArrayBuffer));
+      return (m: number[]) => s.push(m);
+    };
+    /** what is held on the instrument */
+    const held = () => {
+      const st = new NoteState();
+      for (const m of sent) st.apply(m);
+      return { notes: st.held(0), pedal: st.pedals[0] };
+    };
+    return { hub, anna: who('anna'), ben: who('ben'), held };
+  };
+
+  it('one lifts the pedal or the key: what the other holds stays down, until they let go as well', () => {
+    const { anna, ben, held } = two();
+    for (const play of [anna, ben]) {
+      play([0xb0, 64, 127]);
+      play([0x90, 60, 90]);
+    }
+    ben([0xb0, 64, 30]);
+    ben([0x80, 60, 0]);
+    expect(held()).toEqual({ notes: [60], pedal: 127 });
+    anna([0x80, 60, 0]);
+    anna([0xb0, 64, 0]);
+    expect(held()).toEqual({ notes: [], pedal: 30 });
+  });
+
+  it('one leaves, or lets all notes go: only theirs stop', () => {
+    const { hub, anna, ben, held } = two();
+    anna([0xb0, 64, 127]);
+    anna([0x90, 60, 90]);
+    for (const n of [60, 64]) ben([0x90, n, 80]);
+    ben([0xb0, 123, 0]);
+    expect(held()).toEqual({ notes: [60], pedal: 127 });
+    for (const n of [60, 64]) ben([0x90, n, 80]);
+    hub.peerGone('ben');
+    expect(held()).toEqual({ notes: [60], pedal: 127 });
+    hub.peerGone('anna');
+    expect(held()).toEqual({ notes: [], pedal: 0 });
+  });
+
+  it('on one output channel, their channels count together', () => {
+    const { hub, anna, ben, held } = two();
+    hub.setOutChannel(1);
+    anna([0x93, 60, 90]);
+    ben([0x90, 60, 80]);
+    anna([0x83, 60, 0]);
+    expect(held().notes).toEqual([60]);
+    ben([0x80, 60, 0]);
+    expect(held().notes).toEqual([]);
+  });
+});
+
+describe('what is played here, sent to the others or not', () => {
+  it('sending switched off and on with the foot on the pedal: the others have the pedal again', () => {
+    const [me, other] = [new MidiHub(), new MidiHub()];
+    me.broadcast = (p) => other.fromPeer('me', p.slice().buffer as ArrayBuffer);
+    me.fromScreen([0xb0, 64, 127]);
+    me.setSending(false);
+    expect(other.sustainHeld().remote).toBe(false);
+    me.setSending(true);
+    expect(other.sustainHeld().remote).toBe(true);
+  });
+});
+
 describe('MIDI in time with their sound', () => {
   it('waits the delay, keeps the order, and plays at once without one', () => {
     vi.useFakeTimers();

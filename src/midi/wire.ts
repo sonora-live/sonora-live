@@ -116,7 +116,8 @@ export class NoteState {
   }
 }
 
-const PEDAL_CC = [64, 66, 67];
+/** sustain, sostenuto, soft: in the order of NoteState.pedals */
+export const PEDAL_CC = [64, 66, 67];
 
 function pedalIndex(cc: number): number {
   return cc === 64 ? 0 : cc === 66 ? 1 : cc === 67 ? 2 : -1;
