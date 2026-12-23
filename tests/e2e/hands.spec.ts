@@ -240,6 +240,11 @@ test('a long press on a word in the sound panel explains it on the screen, not b
   await enter(p);
   await p.getByTestId('btn-chat').tap();
   await p.getByTestId('tab-sound').tap();
+  // (it slides in: measured on the way, a word is not where it is pressed)
+  const slides = await p
+    .getByTestId('sound-panel')
+    .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)).then((all) => all.length));
+  expect(slides).toBeGreaterThan(0);
   const cdp = await ctx.newCDPSession(p);
   const words = await p.locator('.sound-panel [data-tip]').all();
   let low = 0;
