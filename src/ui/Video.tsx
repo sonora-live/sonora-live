@@ -109,6 +109,8 @@ export function VideoControls() {
     return (
       <form
         class="yt-add"
+        // (we say what is a link, and take one without https:// too)
+        noValidate
         onSubmit={(e) => {
           e.preventDefault();
           if (video.open(link)) {

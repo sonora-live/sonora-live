@@ -276,6 +276,17 @@ test('the phone is turned with the sound menu open: no menu is left beside the s
   await p.getByTestId('btn-more').click();
   await p.setViewportSize({ width: 390, height: 740 });
   await expect(p.locator('.menu')).toBeVisible();
+  await p.getByTestId('btn-more').click();
+  // (nor when the phone turns in the hand that taps: the page is slow, and turned before the menu is quite there)
+  await p.setViewportSize({ width: 740, height: 360 });
+  await p.evaluate(() => {
+    const later = window.setTimeout;
+    window.setTimeout = ((f: () => void, ms = 0) => later(f, ms + 400)) as typeof setTimeout;
+    document.querySelector<HTMLElement>('[data-testid=btn-sound]')!.click();
+  });
+  await p.setViewportSize({ width: 360, height: 740 });
+  await expect(p.locator('.menu')).toBeAttached();
+  await expect(p.locator('.menu')).toHaveCount(0);
 });
 
 test('two people on the screen of a phone: beside each other sideways, one above the other upright', async ({

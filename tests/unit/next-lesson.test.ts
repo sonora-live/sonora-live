@@ -654,6 +654,27 @@ describe('the same lesson', () => {
       }
   });
 
+  it('(nor when they meet again later, and the teacher’s tablet was in the room all the while)', async () => {
+    for (const after of [25, 60])
+      for (const between of ['nothing', 'the teacher reloads the page']) {
+        const app = new App();
+        const [ana, tablet] = await withTablet(app);
+        const ben = await next(app, 'Ben', ana);
+        await pass(5 * 60_000);
+        expect(clock(ana)).toBeGreaterThan(5);
+        ben.do((s) => s.leave());
+        await pass((after - 5) * 60_000);
+        if (between !== 'nothing') await ana.reload();
+        await pass(5 * 60_000);
+        ben.comeBack();
+        await app.until(() => connected(ben, 'Ana') && connected(ana, 'Ben'), 60_000);
+        await pass(5000);
+        for (const v of [ana, tablet, ben])
+          expect.soft(clock(v), `${after} minutes, ${between}: ${v.name}'s`).toBeLessThan(1);
+        App.over();
+      }
+  });
+
   it('from another device: the clock goes on, but a name alone is no proof, so not the chat', async () => {
     const app = new App();
     const [ana, ben] = await lesson(app);

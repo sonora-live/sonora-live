@@ -75,6 +75,8 @@ const audio = vi.hoisted(() => {
     return n;
   };
   const notes: Node[] = [];
+  /** when each source ends */
+  const stops = new Map<Node, number>();
   const ctx = {
     state: 'running',
     sampleRate: 8000,
@@ -87,8 +89,10 @@ const audio = vi.hoisted(() => {
     createPeriodicWave: () => ({}),
     createBuffer: (_: number, n: number) => ({ getChannelData: () => new Float32Array(n) }),
     createOscillator: () => {
-      const o = node({ frequency: param(440), detune: param(0), setPeriodicWave() {}, start() {}, stop() {} });
+      const stop = (at: number) => void stops.set(o, at);
+      const o = node({ frequency: param(440), detune: param(0), setPeriodicWave() {}, start() {}, stop });
       notes.push(o);
+      stops.set(o, Infinity);
       return o;
     },
   };
@@ -108,10 +112,11 @@ const audio = vi.hoisted(() => {
   };
   const reset = () => {
     params.length = notes.length = 0;
+    stops.clear();
     time.now = 0;
     ctx.state = 'running';
   };
-  return { ctx, run, reset };
+  return { ctx, run, reset, ends: () => [...stops.values()] };
 });
 vi.mock('../../src/media/engine.ts', () => ({ engine: { ensure: () => audio.ctx, out: {}, ctx: audio.ctx } }));
 const { Piano } = await import('../../src/midi/piano.ts');
@@ -150,6 +155,20 @@ describe.each(sounds)('%s', (sound) => {
     p.midi([0x80, 72, 0], 'teacher');
     expect(audio.run(1).most).toBeLessThanOrEqual(1.01 * most);
   });
+
+  if (sound === 'grand' || sound === 'epiano')
+    it('a chord left under the pedal fades away, and is over', () => {
+      const p = played(sound, 'teacher');
+      p.midi([0xb0, 64, 127], 'teacher');
+      p.midi([0x90, 60, 90], 'teacher');
+      p.midi([0x80, 60, 0], 'teacher');
+      const { most } = audio.run(1);
+      expect(audio.run(4).level).toBeGreaterThan(0.01 * most);
+      expect(audio.run(25).level).toBeLessThan(0.01 * most);
+      const ends = audio.ends();
+      expect(ends.length).toBeGreaterThan(0);
+      for (const at of ends) expect(at).toBeLessThan(75);
+    });
 
   it('nor is the first key of all, let go before the sound has woken up', () => {
     const most = usual();

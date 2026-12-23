@@ -34,7 +34,7 @@ const h = await vi.hoisted(async () => {
     locks: null as any,
     onclick: null as null | (() => void),
     /** what the recorded picture shows */
-    pictures: (() => []) as () => { label: string }[],
+    pictures: (() => []) as () => { label: string; main?: boolean }[],
   };
 
   let link: Blob | null = null;
@@ -184,7 +184,7 @@ const h = await vi.hoisted(async () => {
 vi.mock('../../src/media/compositor.ts', () => ({
   Compositor: class {
     stream = new (globalThis as any).MediaStream([{ kind: 'video' }]);
-    constructor(_w: number, _h: number, _fps: number, sources: () => { label: string }[]) {
+    constructor(_w: number, _h: number, _fps: number, sources: () => { label: string; main?: boolean }[]) {
       h.pictures = sources;
     }
     start() {}
@@ -342,6 +342,12 @@ describe('a recording', () => {
     expect(labels('camera', { extra })).toEqual(['Ana · second camera', 'Ana', 'Clara']);
     expect(labels('screen', { extra })).toEqual(["Ana's screen", 'Ana', 'Clara']);
     expect(labels(null, {})).toEqual(['Ana', 'Clara']);
+    // (large is the first of those: the open score, as on the screen)
+    rec.extraPicture = () => ({ width: 700, height: 1000 }) as HTMLCanvasElement;
+    for (const kind of ['camera', 'screen']) {
+      labels(kind, { extra });
+      expect(h.pictures().find((x) => x.main)?.label).toBe('');
+    }
     const stopped = rec.stop();
     await wait(500);
     await stopped;
@@ -971,6 +977,28 @@ describe('room on the device', () => {
     f.blob = new Blob([JSON.stringify({ ...JSON.parse(await f.blob.text()), bytes: 5e9 })]);
     await next.rec.refresh();
     expect([...folders().keys()]).toEqual([interrupted, spare[4]]);
+  });
+
+  it('room made by a copy that was one too many is room: the recording goes on', async () => {
+    const { rec } = await tab();
+    // (two long lessons, saved a moment ago: neither is given up for a new one)
+    for (let i = 0; i < 2; i++) await recorded(rec);
+    const [older, newer] = [...folders().keys()];
+    await rec.start();
+    await wait(3000);
+    for (const id of [older, newer]) {
+      const f = folders().get(id).m.get('meta.json');
+      f.blob = new Blob([JSON.stringify({ ...JSON.parse(await f.blob.text()), bytes: 2e9 })]);
+    }
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    const f = folders().get(newer).m.get('meta.json');
+    f.blob = new Blob([JSON.stringify({ ...JSON.parse(await f.blob.text()), savedAt: Date.now() })]);
+    h.full = () => folders().has(older);
+    await wait(3000);
+    expect(rec.state.value).toBe('recording');
+    expect(folders().has(newer)).toBe(true);
+    void rec.stop();
+    await wait(500);
   });
 
   it('spare copies go after two weeks, interrupted recordings stay', async () => {

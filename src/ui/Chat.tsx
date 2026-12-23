@@ -166,6 +166,8 @@ function Messages({ stick }: { stick: { current: boolean } }) {
   const chat = session.chat;
   const messages = chat.messages.value;
   const list = useRef<HTMLDivElement>(null);
+  /** where it was scrolled to last */
+  const at = useRef(0);
   const toEnd = () => {
     const el = list.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
@@ -175,13 +177,23 @@ function Messages({ stick }: { stick: { current: boolean } }) {
     chat.markRead();
     // (the number of messages stands still at the most that are kept)
   }, [messages.length, messages.at(-1)?.id]);
+  // a phone's keyboard comes up, one writes several lines: less room, and the last ones, which one answers, stay in sight
+  useEffect(() => {
+    const seen = new ResizeObserver(toEnd);
+    seen.observe(list.current!);
+    return () => seen.disconnect();
+  }, []);
   return (
     <div
       class="chat-list"
       ref={list}
       onScroll={(e) => {
         const el = e.currentTarget as HTMLDivElement;
-        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+        // (only who has moved up has scrolled up: this may be told after the list became lower, and then it is far from
+        // its end because of that)
+        if (el.scrollHeight - el.scrollTop - el.clientHeight < 60) stick.current = true;
+        else if (el.scrollTop < at.current) stick.current = false;
+        at.current = el.scrollTop;
       }}
       // a picture has its height only once loaded: it pushed itself, and what followed, out of sight
       onLoadCapture={toEnd}

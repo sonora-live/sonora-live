@@ -467,6 +467,8 @@ function ControlBar() {
     };
     window.addEventListener('pointerdown', close);
     window.addEventListener('resize', turned);
+    // (or it was turned already, between the tap and now)
+    turned();
     return () => {
       window.removeEventListener('pointerdown', close);
       window.removeEventListener('resize', turned);

@@ -2,7 +2,7 @@
 // there is room, words pasted from a table.
 
 import { readFileSync } from 'node:fs';
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { closeAll, media } from './media.ts';
 import { codeOf, connected, enter, person, Q } from './people.ts';
 import { burstsWav, openTool } from './sim.ts';
@@ -389,8 +389,8 @@ test('a word on a photo of a page, on a phone: the page stays as large, and the 
       if (next === 'ink-color') await expect(p.locator('.score-colors')).toBeVisible();
       else await expect(p.getByTestId(next)).toHaveAttribute('aria-pressed', 'true');
       await expect(text).toHaveCount(0);
-      await expect(p.getByTestId('btn-mic')).toBeVisible();
       await p.setViewportSize({ width, height });
+      await expect(p.getByTestId('btn-mic')).toBeVisible();
       await p.waitForTimeout(200);
       expect(await wide(), `${at}, afterwards`).toBe(before);
     }
@@ -696,6 +696,124 @@ test('in a group with a score open, nobody’s picture lies over another’s nam
   });
   expect(gaps.length).toBeGreaterThanOrEqual(4);
   expect(Math.min(...gaps)).toBeGreaterThan(0);
+});
+
+test('the keyboard comes up on an Android phone, one writes several lines: the message one answers stays in sight', async ({
+  browser,
+}) => {
+  const ctx = await browser.newContext({ permissions: media(), viewport: { width: 390, height: 664 } });
+  const p = await ctx.newPage();
+  await p.goto(`/${Q}`);
+  await enter(p);
+  await p.getByTestId('btn-chat').click();
+  const write = p.locator('.composer textarea');
+  for (let i = 1; i <= 14; i++) {
+    await write.fill(`Bar ${i}, once more, slowly`);
+    await write.press('Enter');
+  }
+  const last = p.locator('.chat-list .msg').last();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  // (it takes its height from the page)
+  await p.setViewportSize({ width: 390, height: 360 });
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await write.fill('one\ntwo\nthree\nfour\nfive');
+  await expect(last).toBeInViewport({ ratio: 1 });
+  // (also when it comes in the same moment as a message)
+  await write.fill('Yes');
+  await p.evaluate(async () => {
+    const count = () => document.querySelectorAll('.chat-list .msg').length;
+    const before = count();
+    document.querySelector<HTMLElement>('[data-testid=chat-send]')!.click();
+    while (count() === before) await new Promise((r) => setTimeout(r));
+    document.querySelector<HTMLElement>('.composer')!.style.paddingTop = '120px';
+  });
+  await expect(last).toContainText('Yes');
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await p.locator('.composer').evaluate((el) => (el.style.paddingTop = ''));
+  // (who has scrolled up to read is left there)
+  await p.locator('.chat-list').evaluate((el) => (el.scrollTop = 0));
+  await p.waitForTimeout(200);
+  await p.setViewportSize({ width: 390, height: 664 });
+  await expect(p.locator('.chat-list .msg').first()).toBeInViewport({ ratio: 1 });
+});
+
+test('a phone held sideways, with the keyboard out: one sees what one writes, in the chat, the tempo and a link', async ({
+  browser,
+}) => {
+  const ctx = await browser.newContext({ permissions: media(), viewport: { width: 740, height: 340 }, hasTouch: true });
+  const p = await ctx.newPage();
+  await p.goto(`/${Q}`);
+  await enter(p);
+  /** the keyboard leaves this much */
+  const keyboard = async (left: number | null) => {
+    await p.setViewportSize({ width: 740, height: left ?? 340 });
+    await p.waitForTimeout(200);
+  };
+  const whole = async (what: Locator, when: string) => {
+    // (as the browser does when the keyboard comes)
+    await what.scrollIntoViewIfNeeded();
+    await expect(what, when).toBeInViewport({ ratio: 1 });
+  };
+  await p.getByTestId('btn-music').tap();
+  await p.getByTestId('chip-metronome').tap();
+  await p.locator('.bpm-input').tap();
+  for (const left of [200, 170, 150]) {
+    await keyboard(left);
+    await whole(p.locator('.bpm-input'), `tempo, ${left}`);
+  }
+  await keyboard(null);
+  await p.getByTestId('chip-metronome').tap();
+  await p.getByTestId('chip-track').tap();
+  await p.getByTestId('yt-toggle').tap();
+  await p.getByTestId('yt-link').tap();
+  for (const left of [200, 170, 150]) {
+    await keyboard(left);
+    await whole(p.getByTestId('yt-link'), `link, ${left}`);
+  }
+  await keyboard(null);
+  await p.getByTestId('btn-chat').tap();
+  const write = p.locator('.composer textarea');
+  await write.tap();
+  await keyboard(150);
+  await write.pressSequentially(
+    'Can we look at bar 41 together, with the pedal, and slower than last time? '.repeat(3),
+  );
+  for (const what of [write, p.getByTestId('chat-send')]) await expect(what).toBeInViewport({ ratio: 1 });
+  // (and the buttons are there again without it)
+  await keyboard(null);
+  await expect(p.getByTestId('btn-mic')).toBeInViewport();
+});
+
+test('the camera of a phone held upright is turned off in the lesson: one’s own box is not left tall and empty', async ({
+  browser,
+}) => {
+  const ctx = await browser.newContext({ permissions: media(), viewport: { width: 390, height: 664 } });
+  await ctx.addInitScript(() => {
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (c) => {
+      if (!c?.video) return real(c);
+      const canvas = document.createElement('canvas');
+      [canvas.width, canvas.height] = [720, 1280];
+      const g = canvas.getContext('2d')!;
+      setInterval(() => ((g.fillStyle = '#8fa7b8'), g.fillRect(0, 0, 720, 1280)), 60);
+      return new MediaStream([
+        ...canvas.captureStream(15).getTracks(),
+        ...(c.audio ? (await real({ audio: c.audio })).getTracks() : []),
+      ]);
+    };
+  });
+  const p = await ctx.newPage();
+  await p.goto(`/${Q}`);
+  await enter(p);
+  const own = async () => {
+    const box = (await p.getByTestId('self-view').boundingBox())!;
+    return box.width / box.height;
+  };
+  await expect.poll(own).toBeLessThan(0.7);
+  await p.getByTestId('btn-cam').click();
+  await expect.poll(own).toBeGreaterThan(1.4);
+  await p.getByTestId('btn-cam').click();
+  await expect.poll(own).toBeLessThan(0.7);
 });
 
 test('the chat is opened and one types at once: a message, and no shortcuts', async ({ browser }) => {

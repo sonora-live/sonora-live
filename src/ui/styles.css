@@ -1417,8 +1417,11 @@ a:hover {
   opacity: 0;
 }
 
+/* (on a small phone with three people there is less room than it needs: it scrolls, from its first line) */
 .tile-overlay.no-path {
   padding: 18px;
+  overflow-y: auto;
+  align-content: safe center;
 }
 
 .no-path-card {
@@ -5344,6 +5347,19 @@ button.chip-btn:hover {
 @media (max-height: 480px) {
   .room[data-writing='true'] > :is(.topbar, .controls) {
     display: none;
+  }
+}
+
+/* … and so has whatever else one writes in: a message, the tempo, a link (nothing but a keyboard leaves so little of a
+   phone's height) */
+@media (max-height: 240px) {
+  .room > :is(.topbar, .controls),
+  .composer .react-row {
+    display: none;
+  }
+
+  .composer textarea {
+    max-height: min(140px, calc(100dvh - 92px));
   }
 }
 

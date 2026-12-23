@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { layout } from '../../src/media/compositor.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Compositor, INITIAL, layout, type CompSource } from '../../src/media/compositor.ts';
 import { lessonOf, newLessonId } from '../../src/media/recstore.ts';
 import { extensionOf, fileName } from '../../src/app/recorder.ts';
 
@@ -53,10 +53,103 @@ describe('recording layout', () => {
     expect(student.h).toBeGreaterThan(300);
   });
 
+  it('two phones held upright beside a score: next to each other, not two stamps one above the other', () => {
+    const [page, a, b] = layout([PAGE, PHONE, PHONE], 0, 1280, 720);
+    expect(page.h).toBeCloseTo(704, 0);
+    for (const r of [a, b]) expect(r.h).toBeGreaterThan(600);
+  });
+
+  it('beside a score, the student’s two cameras are as large as one’s own', () => {
+    const [, hands, face, me] = layout([PAGE, LAPTOP, LAPTOP, LAPTOP], 0, 1280, 720);
+    for (const r of [hands, face]) expect(r.w).toBeCloseTo(me.w, 0);
+    expect(me.w).toBeGreaterThan(390);
+  });
+
+  it('whoever has the camera off takes no room from the one who plays', () => {
+    const [phone] = layout([PHONE, INITIAL], -1, 1280, 720);
+    expect(phone.h).toBeCloseTo(704, 0);
+    const [laptop, initial] = layout([LAPTOP, INITIAL], -1, 1280, 720);
+    expect(laptop.w).toBeGreaterThan(780);
+    expect(initial.w).toBeLessThan(laptop.w);
+  });
+
   it('a short last row is centred', () => {
     const last = layout([LAPTOP, LAPTOP, LAPTOP], -1, 1280, 720)[2];
     expect(Math.abs(last.x + last.w / 2 - 640)).toBeLessThan(1);
     expect(last.y).toBeGreaterThan(300);
+  });
+});
+
+describe('the recorded picture', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** One frame after the other: where each picture is, and what is written. */
+  function film() {
+    let tiles: string[] = [];
+    let words: string[] = [];
+    let sources: CompSource[] = [];
+    let tick = () => {};
+    const g = new Proxy({} as Record<string, unknown>, {
+      get: (o, k) =>
+        k === 'roundRect'
+          ? (x: number, y: number, w: number, h: number) =>
+              void (h > 60 && tiles.push([x, y, w, h].map(Math.round).join(' ')))
+          : k === 'fillText'
+            ? (text: string) => void words.push(text)
+            : k === 'measureText'
+              ? (text: string) => ({ width: text.length * 8 })
+              : (o[k as string] ?? (() => {})),
+      set: (o, k, v) => ((o[k as string] = v), true),
+    });
+    class Video {
+      readyState = 4;
+      constructor(
+        public videoWidth: number,
+        public videoHeight: number,
+      ) {
+        if (!videoWidth) this.readyState = 0;
+      }
+    }
+    const track = { stop() {}, requestFrame() {} };
+    vi.stubGlobal('HTMLVideoElement', Video);
+    vi.stubGlobal('document', {
+      createElement: () => ({ getContext: () => g, captureStream: () => ({ getVideoTracks: () => [track] }) }),
+    });
+    vi.stubGlobal('MediaStream', class {});
+    vi.stubGlobal(
+      'Worker',
+      class {
+        onmessage = () => {};
+        constructor() {
+          tick = () => this.onmessage();
+        }
+        postMessage() {}
+      },
+    );
+    const comp = new Compositor(1280, 720, 30, () => sources);
+    comp.start();
+    return (...now: CompSource[]) => {
+      [sources, tiles, words] = [now, [], []];
+      tick();
+      return { tiles, words };
+    };
+  }
+  const video = (w: number, h: number) =>
+    new (HTMLVideoElement as unknown as new (w: number, h: number) => HTMLVideoElement)(w, h);
+
+  it('one switches to another camera: nobody else jumps while it starts; with it off, they get the room', () => {
+    const frame = film();
+    const leo = { el: video(720, 1280), of: 'leo', label: 'Leo' };
+    const before = frame(leo, { el: video(640, 480), of: 'me', label: 'Clara' }).tiles;
+    expect(before).toHaveLength(2);
+    expect(frame(leo, { el: video(0, 0), of: 'me', label: 'Clara' }).tiles).toEqual(before);
+    expect(frame(leo, { el: video(640, 480), of: 'me', label: 'Clara' }).tiles).toEqual(before);
+    expect(frame(leo, { el: null, of: 'me', label: 'Clara' }).tiles).not.toEqual(before);
+  });
+
+  it('a name that begins with an emoji has it as its initial, whole', () => {
+    const frame = film();
+    expect(frame({ el: null, of: 'a', label: '🎹 Anna' }).words[0]).toBe('🎹');
   });
 });
 

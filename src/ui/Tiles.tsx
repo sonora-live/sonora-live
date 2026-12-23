@@ -162,6 +162,9 @@ function Connecting({ peer }: { peer: PeerView }) {
 
 type Corner = 'br' | 'bl' | 'tr' | 'tl';
 
+/** (the shape of one's own box with the camera off, too) */
+const NO_PICTURE = { w: 16, h: 9 };
+
 export function SelfPip() {
   const media = session.media;
   const track = media.sentVideo.value ?? media.video.value;
@@ -178,7 +181,9 @@ export function SelfPip() {
         [corner.includes('r') ? 'right' : 'left']: '18px',
       };
   // the box takes the camera's shape, so nothing of the picture is cut off
-  const [shape, setShape] = useState({ w: 16, h: 9 });
+  const [picture, setShape] = useState(NO_PICTURE);
+  const seen = stream && media.camOn.value;
+  const shape = seen ? picture : NO_PICTURE;
   return (
     <div
       ref={ref}
@@ -227,7 +232,7 @@ export function SelfPip() {
         setDrag(null);
       }}
     >
-      {stream && media.camOn.value ? (
+      {seen ? (
         <VideoView
           stream={stream}
           class={session.mirrored.value ? 'mirror' : ''}

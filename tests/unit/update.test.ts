@@ -45,7 +45,7 @@ afterEach(() => {
 
 /** The page opens, with the person at `phase`. */
 async function open(phase: 'lobby' | 'room') {
-  const where = signal(phase);
+  const where = signal<'lobby' | 'room' | 'left'>(phase);
   const { watchForUpdates } = await import('../../src/app/update.ts');
   watchForUpdates(() => where.value);
   await vi.advanceTimersByTimeAsync(0);
@@ -91,9 +91,10 @@ describe('a new release', () => {
     online = 'new';
     await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(reload).not.toHaveBeenCalled();
-    lesson.value = 'lobby';
+    // (it is over: the goodbye page may stay open for days)
+    lesson.value = 'left';
     await vi.advanceTimersByTimeAsync(60_000 + refreshMs);
-    expect(reload).toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledTimes(1);
     expect(held).toEqual([]);
   });
 

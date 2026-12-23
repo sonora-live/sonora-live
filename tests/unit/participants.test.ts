@@ -204,6 +204,18 @@ describe('the people in a lesson', () => {
     expect(w.events).toEqual(['connected leo2', 'gone leo', 'joined Leo']);
   });
 
+  it('nor when it crashed while we were still trying to reach them', async () => {
+    await w.parts.open({ ...info('leo', 'Leo'), browser: 'b1' }, true);
+    const first = w.last();
+    const back = { ...info('leo2', 'Leo'), browser: 'b1' };
+    await w.parts.open(back, true);
+    w.last().everConnected = true;
+    w.parts.linkState(w.last(), 'connected');
+    w.parts.introduced(w.last(), back, STATE);
+    w.parts.lost(first);
+    expect(w.views().map((v) => v.id)).toEqual(['leo2']);
+  });
+
   it('forgets an unreachable person after a while without attempts, silently', async () => {
     await w.parts.open(info('leo', 'Leo'), true);
     w.parts.lost(w.last());

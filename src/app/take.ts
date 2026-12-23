@@ -333,9 +333,12 @@ export class Take {
 
   // =========================================================================================== the picture
 
-  /** What the picture shows: the others (and what they share, large), then this side. */
+  /** What the picture shows: the score, the others and what they share, then this side. (Large is the score, as on
+   * screen, or else what is shared.) */
   private pictures(): CompSource[] {
     const out: CompSource[] = [];
+    const sheet = this.o.sheet();
+    if (sheet) out.push({ el: sheet, label: '', main: true });
     const used = new Set<MediaStream | MediaStreamTrack>();
     const peers = this.host.peers().filter((p) => p.link === 'connected' || p.link === 'reconnecting');
     for (const p of peers) {
@@ -351,12 +354,11 @@ export class Take {
       if (p.info.of && !cam) continue;
       out.push({
         el: cam ? this.video(cam) : null,
+        of: p.id,
         label: p.info.of ? `${p.info.name} · ${t('phone')}` : p.info.name,
         color: roleColor(p.info.role),
       });
     }
-    const sheet = this.o.sheet();
-    if (sheet) out.push({ el: sheet, label: '', main: true });
     const extra = this.host.extra();
     if (extra) {
       used.add(extra.track);
@@ -366,6 +368,7 @@ export class Take {
     if (cam) used.add(cam);
     out.push({
       el: cam ? this.video(cam) : null,
+      of: 'me',
       // as the others see it, not mirrored as in one's own preview: a score or a word held up reads right
       label: this.host.selfName(),
       color: '#f5b544',

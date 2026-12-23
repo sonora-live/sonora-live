@@ -100,16 +100,20 @@ function cameraOf(): { owner: string; name: string; browser?: string } | null {
   return { owner, name: (q.get('of') ?? '').slice(0, 40), browser: q.get('by')?.slice(0, 39) };
 }
 
-/** Of a lesson one comes back to: when it began, and when one was last in touch with someone in it (0: never). */
+/** Of a lesson one comes back to: when it began, when one was last in touch with someone in it, and when with somebody
+ * else than one's own tablet (0: never). */
 interface Clock {
   began: number;
   inTouch: number;
+  together: number;
 }
 
 /** … as it was kept in this browser. */
-function clockOf({ began, inTouch }: { began?: unknown; inTouch?: unknown }): Clock {
+type KeptClock = { [K in keyof Clock]?: unknown };
+
+function clockOf({ began, inTouch, together = inTouch }: KeptClock): Clock {
   const past = (x: unknown) => Math.min(Number(x) || 0, Date.now());
-  return { began: past(began), inTouch: past(inTouch) };
+  return { began: past(began), inTouch: past(inTouch), together: past(together) };
 }
 
 export type { PeerView, RemoteState } from './participants.ts';
@@ -389,6 +393,8 @@ export class Session {
   /** when we last heard from someone in the lesson (they say something every half minute): how long we have been out of
    * it. Not a state: it is looked at when we come back */
   private inTouch = 0;
+  /** … and when with somebody else: our own tablet is in the room all afternoon (for the lesson's clock) */
+  private together = 0;
   /** which lesson this is, for the chat and the clock (src/app/lesson.ts): the one before, or the next student's? */
   private readonly lesson = new Lesson<PeerLink>({
     self: () => this.selfId,
@@ -710,13 +716,9 @@ export class Session {
    * who its host is: someone reloading while the host is out of touch would be the host otherwise). */
   private lessonBefore(): { policy: Policy | null; clock: Clock } | null {
     try {
-      const v = JSON.parse(sessionStorage.getItem(LESSON_KEY) ?? 'null') as {
-        code?: string;
-        at?: number;
-        policy?: unknown;
-        began?: unknown;
-        inTouch?: unknown;
-      } | null;
+      const v = JSON.parse(sessionStorage.getItem(LESSON_KEY) ?? 'null') as
+        | ({ code?: string; at?: number; policy?: unknown } & KeptClock)
+        | null;
       if (!v || v.code !== this.code.peek() || Date.now() - (v.at ?? 0) >= LESSON_KEPT_MS) return null;
       return { policy: validPolicy(v.policy), clock: clockOf(v) };
     } catch {
@@ -735,6 +737,7 @@ export class Session {
         lesson: this.lesson.kept,
         began: this.began.peek(),
         inTouch: this.inTouch,
+        together: this.together,
         name: settings.peek().name.trim(),
       };
       localStorage.setItem(LAST_KEY, JSON.stringify(v));
@@ -747,15 +750,9 @@ export class Session {
    * a moment ago). */
   private lastLesson(): { micOff: boolean; lesson?: string; clock?: Clock } | null {
     try {
-      const v = JSON.parse(localStorage.getItem(LAST_KEY) ?? 'null') as {
-        code?: string;
-        micOff?: boolean;
-        at?: number;
-        lesson?: unknown;
-        began?: unknown;
-        inTouch?: unknown;
-        name?: unknown;
-      } | null;
+      const v = JSON.parse(localStorage.getItem(LAST_KEY) ?? 'null') as
+        | ({ code?: string; micOff?: boolean; at?: number; lesson?: unknown; name?: unknown } & KeptClock)
+        | null;
       if (!v || v.code !== this.code.peek() || Date.now() - (v.at ?? 0) >= SAME_LESSON_MS) return null;
       // (a brother or sister on the family's laptop is somebody else)
       const same = v.name === settings.peek().name.trim();
@@ -784,6 +781,7 @@ export class Session {
         policy: this.policy.peek(),
         began: this.began.peek(),
         inTouch: this.inTouch,
+        together: this.together,
       };
       if (on) sessionStorage.setItem(LESSON_KEY, JSON.stringify(lesson));
       else sessionStorage.removeItem(LESSON_KEY);
@@ -806,6 +804,7 @@ export class Session {
     const clock = before?.clock ?? last?.clock;
     this.began.value = clock?.began ?? 0;
     this.inTouch = clock?.inTouch ?? 0;
+    this.together = clock?.together ?? 0;
     this.lesson.start(last?.lesson);
     this.chat.begins(this.lesson.name);
     this.markInLesson(true);
@@ -940,13 +939,9 @@ export class Session {
     const rules = this.policy.peek();
     const away = this.away();
     this.inTouch = Date.now();
-    if (away >= LESSON_KEPT_MS) {
-      // (also for whoever came back to the room early, and waited: the clock came with them)
-      this.began.value = 0;
-      if (rules.opened) {
-        this.policy.value = { ...rules, opened: undefined };
-        this.hostSince = null;
-      }
+    if (away >= LESSON_KEPT_MS && rules.opened) {
+      this.policy.value = { ...rules, opened: undefined };
+      this.hostSince = null;
     }
     if (!from) return;
     this.lesson.heard(from);
@@ -957,7 +952,13 @@ export class Session {
    * does not take it. (Whether it is ours may be known only a moment after it came: this is asked again and again.) */
   private arrived(): void {
     const { company } = this.lesson;
-    if (company) this.chat.heard();
+    if (company) {
+      // after a long time without anybody else it is another lesson, with its own clock (also for whoever came back to
+      // the room early, and waited: the clock came with them)
+      if (Date.now() - this.together >= LESSON_KEPT_MS) this.began.value = 0;
+      this.together = Date.now();
+      this.chat.heard();
+    }
     for (const f of this.waitingFiles) {
       const links = this.fileLinks().filter((l) => !f.had.has(l.id) && (company || this.lesson.has(l.id)));
       for (const l of links) f.had.add(l.id);

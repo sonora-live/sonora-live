@@ -91,6 +91,38 @@ test('the internet is gone when a scan is opened: the page says so, and is there
   await everyPageHasNotes(p);
 });
 
+test('a file that is no score is opened during a recording: nothing of it is recorded, no empty page', async ({
+  browser,
+}) => {
+  const p = await alone(browser);
+  const recorded = () =>
+    p.evaluate(() => {
+      const { recorder } = (window as unknown as { sonora: { recorder: { extraPicture(): HTMLCanvasElement | null } } })
+        .sonora;
+      const c = recorder.extraPicture();
+      return c && c.width / c.height;
+    });
+  await p.getByTestId('btn-music').click();
+  await p.getByTestId('chip-score').click();
+  const chooser = p.waitForEvent('filechooser');
+  await p.getByTestId('score-open').click();
+  await (
+    await chooser
+  ).setFiles({ name: 'Broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 no') });
+  await expect(p.locator('.score-wait')).toBeVisible();
+  for (let i = 0; i < 8; i++) {
+    expect(await recorded()).toBeNull();
+    await p.waitForTimeout(150);
+  }
+  // (a real one is there with its page)
+  await p.getByTestId('score-close').click();
+  const again = p.waitForEvent('filechooser');
+  await p.getByTestId('score-open').click();
+  await (await again).setFiles({ name: 'Scan.pdf', mimeType: 'application/pdf', buffer: scans });
+  await expect.poll(recorded, { timeout: 20_000 }).toBeGreaterThan(0.5);
+  expect(await recorded()).toBeLessThan(1);
+});
+
 test('alone at the end, with writing on the score: leaving asks first, and offers to save it', async ({ browser }) => {
   const p = await alone(browser);
   await open(p);

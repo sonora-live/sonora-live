@@ -481,7 +481,7 @@ export class PeerLink {
     await set(
       'video',
       (e) => {
-        e.maxBitrate = Math.min(this.params.videoBitrate, this.guard.cap, this.viaRelay ? RELAY_VIDEO_BPS : Infinity);
+        e.maxBitrate = Math.min(this.videoAsked, this.guard.cap);
         e.maxFramerate = 30;
         e.priority = 'medium';
         e.networkPriority = 'medium';
@@ -841,7 +841,12 @@ export class PeerLink {
   }
 
   private guardLatency(rtt: number): void {
-    if (this.guard.sample(rtt, performance.now(), this.params.videoBitrate)) void this.applyParams();
+    if (this.guard.sample(rtt, performance.now(), this.videoAsked)) void this.applyParams();
+  }
+
+  /** the picture's bitrate where nothing is in its way */
+  private get videoAsked(): number {
+    return Math.min(this.params.videoBitrate, this.viaRelay ? RELAY_VIDEO_BPS : Infinity);
   }
 
   private get sameNetwork(): boolean | undefined {

@@ -20,7 +20,7 @@ const TRIED_PROBE_KEY = 'sonora.update.probe';
 /** in the lobby, an update waits until nobody has touched the page for this long */
 const IDLE_MS = 20_000;
 /** held by every tab that is in a lesson */
-const LESSON_LOCK = 'sonora.lesson';
+const LESSON_LOCK = 'sonora.in-lesson';
 /** another tab is in a lesson: looked at again after this */
 const ELSEWHERE_MS = 60_000;
 
@@ -161,7 +161,8 @@ function registerServiceWorker(): void {
     .catch(() => {});
 }
 
-/** Watch for new builds (production builds only). `phase`: where the person is; only 'lobby' may reload. */
+/** Watch for new builds (production builds only). `phase`: where the person is; only 'lobby' may reload. ('left': after
+ * a lesson, with the way back.) */
 export function watchForUpdates(phase: () => string): void {
   if (!buildId()) return;
   registerServiceWorker();
@@ -176,7 +177,8 @@ export function watchForUpdates(phase: () => string): void {
   window.addEventListener('online', () => void look(false, inLesson));
   // back in the lobby after a lesson: the waiting update goes in
   effect(() => {
-    sayInLesson(inLesson());
+    // (on the goodbye page nothing more is needed of the old build)
+    sayInLesson(inLesson() && phase() !== 'left');
     if (!inLesson()) installWhenQuiet(inLesson);
   });
 }

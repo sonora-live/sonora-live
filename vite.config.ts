@@ -67,6 +67,19 @@ function webAnalytics(): Plugin {
 
 const BRAND = '#0f0e13';
 
+/**
+ * The page, as the service worker keeps it: always the newest one online, the last one seen when offline (or when the
+ * network takes too long). One copy, whatever its address says after the "?" (a phone's camera link is another one each
+ * time): of several, an old one could come first, whose scripts are gone. (These functions are copied into the service
+ * worker as they are: they can use nothing from here.)
+ */
+export const PAGE = {
+  cacheName: 'sonora-pages-v1',
+  networkTimeoutSeconds: 5,
+  expiration: { maxEntries: 1 },
+  plugins: [{ cacheKeyWillBeUsed: async ({ request }: { request: Request }) => request.url.split(/[?#]/)[0] }],
+};
+
 export default defineConfig({
   // relative URLs: the same build works on GitHub Pages (/sonora-live/), a custom domain or a sub-folder
   base: './',
@@ -158,15 +171,9 @@ export default defineConfig({
             options: { cacheName: 'sonora-pdf-v1', expiration: { maxEntries: 40 } },
           },
           {
-            // the page: always the newest one online; the last one seen when offline
             urlPattern: ({ request }) => request.mode === 'navigate',
             handler: 'NetworkFirst',
-            options: {
-              cacheName: 'sonora-pages-v1',
-              networkTimeoutSeconds: 5,
-              matchOptions: { ignoreSearch: true },
-              expiration: { maxEntries: 4 },
-            },
+            options: PAGE,
           },
           {
             // emoji names in the language in use (the picker then keeps them in IndexedDB); ?v= changes with them

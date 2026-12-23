@@ -474,6 +474,11 @@ export class Participants<L extends LinkLike> {
       this.remove(p, null);
       return;
     }
+    // (back already, in a new tab: their browser crashed while we were trying)
+    if ([...this.people.values()].some((q) => q.introduced && sameInNewTab(p.info, q.info))) {
+      this.remove(p, null);
+      return;
+    }
     // their network and ours found no direct path. The person stays on screen with an explanation; the room
     // keeps trying (each side says hello again while alone), and the next attempt continues this record rather
     // than flashing back to a plain spinner.

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LatencyGuard, MIN_VIDEO_BPS, QUEUE_MS } from '../../src/net/guard.ts';
-import { PeerLink } from '../../src/net/peer.ts';
+import { PeerLink, RELAY_VIDEO_BPS } from '../../src/net/peer.ts';
 
 const WANT = 2_000_000;
 
@@ -74,7 +74,17 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
       answers++;
       return new Map<string, object>([
         ['t', { id: 't', type: 'transport', selectedCandidatePairId: way }],
-        [way, { id: way, type: 'candidate-pair', currentRoundTripTime: rtt / 1000, responsesReceived: answers }],
+        ['c', { id: 'c', type: 'local-candidate', candidateType: way === 'relay' ? 'relay' : 'host' }],
+        [
+          way,
+          {
+            id: way,
+            type: 'candidate-pair',
+            localCandidateId: 'c',
+            currentRoundTripTime: rtt / 1000,
+            responsesReceived: answers,
+          },
+        ],
         // (the sound's own report is late: the first after the change is still about the way before)
         [
           's',
@@ -94,7 +104,7 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
     vi.useRealTimers();
   });
 
-  it('the picture stays as good as it was, though the way is longer; and a queue on it still counts', async () => {
+  function connected() {
     vi.useFakeTimers();
     vi.stubGlobal('RTCPeerConnection', Connection);
     const params = { audioBitrate: 128_000, videoBitrate: WANT, extraBitrate: 1 };
@@ -117,6 +127,27 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
     };
     link.ctl.onopen!(new Event('open'));
     link.setParams(params);
+    return { link, wait };
+  }
+
+  it('through a relay, where the picture is small: it is cut at the first sign of a queue, not at the fourth', async () => {
+    [way, rtt] = ['relay', 80];
+    const { link, wait } = connected();
+    await wait(60);
+    expect(asked.at(-1)).toBe(RELAY_VIDEO_BPS);
+    rtt = 200;
+    await wait(2.5);
+    expect(asked.at(-1)).toBeLessThan(RELAY_VIDEO_BPS);
+    // and it comes back to what a relay is to carry
+    rtt = 80;
+    await wait(60);
+    expect(asked.at(-1)).toBe(RELAY_VIDEO_BPS);
+    link.close();
+  });
+
+  it('the picture stays as good as it was, though the way is longer; and a queue on it still counts', async () => {
+    [way, rtt] = ['wifi', 20];
+    const { link, wait } = connected();
     await wait(60);
     expect(asked.at(-1)).toBe(WANT);
     asked = [];

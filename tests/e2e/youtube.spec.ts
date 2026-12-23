@@ -126,6 +126,15 @@ test('the teacher held the controls and gives them back: the student can play th
   await expect(controls.getByRole('button', { name: 'Close the video for everyone' })).toBeVisible();
 });
 
+test('a link typed as one reads it, without https://, is taken', async ({ browser }) => {
+  const p = await inRoom(browser);
+  await openTool(p, 'track');
+  await p.getByTestId('yt-toggle').click();
+  await p.getByTestId('yt-link').fill('youtu.be/dQw4w9WgXcQ');
+  await p.getByTestId('yt-open').click();
+  await expect(p.getByTestId('youtube')).toBeVisible();
+});
+
 test('a video that may not be played here says why, and the recording says that it is not in it', async ({
   browser,
 }) => {

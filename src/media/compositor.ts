@@ -8,7 +8,9 @@ export interface CompSource {
   /** what to draw: a video (a camera, a screen) or a canvas (the score); none (or no picture yet): their initial */
   el: HTMLVideoElement | HTMLCanvasElement | null;
   label: string;
-  /** shown large, the others beside it (a screen, a score) */
+  /** whose it is: their tile keeps its shape while another camera of theirs starts */
+  of?: string;
+  /** shown large, the others beside it (a screen, a score); of several, the first */
   main?: boolean;
   /** drawn mirrored (one's own camera, as one sees it) */
   mirror?: boolean;
@@ -26,8 +28,8 @@ interface Rect {
 const GAP = 8;
 const BG = '#0f0e13';
 
-/** a tile without a picture (an initial) has the shape of most cameras */
-const USUAL = 16 / 9;
+/** the shape of a tile without a picture: an initial needs no more, and leaves the room to whoever is seen playing */
+export const INITIAL = 1;
 /** beside a screen or a score, the others have at least this part of the width */
 const BESIDE = 0.24;
 
@@ -66,43 +68,44 @@ function inRows(shapes: number[], per: number, w: number, h: number): Rect[] {
   });
 }
 
-/** One of them large, the others in a column beside it (as wide as the large one leaves it: a page of a score is
- * narrow). */
+/** The rows in which the smallest of them is the largest (by its shorter side): nobody is a stamp because somebody else,
+ * alone in a row, could be large. */
+function asRows(shapes: number[], w: number, h: number): Rect[] {
+  let best: Rect[] = [];
+  let most = 0;
+  for (let per = shapes.length; per > 0; per--) {
+    const rects = inRows(shapes, per, w, h);
+    const least = Math.min(...rects.map((r) => Math.min(r.w, r.h)));
+    if (least > most) [best, most] = [rects, least];
+  }
+  return best;
+}
+
+/** One of them large, the others in what it leaves of the width (a page of a score is narrow: two phones stand beside
+ * each other there). */
 function beside(shapes: number[], main: number, w: number, h: number): Rect[] {
   const mw = Math.min(w * (1 - BESIDE) - 2 * GAP, (h - 2 * GAP) * shapes[main]);
-  const others = shapes.filter((_, i) => i !== main);
-  const heights = fit(
-    others.map((shape) => (w - mw - 3 * GAP) / shape),
-    h - GAP * (others.length + 1),
-  );
-  const column = Math.max(...others.map((shape, i) => heights[i] * shape));
-  const x = (w - mw - GAP - column) / 2;
-  let y = (h - sum(heights) - GAP * (others.length - 1)) / 2;
-  const rects = others.map((shape, i) => {
-    const rect = { x: x + mw + GAP, y, w: heights[i] * shape, h: heights[i] };
-    y += rect.h + GAP;
-    return rect;
-  });
   const mh = mw / shapes[main];
+  const others = asRows(
+    shapes.filter((_, i) => i !== main),
+    w - mw - GAP,
+    h,
+  );
+  // (all of it in the middle of the frame)
+  const left = Math.min(...others.map((r) => r.x));
+  const right = Math.max(...others.map((r) => r.x + r.w));
+  const x = (w - mw - GAP - (right - left)) / 2;
+  const rects = others.map((r) => ({ ...r, x: x + mw + GAP + r.x - left }));
   rects.splice(main, 0, { x, y: (h - mh) / 2, w: mw, h: mh });
   return rects;
 }
 
 /**
  * Where each picture goes in a w×h frame: whole, as on screen (a teacher looks at the hands, and they are at its edge),
- * so each tile has its picture's shape (width by height). One of them large (`main`; -1: none), or all in the rows
- * that show the most of them.
+ * so each tile has its picture's shape (width by height). One of them large (`main`; -1: none), or all in rows.
  */
 export function layout(shapes: number[], main: number, w: number, h: number): Rect[] {
-  if (main >= 0 && shapes.length > 1) return beside(shapes, main, w, h);
-  let best: Rect[] = [];
-  let most = 0;
-  for (let per = shapes.length; per > 0; per--) {
-    const rects = inRows(shapes, per, w, h);
-    const area = sum(rects.map((r) => r.w * r.h));
-    if (area > most) [best, most] = [rects, area];
-  }
-  return best;
+  return main >= 0 && shapes.length > 1 ? beside(shapes, main, w, h) : asRows(shapes, w, h);
 }
 
 export class Compositor {
@@ -111,6 +114,8 @@ export class Compositor {
   private g: CanvasRenderingContext2D;
   private stopTicker: (() => void) | null = null;
   private pushFrame: () => void;
+  /** the shape of each person's last picture */
+  private shapes = new Map<string, number>();
 
   constructor(
     width: number,
@@ -147,16 +152,20 @@ export class Compositor {
     // a person without a picture keeps a tile (their initial); a screen or score only once it shows something
     const list = this.sources().filter((s) => !s.main || sizeOf(s).h);
     const rects = layout(
-      list.map((s) => {
-        const { w: pw, h: ph } = sizeOf(s);
-        return ph ? pw / ph : USUAL;
-      }),
+      list.map((s) => this.shape(s)),
       list.findIndex((s) => s.main),
       w,
       h,
     );
     list.forEach((s, i) => this.tile(s, rects[i]));
     this.pushFrame();
+  }
+
+  private shape(s: CompSource): number {
+    const { w, h } = sizeOf(s);
+    if (!s.of) return h ? w / h : INITIAL;
+    if (h) this.shapes.set(s.of, w / h);
+    return (s.el && this.shapes.get(s.of)) || INITIAL;
   }
 
   private tile(s: CompSource, r: Rect): void {
@@ -198,7 +207,7 @@ export class Compositor {
     g.font = `600 ${Math.round(rad)}px "Instrument Sans", system-ui, sans-serif`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText((s.label.trim()[0] ?? '?').toUpperCase(), r.x + r.w / 2, r.y + r.h / 2 + 1);
+    g.fillText(([...s.label.trim()][0] ?? '?').toUpperCase(), r.x + r.w / 2, r.y + r.h / 2 + 1);
     g.restore();
   }
 

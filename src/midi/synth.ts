@@ -1,6 +1,7 @@
 // The built-in instrument's other sounds, made on the spot (no samples to load): an electric piano (two-operator
 // FM, the classic tine sound), an organ (drawbars as one periodic wave, with a key click), and strings (two
-// detuned saws through a soft filter, with a bow's slower attack). Each note is a small graph that ends on its own.
+// detuned saws through a soft filter, with a bow's slower attack). Each note is a small graph; the organ's and the
+// strings' sound for as long as they are held.
 
 export type InstrumentSound = 'grand' | 'epiano' | 'organ' | 'strings';
 
@@ -70,10 +71,15 @@ export function synthNote(
     const loud = 0.12 + 0.3 * Math.pow(v, 1.4);
     level.gain.setValueAtTime(0, now);
     level.gain.linearRampToValueAtTime(loud, now + 0.003);
-    // long, lower notes longer
-    level.gain.setTargetAtTime(loud * 0.35, now + 0.003, 0.9 + (108 - note) / 45);
+    // long, lower notes longer: a quick fall at first, then a slow one, to the end (a tine is struck, not bowed)
+    const fade = 0.9 + (108 - note) / 45;
+    level.gain.setTargetAtTime(loud * 0.35, now + 0.003, fade);
+    level.gain.setTargetAtTime(0, now + 2 * fade, 3 * fade);
     car.connect(level);
-    for (const o of [car, mod, tine]) o.start(now);
+    for (const o of [car, mod, tine]) {
+      o.start(now);
+      o.stop(now + 23 * fade);
+    }
     return { main: car, others: [mod, tine], out, releaseTau: 0.12 };
   }
   if (sound === 'organ') {

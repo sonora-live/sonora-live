@@ -581,6 +581,12 @@ test('when the networks block a direct path, the tile explains it calmly and con
     await a.setViewportSize({ width, height });
     await expect.poll(cut, `${width} × ${height}`).toEqual([]);
   }
+  // (in a tile that is lower than all of it, one can scroll to the end, and back to its first line)
+  await b.setViewportSize({ width: 320, height: 330 });
+  for (const line of [b.locator('.no-path-card > *').last(), b.locator('.no-path-card > *').first()]) {
+    await line.scrollIntoViewIfNeeded();
+    await expect(line).toBeInViewport({ ratio: 1 });
+  }
   // the network allows it now (both on the same Wi-Fi): the retries connect
   for (const p of [a, b])
     await p.evaluate(() => ((window as unknown as { sonoraNoDirect: boolean }).sonoraNoDirect = false));

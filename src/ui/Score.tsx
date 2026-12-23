@@ -130,7 +130,7 @@ const drawnAgain = () => {
  * together again only when something on it changed). */
 export function scoreFrame(): HTMLCanvasElement | null {
   const [page] = shown?.layers ?? [];
-  if (!shown || !page.width) return null;
+  if (!shown || !page.width || !score.doc.peek()) return null;
   if (flat?.of === shown && flat.drawn === shown.drawn) return flat.canvas;
   const canvas = flat?.canvas ?? document.createElement('canvas');
   flat = { canvas, of: shown, drawn: shown.drawn };
@@ -607,7 +607,14 @@ export function ScoreView() {
           class={`score-page-box ${turning ? 'turning' : ''}`}
           style={doc ? `width:${width}px;height:${height}px` : 'display:none'}
         >
-          <canvas ref={pageCanvas} class="score-canvas" style={`width:${width}px;height:${height}px`} />
+          {/* (0: nothing is on it yet, which is how the recording knows; its size comes with the page) */}
+          <canvas
+            ref={pageCanvas}
+            width={0}
+            height={0}
+            class="score-canvas"
+            style={`width:${width}px;height:${height}px`}
+          />
           <canvas ref={inkCanvas} class="score-canvas" style={`width:${width}px;height:${height}px`} />
           <canvas
             ref={liveCanvas}
