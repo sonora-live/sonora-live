@@ -108,3 +108,6 @@ export const metroOpen = signal<boolean | null>(null);
 export const tunerOpen = signal(false);
 /** the Music strip opened from the bar (it also shows while any of its tools does) */
 export const musicOpen = signal(false);
+/** the note being written on the score (its id): on a small screen, what is around the score makes room for it (`data-writing`
+ * in styles.css). It ends a moment after the text is closed, when the press that closed it is over. */
+export const writing = signal<string | null>(null);

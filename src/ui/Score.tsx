@@ -30,7 +30,8 @@ import { drawStroke, drawText, INK_COLORS, type InkTool, type Stroke, type TextN
 import { InkGesture } from '../media/ink-gesture.ts';
 import { pixelRatio } from '../media/canvas-size.ts';
 import { newId } from '../app/chat.ts';
-import { focused, typesText } from './keys.ts';
+import { afterPress, focused, typesText } from './keys.ts';
+import { writing } from './state.ts';
 import { HeldNote } from './Host.tsx';
 import { Recent } from './Library.tsx';
 import { inWindow, isWhole, larger, pageWidth, smaller, type PageSize, type WindowSeen } from './score-size-core.ts';
@@ -227,19 +228,40 @@ export function ScoreView() {
   const doing = hand.now.value;
 
   // the space the page has
+  const win = useRef<WindowSeen | null>(null);
+  const measure = () => {
+    const el = wrap.current!;
+    const { clientWidth, clientHeight } = document.documentElement;
+    const keyboard = matchMedia('(pointer: coarse)').matches && typesText(focused());
+    const typing = { keyboard, note: !!writing.peek() };
+    const { h, tallest } = (win.current = inWindow(win.current, clientWidth, clientHeight, el.clientHeight, typing));
+    setBox((b) =>
+      b.w === el.clientWidth && b.h === h && b.tallest === tallest ? b : { w: el.clientWidth, h, tallest },
+    );
+    // the keyboard is out: what one writes stays in sight
+    const field = el.querySelector('.score-text')?.getBoundingClientRect();
+    const seen = el.getBoundingClientRect();
+    if (field && field.bottom > seen.bottom) el.scrollTop += field.bottom - seen.bottom + 8;
+  };
   useLayoutEffect(() => {
-    const el = wrap.current;
-    if (!el) return;
-    let win: WindowSeen | null = null;
-    const ro = new ResizeObserver(() => {
-      const { clientWidth, clientHeight } = document.documentElement;
-      const typing = matchMedia('(pointer: coarse)').matches && typesText(focused());
-      win = inWindow(win, clientWidth, clientHeight, el.clientHeight, typing);
-      setBox({ w: el.clientWidth, h: el.clientHeight, tallest: win.tallest });
-    });
-    ro.observe(el);
+    const ro = new ResizeObserver(measure);
+    ro.observe(wrap.current!);
     return () => ro.disconnect();
   }, []);
+
+  // what is around the score makes room for the words, and comes back when the press that ends them is over
+  const note = doing.at === 'typing' ? doing.note.id : null;
+  useLayoutEffect(() => {
+    if (!note) return;
+    writing.value = note;
+    return () =>
+      afterPress(() => {
+        if (writing.peek() === note) writing.value = null;
+      });
+  }, [note]);
+  // (what opened beside the page meanwhile counts from now on)
+  const wrote = writing.value;
+  useLayoutEffect(measure, [wrote]);
 
   const aspect = doc ? doc.aspect(page) : 1.414;
   const width = pageWidth(size.value, box, aspect);
@@ -592,7 +614,7 @@ export function ScoreView() {
             <textarea
               key={doing.note.id}
               class="score-text"
-              style={`left:${doing.note.x * width}px;top:${doing.note.y * height}px;color:${doing.note.color}`}
+              style={`--x:${doing.note.x * width}px;top:${doing.note.y * height}px;color:${doing.note.color}`}
               placeholder={t('Type, then Enter')}
               ref={(el) => {
                 if (el) setTimeout(() => el.focus(), 0);

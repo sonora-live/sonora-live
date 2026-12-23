@@ -164,6 +164,18 @@ test('a phone held sideways, with every music tool open: Mute and Leave are stil
   }
 });
 
+test('the phone is turned with the sound menu open: no menu is left beside the screen', async ({ browser }) => {
+  const p = await inLesson(browser, 'Clara', { width: 740, height: 360, touch: true });
+  await p.getByTestId('btn-sound').click();
+  await expect(p.getByTestId('sound-menu')).toBeVisible();
+  await p.setViewportSize({ width: 360, height: 740 });
+  await expect(p.locator('.menu')).toHaveCount(0);
+  // (one that has its place there too stays)
+  await p.getByTestId('btn-more').click();
+  await p.setViewportSize({ width: 390, height: 740 });
+  await expect(p.locator('.menu')).toBeVisible();
+});
+
 test('two people on the screen of a phone: beside each other sideways, one above the other upright', async ({
   browser,
 }) => {
@@ -193,13 +205,29 @@ test('on a phone held sideways, recording with the timer on: one stops it from t
   const a = await inLesson(browser, 'Clara', { width: 740, height: 360, language: 'de', timer: true });
   const b = await inLesson(browser, 'Leo', { width: 740, height: 360, language: 'fr', timer: true }, await codeOf(a));
   await expect(b.getByTestId('tile')).toBeVisible({ timeout: 20_000 });
+  // (the timer alone: the milliseconds beside it have no room either)
+  await expect(b.locator('.net-chip')).toBeVisible({ timeout: 20_000 });
+  for (const width of [740, 667]) {
+    await b.setViewportSize({ width, height: 330 });
+    expect(await past(b, '.topbar'), `timer, ${width} px`).toBe(0);
+  }
   await a.getByTestId('btn-rec').click();
   await a.getByTestId('rec-start').click();
   const chip = a.getByTestId('rec-chip');
   await expect(chip).toBeVisible();
-  for (const width of [740, 667, 568]) {
+  // (and with what the notch of a phone takes on each side)
+  for (const [width, notch] of [
+    [740, 0],
+    [667, 0],
+    [568, 0],
+    [844, 47],
+    [874, 62],
+  ]) {
     for (const p of [a, b]) {
       await p.setViewportSize({ width, height: 330 });
+      await p.evaluate((px) => {
+        for (const side of ['--safe-l', '--safe-r']) document.documentElement.style.setProperty(side, `${px}px`);
+      }, notch);
       expect(await past(p, '.topbar'), `${width} px`).toBe(0);
     }
     await expect(b.getByTestId('rec-chip')).toContainText('REC');

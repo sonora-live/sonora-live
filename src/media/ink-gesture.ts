@@ -15,6 +15,7 @@
 import { signal } from '@preact/signals';
 import {
   MARKER_WIDTH,
+  onText,
   PEN_WIDTH,
   quantize,
   simplify,
@@ -191,9 +192,6 @@ export class InkGesture {
 
 const finished = (s: Stroke): Stroke => ({ ...s, pts: quantize(simplify(s.pts)) });
 
-/** The eraser is on it (a text: on its first letters). */
-function under(k: Ink, p: Point, aspect: number): boolean {
-  if (k.kind !== 'text') return touches(k as Stroke, p.x, p.y, ERASER, aspect);
-  const n = k as TextNote;
-  return p.x >= n.x - 0.01 && p.x <= n.x + 0.012 * n.text.length + 0.01 && p.y >= n.y - 0.01 && p.y <= n.y + 0.035;
-}
+/** The eraser is on it. */
+const under = (k: Ink, p: Point, aspect: number): boolean =>
+  k.kind === 'text' ? onText(k as TextNote, p.x, p.y, ERASER, aspect) : touches(k as Stroke, p.x, p.y, ERASER, aspect);

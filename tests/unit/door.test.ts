@@ -193,6 +193,25 @@ describe('at the door', () => {
     }
   });
 
+  it('two people let in at the same moment, one by each of those inside: both come in at once, and nobody is asked again', async () => {
+    for (let i = 0; i < 12; i++) {
+      const app = new App(i + 1);
+      const [ana, ben] = await pair(app);
+      const cleo = await comes(app, 'Cleo', ana.code);
+      const dan = await comes(app, 'Dan', ana.code);
+      await app.until(() => knocks(ana).length === 2 && knocks(ben).length === 2, 20_000);
+      const [first, second] = i % 2 ? [ana, ben] : [ben, ana];
+      first.do((s) => s.letIn(named(first, 'Cleo')));
+      await pass(i % 3 ? 10 : 0);
+      second.do((s) => s.letIn(named(second, 'Dan')));
+      await app.until(() => app.whole(), 8000);
+      expect([cleo, dan].map(inside), app.describe()).toEqual([true, true]);
+      expect([ana, ben].map((v) => v.session.policy.peek().limit)).toEqual([4, 4]);
+      expect([...knocks(ana), ...knocks(ben)]).toEqual([]);
+      App.over();
+    }
+  });
+
   it('someone let in who has gone keeps nobody else out for long', async () => {
     const app = new App();
     const [ana] = await pair(app);

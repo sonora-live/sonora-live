@@ -267,6 +267,87 @@ test('a word written on the score of a phone is seen while it is written: no pic
   }
 });
 
+test('a word on a photo of a page, on a phone: the page stays as large, and the next tool is chosen with one tap', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'phones are only to be had in Chromium');
+  const p = await withScore(browser, 740, 360);
+  // a page wider than high
+  const photo = await p.evaluate(() => {
+    const c = document.createElement('canvas');
+    [c.width, c.height] = [1600, 1200];
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, 1600, 1200);
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await p.getByTestId('score-close').click();
+  const chooser = p.waitForEvent('filechooser');
+  await p.getByTestId('score-open').click();
+  await (await chooser).setFiles({ name: 'Foto.png', mimeType: 'image/png', buffer: Buffer.from(photo, 'base64') });
+  await expect(p.getByTestId('score-page')).toHaveText('1 of 1');
+  const box = p.locator('.score-page-box');
+  const wide = async () => Math.round((await box.boundingBox())!.width);
+  const text = p.getByTestId('score-text');
+  for (const [width, height, keyboard] of [
+    [740, 360, 190],
+    [390, 664, 300],
+    [1024, 700, 340],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await p.waitForTimeout(400);
+    const before = await wide();
+    const at = `${width} × ${height}`;
+    for (const next of ['ink-pen', 'ink-eraser', 'ink-color']) {
+      await p.getByTestId('ink-text').tap();
+      // near the right edge of the page
+      const scroll = (await p.locator('.score-scroll').boundingBox())!;
+      const page = (await box.boundingBox())!;
+      const right = Math.min(page.x + page.width, scroll.x + scroll.width);
+      await p.touchscreen.tap(right - 40, scroll.y + scroll.height * 0.7);
+      await expect(text).toBeFocused();
+      await p.setViewportSize({ width, height: height - keyboard });
+      await text.pressSequentially('mehr');
+      await p.waitForTimeout(200);
+      expect(await wide(), `${at}, writing`).toBe(before);
+      // the field is on the page, and in sight above the keyboard
+      const field = (await text.boundingBox())!;
+      const seen = (await p.locator('.score-scroll').boundingBox())!;
+      expect(field.x + field.width).toBeLessThanOrEqual(seen.x + seen.width + 1);
+      expect(field.y + 20).toBeLessThanOrEqual(seen.y + seen.height);
+      await p.getByTestId(next).tap();
+      if (next === 'ink-color') await expect(p.locator('.score-colors')).toBeVisible();
+      else await expect(p.getByTestId(next)).toHaveAttribute('aria-pressed', 'true');
+      await expect(text).toHaveCount(0);
+      await expect(p.getByTestId('btn-mic')).toBeVisible();
+      await p.setViewportSize({ width, height });
+      await p.waitForTimeout(200);
+      expect(await wide(), `${at}, afterwards`).toBe(before);
+    }
+  }
+  // the phone is turned in the middle of a word
+  await p.setViewportSize({ width: 740, height: 360 });
+  await p.waitForTimeout(400);
+  const sideways = await wide();
+  await p.setViewportSize({ width: 390, height: 664 });
+  await p.getByTestId('ink-text').tap();
+  await p.getByTestId('score-ink').tap({ position: { x: 60, y: 60 } });
+  await text.pressSequentially('mehr');
+  await p.setViewportSize({ width: 740, height: 360 });
+  await p.waitForTimeout(300);
+  await text.press('Enter');
+  await expect(p.getByTestId('btn-mic')).toBeVisible();
+  await p.waitForTimeout(300);
+  expect(await wide()).toBe(sideways);
+  const words = await p.evaluate(() =>
+    (window as unknown as { sonora: { score: { ink: { value: { text?: string }[] } } } }).sonora.score.ink.value.map(
+      (k) => k.text,
+    ),
+  );
+  expect(words).toEqual(Array(10).fill('mehr'));
+});
+
 test('two people beside a score: one’s own picture hides neither of them', async ({ browser }) => {
   const p = await withScore(browser, 1366, 650);
   for (const name of ['Leo', 'Max']) {

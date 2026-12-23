@@ -3580,12 +3580,44 @@ emoji-picker {
 /* two pictures beside it (someone's hands, filmed with their phone): one's own is small, and leaves the second in sight */
 @media (min-width: 641px), (min-aspect-ratio: 7/5) {
   .stage.with-score:has(.tile ~ .tile) .pip {
-    width: clamp(76px, 7vw, 120px);
+    width: 96px;
+  }
+
+  .stage.with-score:has(.tile ~ .tile) .pip .pip-label {
+    left: 4px;
+    bottom: 4px;
+    gap: 4px;
+    padding: 1px 6px 1px 3px;
+    font-size: 11px;
+  }
+
+  .stage.with-score:has(.tile ~ .tile) .pip .pip-flip {
+    right: 3px;
+    top: 3px;
+    width: 24px;
+    height: 24px;
+  }
+
+  .stage.with-score:has(.tile ~ .tile) .pip .tile-center .avatar {
+    width: 32px;
+    height: 32px;
+    font-size: 14px;
   }
 
   .stage.with-score:has(.tile ~ .tile) .pip.portrait {
     width: auto;
-    height: clamp(76px, 12vh, 130px);
+    height: 100px;
+  }
+}
+
+/* (there is room for it below them) */
+@media (min-width: 641px) and (min-height: 690px) {
+  .stage.with-score:has(.tile ~ .tile) .pip {
+    width: clamp(120px, 12vw, 190px);
+  }
+
+  .stage.with-score:has(.tile ~ .tile) .pip.portrait {
+    height: clamp(130px, 18vh, 190px);
   }
 }
 
@@ -3735,7 +3767,10 @@ emoji-picker {
 
 .score-text {
   position: absolute;
-  min-width: 160px;
+  /* (near the edge of the page it begins further left: what one types is seen) */
+  --w: min(220px, 100%);
+  width: var(--w);
+  left: min(var(--x), 100% - var(--w));
   min-height: 34px;
   padding: 4px 6px;
   font:
@@ -5171,18 +5206,18 @@ button.chip-btn:hover {
   }
 
   /* (not over what is being written on the score: with the keyboard out, there is nowhere else for it) */
-  .room:has(.score-text) > .music {
+  .room[data-writing='true'] > .music {
     display: none;
   }
 
-  .room:has(.score-text) .pip {
+  .room[data-writing='true'] :is(.pip, .yt.small) {
     visibility: hidden;
   }
 }
 
 /* held sideways with the keyboard out, the score has all that is left of the screen for the word one writes */
 @media (max-height: 480px) {
-  .room:has(.score-text) > :is(.topbar, .controls) {
+  .room[data-writing='true'] > :is(.topbar, .controls) {
     display: none;
   }
 }
@@ -5197,7 +5232,7 @@ button.chip-btn:hover {
 
 /* sideways, that someone records gives the top bar no room for the words of the rest (and never gives way itself: it says
    that one is recorded, and stops one's own) */
-@media (max-height: 480px) and (max-width: 840px) {
+@media (max-height: 480px) and (max-width: 960px) {
   .rec-chip {
     flex: none;
   }
@@ -5212,6 +5247,13 @@ button.chip-btn:hover {
 
   .topbar:has(.rec-chip) :is(.brand-word, .code-chip .lbl, .net-chip .txt, .lock-chip .txt),
   .topbar:has(.rec-chip):has(.timer-wrap) .brand-mark {
+    display: none;
+  }
+}
+
+/* (and the timer alone leaves none for the milliseconds) */
+@media (max-height: 480px) and (max-width: 760px) {
+  .topbar:has(.timer-wrap) .net-chip .txt {
     display: none;
   }
 }

@@ -50,6 +50,7 @@ import {
   soundFrom,
   toggleChat,
   toggleMenu,
+  writing,
 } from './state.ts';
 import { MusicStrip, stripShown, toggleMusic, toolPlays } from './Music.tsx';
 import { SoundPanel } from './SoundPanel.tsx';
@@ -114,7 +115,7 @@ export function Room() {
   );
 
   return (
-    <div class="room" data-chat={!!panel.value} data-testid="room">
+    <div class="room" data-chat={!!panel.value} data-writing={!!writing.value} data-testid="room">
       <div class="atmos" />
       <TopBar />
       <main class={`stage ${withScore ? 'with-score' : ''}`}>
@@ -452,8 +453,17 @@ function ControlBar() {
     const close = (e: PointerEvent) => {
       if (!(e.target as HTMLElement).closest('.menu, .ctl, .timer-chip')) menu.value = null;
     };
+    // the phone is turned: the button it hung from may be under More now, and the menu beside the screen
+    const turned = () => {
+      const r = document.querySelector('.menu')?.getBoundingClientRect();
+      if (r && (r.left < 0 || r.right > innerWidth)) menu.value = null;
+    };
     window.addEventListener('pointerdown', close);
-    return () => window.removeEventListener('pointerdown', close);
+    window.addEventListener('resize', turned);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('resize', turned);
+    };
   }, [open]);
 
   const shareOrStop = () => (sharing ? media.stopExtra() : void media.shareScreen());

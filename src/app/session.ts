@@ -1008,12 +1008,15 @@ export class Session {
   }
 
   /** Let a knocking person in: the room grows by one (phones used as cameras take no place). */
-  letIn(info: MemberInfo): void {
+  letIn(info: Pick<MemberInfo, 'id'>): void {
     const p = this.policy.peek();
     const limit = Math.max(p.limit, this.room.taken(info.id) + 1);
     if (!this.setPolicy({ locked: p.locked, limit }, info.id)) return;
+    this.lastIn = { id: info.id, rules: this.policy.peek() };
     this.expect(info.id);
   }
+  /** whom this side let in last, and the room's rules as that made them */
+  private lastIn: { id: string; rules: Policy } | null = null;
 
   /** They were let in, by someone here: the place is theirs, whoever else is at the door. */
   private expect(id: string): void {
@@ -1796,6 +1799,11 @@ export class Session {
         // and came back), the others may have heard something else from them a moment ago
         if (next.controls !== cur.controls && this.isHost.peek())
           for (const l of this.parts.links()) l.sendControl({ t: 'policy', policy: next });
+        // two people let someone in at the same moment, each making room for one more: only one of the two changes counts,
+        // and whose does not makes theirs again
+        const mine = this.lastIn;
+        const crossed = cur === mine?.rules && next.ver === cur.ver && next.by === id;
+        if (crossed && typeof msg.guest === 'string' && msg.guest !== mine.id) this.letIn(mine);
         break;
       }
       case 'chat': {

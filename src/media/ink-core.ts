@@ -131,8 +131,87 @@ export function drawStroke(g: CanvasRenderingContext2D, s: Stroke, w: number, h:
   g.restore();
 }
 
+/** the letters of a note, in page widths; from one line to the next, in letters; and how wide a note wants to be before it
+ * goes on in the next line, in letters */
+export const TEXT_SIZE = 0.022;
+const LINE = 1.2;
+const COLUMN = 8;
+
+/** Where a note stands on a page of w × h, in letters of `size`. */
+export interface TextPlace {
+  lines: string[];
+  left: number;
+  top: number;
+  /** its longest line, and all of them */
+  across: number;
+  down: number;
+}
+
+/**
+ * Nothing of a note is beyond the edge of the page: it goes on in the next line there. Where so little is left of the
+ * page that its longest word has no place, or that it would be a column of single words, it begins further left; at the
+ * foot of the page, further up. (On a phone the letters are larger beside the page than on a laptop: what the teacher
+ * wrote in one line may be two there.) `width`: of these letters, in the font they are written in.
+ */
+export function placeText(
+  n: Pick<TextNote, 'x' | 'y' | 'text'>,
+  w: number,
+  h: number,
+  size: number,
+  width: (letters: string) => number,
+): TextPlace {
+  // (its white edge is on the page too)
+  const edge = w - size * 0.3;
+  const said = n.text.split('\n');
+  const widest = (all: string[]) => Math.max(0, ...all.map(width));
+  const least = Math.max(widest(n.text.split(/\s+/)), Math.min(widest(said), size * COLUMN));
+  const room = Math.min(edge, Math.max(edge - n.x * w, least));
+  const lines = said.flatMap((line) => wrapped(line, room, width));
+  const down = lines.length * size * LINE;
+  return {
+    lines,
+    left: Math.min(n.x * w, edge - room),
+    top: Math.max(0, Math.min(n.y * h, h - down)),
+    across: widest(lines),
+    down,
+  };
+}
+
+/** The line in lines no wider than `room`; a word that is wider than that alone is broken. */
+function wrapped(line: string, room: number, width: (letters: string) => number): string[] {
+  const fits = (x: string) => width(x) <= room + 0.001;
+  if (fits(line)) return [line];
+  const out: string[] = [];
+  let now: string | null = null;
+  for (const word of line.split(' ')) {
+    if (now !== null && fits(`${now} ${word}`)) {
+      now = `${now} ${word}`;
+      continue;
+    }
+    if (now !== null) out.push(now);
+    now = fits(word) ? word : '';
+    if (now === word) continue;
+    for (const letter of word) {
+      if (now && !fits(now + letter)) {
+        out.push(now);
+        now = '';
+      }
+      now += letter;
+    }
+  }
+  if (now !== null) out.push(now);
+  return out;
+}
+
+/** The eraser at (x, y), in parts of the page, is on this note. (How wide its letters are is not known here: about.) */
+export function onText(n: TextNote, x: number, y: number, r: number, ar: number): boolean {
+  const at = placeText(n, 1, ar, TEXT_SIZE, (letters) => letters.length * TEXT_SIZE * 0.55);
+  const [px, py] = [x - at.left, y * ar - at.top];
+  return px >= -r && px <= at.across + r && py >= -r && py <= at.down + r;
+}
+
 export function drawText(g: CanvasRenderingContext2D, n: TextNote, w: number, h: number): void {
-  const size = Math.max(10, w * 0.022);
+  const size = Math.max(10, w * TEXT_SIZE);
   g.save();
   g.font = `600 ${size}px "Instrument Sans", system-ui, sans-serif`;
   g.textBaseline = 'top';
@@ -140,11 +219,12 @@ export function drawText(g: CanvasRenderingContext2D, n: TextNote, w: number, h:
   g.lineWidth = size * 0.28;
   g.strokeStyle = 'rgba(255,255,255,0.9)';
   g.lineJoin = 'round';
-  const lines = n.text.split('\n');
+  g.fillStyle = n.color;
+  const { lines, left, top } = placeText(n, w, h, size, (letters) => g.measureText(letters).width);
   lines.forEach((line, i) => {
-    g.strokeText(line, n.x * w, n.y * h + i * size * 1.2);
-    g.fillStyle = n.color;
-    g.fillText(line, n.x * w, n.y * h + i * size * 1.2);
+    const y = top + i * size * LINE;
+    g.strokeText(line, left, y);
+    g.fillText(line, left, y);
   });
   g.restore();
 }

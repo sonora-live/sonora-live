@@ -71,9 +71,31 @@ const leftOver = new LeftOver();
 /** `e` is the rest of a word written in a text that is gone. */
 export const isLeftOver = (e: KeyboardEvent): boolean => leftOver.has(e);
 
+/** a button of the mouse, or a finger, is on something: from there to the click that comes of it */
+let pressing = false;
+
+/**
+ * Once whatever is being pressed has done what it does; now, if nothing is. A press takes the focus from a text before it
+ * is a click: what goes back to its place because of that must not take the button away from under the finger.
+ */
+export function afterPress(then: () => void): void {
+  if (!pressing) return then();
+  const over = () => {
+    for (const ev of OVER) window.removeEventListener(ev, over, true);
+    // (the click comes right after the release)
+    setTimeout(then);
+  };
+  for (const ev of OVER) window.addEventListener(ev, over, true);
+}
+/** (dragged away, a press ends without a release; and the menu of a right click keeps it to itself) */
+const OVER = ['mouseup', 'dragend', 'contextmenu'] as const;
+
 let tabbing = false;
 let tabbed: EventTarget | null = null;
 if (typeof window !== 'undefined') {
+  // (of a finger, the browser makes both of them after it is lifted, and the click with them)
+  window.addEventListener('mousedown', () => (pressing = true), true);
+  for (const ev of OVER) window.addEventListener(ev, () => (pressing = false), true);
   const down = (e: KeyboardEvent) => {
     tabbing = e.key === 'Tab';
     leftOver.key(e);

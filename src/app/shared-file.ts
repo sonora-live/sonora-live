@@ -254,11 +254,21 @@ export class SharedFile<D> {
 
   /** Send the file here to everyone in the lesson. */
   share(): void {
+    this.sendTo(() => true);
+  }
+
+  /** It was closed, and is wanted back: the others have it still, or ask for it. Not a page of an older version: it kept
+   * nothing, and cannot ask. */
+  shareBack(): void {
+    this.sendTo(cannotAsk);
+  }
+
+  private sendTo(whom: (p: PeerView) => boolean): void {
     const f = this.file.peek();
     if (!f) return;
     for (const p of this.host.peers()) {
       // a phone used as someone's camera plays and shows nothing
-      if (p.info.of) continue;
+      if (p.info.of || !whom(p)) continue;
       // (out of reach for a moment: they ask for it when they are back, if they can)
       if (p.link === 'connected' || (p.link === 'reconnecting' && cannotAsk(p))) this.send(p.id, f);
     }

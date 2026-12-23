@@ -1490,6 +1490,42 @@ describe('the score', () => {
     }
   });
 
+  it('taken back, it comes to a page of an older version too, which kept nothing and cannot ask', async () => {
+    const { t, s } = await opened();
+    w.old.add('student');
+    t.score.add(stroke('k', 'teacher'));
+    t.score.close();
+    const undo = h.toasts.at(-1)!.action!;
+    await wait(60_000);
+    expect(s.score.file.value).toBeNull();
+    undo.run();
+    await wait(1000);
+    expect(s.score.file.value?.name).toBe('etude.pdf');
+    expect(s.score.ink.value.map((k) => k.id)).toEqual(['k']);
+  });
+
+  it('another one opened by mistake: Undo also after its page was turned, and what was written on it meanwhile can be had back', async () => {
+    const { t, s } = await opened();
+    t.score.add(stroke('first', 'teacher'));
+    t.score.load(pdf('other'));
+    const undo = h.toasts.at(-1)!.action!;
+    await wait(1000);
+    t.score.setPage(2);
+    s.score.add(stroke('second', 'student', 2));
+    await wait(100);
+    undo.run();
+    await wait(1000);
+    const there = (p: Person) => [p.score.file.value?.name, ...p.score.ink.value.map((k) => k.id)];
+    for (const p of [t, s]) expect(there(p)).toEqual(['etude.pdf', 'first']);
+    // and back again
+    h.toasts.at(-1)!.action!.run();
+    await wait(1000);
+    for (const p of [t, s]) {
+      expect(there(p)).toEqual(['other.pdf', 'second']);
+      expect(p.score.shared.value.page).toBe(2);
+    }
+  });
+
   it('undo goes back step by step, through an erase too', async () => {
     const { t, s } = await opened();
     t.score.add(stroke('k', 'teacher'));

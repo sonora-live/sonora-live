@@ -91,6 +91,11 @@ one thing that is open. `closeAll()` when the lesson is left. The tools of the m
 use, by itself), `true` or `false` (opened or closed by hand): [`Music.tsx`](../src/ui/Music.tsx), `shown`. The page of a
 score is as wide as it comes, whole, or as made by hand: [`score-size-core.ts`](../src/ui/score-size-core.ts).
 
+`writing` is the note one writes on the score, or null. On a small screen what lies around the score makes room for it, and
+the styles follow this value, not the text field: the field is gone as soon as another button is pressed, and what came
+back at that moment would take the button away from under the finger ([`afterPress()`](../src/ui/keys.ts)). While one
+writes, and while the keyboard is on the screen, the page keeps its size (`inWindow()`).
+
 | State                         | Values                                      | Who changes it, and what to know                  |
 | ----------------------------- | ------------------------------------------- | ------------------------------------------------- |
 | [`Phase`](../src/lab/Lab.tsx) | `intro` `running` `stopping` `done` `error` | The sound laboratory (`?lab`), a page of its own. |

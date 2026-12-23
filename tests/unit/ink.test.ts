@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { quantize, simplify, touches, validInk, type Stroke } from '../../src/media/ink-core.ts';
+import {
+  onText,
+  placeText,
+  quantize,
+  simplify,
+  touches,
+  validInk,
+  type Stroke,
+  type TextNote,
+} from '../../src/media/ink-core.ts';
 
 const line = (n: number): number[] => {
   const pts: number[] = [];
@@ -57,5 +66,79 @@ describe('ink', () => {
       kind: 'text',
       text: 'rit.',
     });
+  });
+});
+
+describe('a note on the page', () => {
+  /** letters half as wide as they are high, on an upright page */
+  const place = (text: string, x: number, y = 0.1, w = 1000, size = w * 0.022) => {
+    const at = placeText({ x, y, text }, w, w * 1.4, size, (s) => (s.length * size) / 2);
+    // nothing of it is beyond an edge
+    expect(at.left).toBeGreaterThanOrEqual(0);
+    expect(at.left + at.across).toBeLessThanOrEqual(w);
+    expect(at.top).toBeGreaterThanOrEqual(0);
+    expect(at.top + at.down).toBeLessThanOrEqual(w * 1.4 + 0.001);
+    return at;
+  };
+
+  it('stands where it was put, in the lines it was written in', () => {
+    expect(place('poco rit.\n(non troppo)', 0.2)).toMatchObject({
+      lines: ['poco rit.', '(non troppo)'],
+      left: 200,
+      top: 140,
+    });
+  });
+
+  it('goes on in the next line at the edge of the page', () => {
+    const { lines, left } = place('Pedal erst auf der Drei wechseln, nicht vorher!', 0.62);
+    expect(lines).toEqual(['Pedal erst auf der Drei wechseln,', 'nicht vorher!']);
+    expect(left).toBe(620);
+  });
+
+  it('a word at the edge begins further left: it is whole', () => {
+    const at = place('ritardando', 0.95);
+    expect(at.lines).toEqual(['ritardando']);
+    expect(at.left).toBeLessThan(900);
+  });
+
+  it('is no column of single words down the margin', () => {
+    expect(place('Daumen nicht so fest drücken', 0.93).lines).toEqual(['Daumen nicht so', 'fest drücken']);
+  });
+
+  it('is whole on a phone too, where the letters are larger beside the page', () => {
+    expect(place('Daumen nicht drücken', 0.74, 0.1, 1000).lines).toHaveLength(1);
+    const phone = place('Daumen nicht drücken', 0.74, 0.1, 306, 10);
+    expect(phone.lines.join(' ')).toBe('Daumen nicht drücken');
+  });
+
+  it('at the foot of the page, begins further up', () => {
+    expect(place('one\ntwo\nthree', 0.1, 0.99).lines).toHaveLength(3);
+  });
+
+  it('a word longer than the page is broken, and nothing of it is lost', () => {
+    const word = 'x'.repeat(500);
+    const { lines } = place(`oh ${word} oh`, 0.5);
+    expect(lines.length).toBeGreaterThan(5);
+    expect(lines.join('').replaceAll(' ', '')).toBe(`oh${word}oh`);
+  });
+
+  it('is erased where it is seen: also in its second line, and where it was moved to', () => {
+    const note = (text: string, x: number): TextNote => ({
+      id: 't',
+      by: 'a',
+      page: 0,
+      color: '#000000',
+      x,
+      y: 0.5,
+      text,
+    });
+    const [ar, r] = [1.414, 0.012];
+    const two = note('erste Zeile\nzweite Zeile', 0.2);
+    expect(onText(two, 0.22, 0.51, r, ar)).toBe(true);
+    expect(onText(two, 0.22, 0.53, r, ar)).toBe(true);
+    expect(onText(two, 0.22, 0.58, r, ar)).toBe(false);
+    const moved = note('ritardando', 0.98);
+    expect(onText(moved, 0.9, 0.51, r, ar)).toBe(true);
+    expect(onText(moved, 0.7, 0.51, r, ar)).toBe(false);
   });
 });

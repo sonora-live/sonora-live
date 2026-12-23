@@ -8,6 +8,7 @@ import {
   smaller,
   type PageSize,
   type Space,
+  type Typing,
   type WindowSeen,
 } from '../../src/ui/score-size-core.ts';
 
@@ -69,12 +70,16 @@ describe('a score made larger or smaller by hand', () => {
 });
 
 describe('the most room a score has had, which decides how it comes', () => {
-  /** sizes one after the other: [across, down, the score's own height, a text field has the focus] */
-  const after = (...sizes: [number, number, number, boolean?][]) => {
+  /** sizes one after the other: [across, down, the score's own height, what one is typing] */
+  type Size = [number, number, number, Typing?];
+  const field: Typing = { keyboard: true };
+  const note: Typing = { keyboard: true, note: true };
+  const last = (...sizes: Size[]) => {
     let seen: WindowSeen | null = null;
-    for (const [across, down, h, typing = false] of sizes) seen = inWindow(seen, across, down, h, typing);
-    return seen!.tallest;
+    for (const [across, down, h, typing = {}] of sizes) seen = inWindow(seen, across, down, h, typing);
+    return seen!;
   };
+  const after = (...sizes: Size[]) => last(...sizes).tallest;
 
   it('stays when a tool opens below it, and is another one in a window made lower or turned', () => {
     expect(after([1366, 650, 424], [1366, 650, 220])).toBe(424);
@@ -85,17 +90,64 @@ describe('the most room a score has had, which decides how it comes', () => {
 
   it('stays when a tablet’s keyboard comes out, and when it goes after the field has lost the focus', () => {
     // the metronome is open below the score; a tempo is typed, and Enter pressed
-    const out: [number, number, number, boolean][] = [
-      [1280, 800, 574, false],
-      [1280, 800, 484, true],
-      [1280, 440, 124, true],
+    const out: Size[] = [
+      [1280, 800, 574],
+      [1280, 800, 484, field],
+      [1280, 440, 124, field],
     ];
     expect(after(...out)).toBe(574);
-    expect(after(...out, [1280, 440, 124, false], [1280, 800, 484, false])).toBe(574);
+    expect(after(...out, [1280, 440, 124], [1280, 800, 484])).toBe(574);
     // (it goes in steps, or another one comes out that is higher)
-    expect(after(...out, [1280, 600, 284, false], [1280, 800, 484, false])).toBe(574);
-    expect(after(...out, [1280, 400, 84, true], [1280, 800, 484, true])).toBe(574);
+    expect(after(...out, [1280, 600, 284], [1280, 800, 484])).toBe(574);
+    expect(after(...out, [1280, 400, 84, field], [1280, 800, 484, field])).toBe(574);
     // and the full screen after that is another window
-    expect(after(...out, [1280, 800, 484, false], [1280, 740, 424, false])).toBe(424);
+    expect(after(...out, [1280, 800, 484], [1280, 740, 424])).toBe(424);
+  });
+
+  it('the page is as large while the keyboard is out as before, and follows again when it is gone', () => {
+    const out: Size[] = [
+      [1280, 800, 574],
+      [1280, 440, 214, field],
+    ];
+    expect(last(...out).h).toBe(574);
+    // the field has lost the focus, and the keyboard is on its way
+    expect(last(...out, [1280, 440, 214]).h).toBe(574);
+    // gone; the browser shows its bar again, which was hidden before: the keyboard is not taken to be out for ever
+    const gone = last(...out, [1280, 440, 214], [1280, 744, 518]);
+    expect([gone.h, gone.tallest]).toEqual([518, 574]);
+    expect(last(...out, [1280, 744, 518], [1280, 744, 428]).h).toBe(428);
+  });
+
+  it('a word is written on it, for which the bars around it make room: it stays as it was, before and after', () => {
+    // a phone held sideways, with a photo of a page
+    const written: Size[] = [
+      [740, 360, 210],
+      [740, 360, 298, note],
+      [740, 170, 108, note],
+      [740, 170, 20],
+      [740, 360, 210],
+    ];
+    for (let n = 1; n <= written.length; n++) {
+      const { h, tallest } = last(...written.slice(0, n));
+      expect([h, tallest], `step ${n}`).toEqual([210, 210]);
+      expect(pageWidth('auto', space(533, h, tallest), 0.75)).toBe(509);
+    }
+    // turned meanwhile: another window, and how much room it has there is known when the bars are back
+    const turned: Size[] = [
+      [360, 740, 480],
+      [360, 740, 560, note],
+      [740, 360, 298, note],
+    ];
+    expect(last(...turned).h).toBe(298);
+    expect(last(...turned, [740, 360, 210])).toMatchObject({ h: 210, tallest: 210 });
+  });
+
+  it('a computer’s window made lower while one writes: no keyboard takes that room, and the page follows', () => {
+    const lower: Size[] = [
+      [1366, 768, 542],
+      [1366, 768, 542, { note: true }],
+      [1366, 500, 274, { note: true }],
+    ];
+    expect(last(...lower, [1366, 500, 274]).h).toBe(274);
   });
 });
