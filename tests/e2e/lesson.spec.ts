@@ -931,6 +931,7 @@ test('a backing track plays on both sides, in time, with shared speed and key', 
     sonora: {
       backing: {
         position: { value: number };
+        heardAt(epochMs: number): number | null;
         sounding: { value: boolean };
         delay: { value: number };
         shared: { value: { rate: number; semis: number; ref: string; playing: boolean } | null };
@@ -942,7 +943,8 @@ test('a backing track plays on both sides, in time, with shared speed and key', 
     p.evaluate(() => {
       const bk = (window as unknown as W).sonora.backing;
       return {
-        pos: bk.position.value,
+        // (the one on the screen is as old as the last look at it, on a busy machine a third of a second)
+        pos: bk.heardAt(performance.timeOrigin + performance.now()) ?? bk.position.value,
         sounding: bk.sounding.value,
         delay: bk.delay.value,
         shared: bk.shared.value,
@@ -995,8 +997,7 @@ test('a backing track plays on both sides, in time, with shared speed and key', 
   await a.waitForTimeout(1200);
   // still counting in: the track has not moved
   expect(Math.abs((await state(a)).pos - before)).toBeLessThan(0.05);
-  await a.waitForTimeout(1800);
-  expect((await state(a)).pos).toBeGreaterThan(before + 0.3);
+  await expect.poll(async () => (await state(a)).pos).toBeGreaterThan(before + 0.3);
 
   // removed for everyone
   await a.getByRole('button', { name: 'Remove the track for everyone' }).click();
