@@ -49,6 +49,9 @@ type Written = Omit<ChatMessage, 'mine' | 'lesson'>;
 
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
+/** Written while nobody was here, for whoever comes first. */
+const isWaiting = (m: ChatMessage): boolean => m.lesson === '';
+
 /** (a message over 64 KB is more than some browsers take, over 256 KB more than any) */
 const HISTORY_PART_BYTES = 48 * 1024;
 
@@ -105,25 +108,25 @@ export class Chat {
     this.lesson = lesson;
     if (!text || !last) return;
     // (what was written for them while waiting comes after it)
-    const waiting = all.find((m) => m.lesson === '');
+    const waiting = all.find(isWaiting);
     this.system(text, Math.max(last.ts, Math.min(since, waiting?.ts ?? since) - 1));
   }
 
   /** Someone is in the lesson now: what was written while waiting is part of it. */
   heard(): void {
     const all = this.messages.peek();
-    if (all.some((m) => m.lesson === ''))
-      this.messages.value = all.map((m) => (m.lesson ? m : { ...m, lesson: this.lesson }));
+    if (all.some(isWaiting)) this.messages.value = all.map((m) => (m.lesson ? m : { ...m, lesson: this.lesson }));
   }
 
   /** What was written in this lesson, or some of it, in parts of a size that every browser takes as one message.
-   * (Files stay with the people who were there.) */
+   * (Files stay with the people who were there. What still waits for someone goes with it: to nobody yet but our own
+   * tablet.) */
   history(which: (m: ChatMessage) => boolean = () => true): Written[][] {
     const parts: Written[][] = [];
     let room = 0;
     for (const { mine: _mine, lesson: _lesson, ...m } of this.messages
       .peek()
-      .filter((x) => x.kind === 'text' && x.lesson === this.lesson && which(x))
+      .filter((x) => x.kind === 'text' && (x.lesson === this.lesson || isWaiting(x)) && which(x))
       .slice(-150)) {
       const size = 200 + 3 * (m.text?.length ?? 0);
       if (size > room) {

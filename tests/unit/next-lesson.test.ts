@@ -234,7 +234,9 @@ describe('the next student', () => {
       ana.do((s) => s.sendFile(new File([new Uint8Array(2000)], 'etude.pdf', { type: 'application/pdf' })));
       await pass(60_000);
       const file = (v: Visitor) => v.session.chat.messages.peek().find((m) => m.file)?.file;
-      expect(file(ana)?.state).toBe('waiting');
+      // (the tablet is the teacher's: it has everything at once)
+      expect(file(ana)?.state).toBe(tablet ? 'done' : 'waiting');
+      if (other) expect([file(other)?.state, other.chat.join().includes('new piece')]).toEqual(['done', true]);
       if (tablet.includes('reloads')) await other!.reload();
       await pass(60_000);
       const cleo = await next(app, 'Cleo', ana);
@@ -242,7 +244,11 @@ describe('the next student', () => {
       expect.soft(cleo.chat.join()).toContain('new piece');
       expect.soft(file(cleo)?.state).toBe('done');
       expect.soft(file(ana)?.state).toBe('done');
-      if (other) expect.soft(file(other)?.state, 'on the tablet').toBe('done');
+      if (other) {
+        expect(other.chat.join(), 'on the tablet').toContain('new piece');
+        const files = other.session.chat.messages.peek().filter((m) => m.file);
+        expect(files.length, 'on the tablet').toBe(tablet.includes('reloads') ? 0 : 1);
+      }
     });
 
   it('nor from the phone that films the teacher’s hands', async () => {
@@ -371,6 +377,21 @@ describe('the next student', () => {
 });
 
 describe('the same lesson', () => {
+  it('someone who tries the app with two devices of their own: a file and the chat are there at once', async () => {
+    const app = new App();
+    const [laptop, phone] = await withTablet(app, 'Leo');
+    says(laptop, 'Does this work?');
+    laptop.do((s) => s.sendFile(new File([new Uint8Array(2000)], 'etude.pdf', { type: 'application/pdf' })));
+    await pass(5000);
+    expect(phone.chat).toEqual(expect.arrayContaining(['Leo: Does this work?', 'Leo: etude.pdf']));
+    expect(laptop.session.chat.messages.peek().find((m) => m.file)?.file?.state).toBe('done');
+    await phone.reload();
+    await app.until(() => connected(phone, 'Leo'), 60_000);
+    await pass(5000);
+    expect(phone.chat).toContain('Leo: Does this work?');
+    expect(clock(laptop)).toBeGreaterThan(0.1);
+  });
+
   // (each took the other one for herself on another device, and their lesson for over: with the student's mother
   // another one began, in the middle of it)
   for (const reloads of ['nobody', 'the teacher', 'the student'])

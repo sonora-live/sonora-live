@@ -376,8 +376,8 @@ export class Session {
       },
     },
   );
-  /** chat files chosen while nobody was here (but perhaps our own tablet), for whoever comes first */
-  private waitingFiles: { head: FileHead; file: File }[] = [];
+  /** chat files chosen while nobody was here, for whoever comes first (`had`: but our own tablet, which has it already) */
+  private waitingFiles: { head: FileHead; file: File; had: PeerLink[] }[] = [];
   /** when each connection opened */
   private connectedAt = new WeakMap<PeerLink, number>();
   /** the connections on which the other side has said who they are */
@@ -841,11 +841,14 @@ export class Session {
     if (from && this.lesson.heard(from)) this.arrived();
   }
 
-  /** Someone is in the lesson with us now: what was waiting for them is theirs (not for our own tablet to take). */
+  /** Is someone in the lesson with us now? Then what was waiting for them is theirs (our own tablet does not take it). */
   private arrived(): void {
     if (!this.lesson.company) return;
     this.chat.heard();
-    for (const f of this.waitingFiles.splice(0)) this.sendChatFile(this.fileLinks(), f.head, f.file);
+    for (const { head, file, had } of this.waitingFiles.splice(0)) {
+      const links = this.fileLinks().filter((l) => !had.some((x) => x.id === l.id));
+      if (links.length) this.sendChatFile(links, head, file);
+    }
   }
 
   /** Someone's phone, lent to them as a camera: it is nobody. */
@@ -1983,7 +1986,7 @@ export class Session {
     }, 3200);
   }
 
-  /** Share a file with everyone; alone, it waits for whoever comes first. */
+  /** Share a file with everyone; alone (or with our own tablet, which gets it too), it waits for whoever comes first. */
   sendFile(file: File): void {
     if (file.size > MAX_FILE_BYTES) {
       toast({ kind: 'warn', title: t('File too large'), body: t('Files up to 50 MB can be shared in the chat.') });
@@ -1994,7 +1997,8 @@ export class Session {
     const mime = file.type || 'application/octet-stream';
     const head: FileHead = { t: 'file', id, name: file.name, size: file.size, mime };
     const url = URL.createObjectURL(file);
-    const links = this.lesson.company ? this.fileLinks() : [];
+    const links = this.fileLinks();
+    const { company } = this.lesson;
     this.chat.add({
       id,
       from: this.selfId,
@@ -2004,10 +2008,10 @@ export class Session {
       kind: 'file',
       file: { id, name: file.name, size: file.size, mime, url, state: 'waiting', progress: 0 },
       mine: true,
-      ...(links.length ? {} : { lesson: '' }),
+      ...(company ? {} : { lesson: '' }),
     });
     if (links.length) this.sendChatFile(links, head, file);
-    else this.waitingFiles.push({ head, file });
+    if (!company || !links.length) this.waitingFiles.push({ head, file, had: links });
   }
 
   private sendChatFile(links: PeerLink[], head: FileHead, file: File): void {
