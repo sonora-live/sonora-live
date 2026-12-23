@@ -155,6 +155,8 @@ export class Tab {
   screenLocks = 0;
   /** how long the browser takes to open a microphone or a camera, ms */
   mediaMs = 50;
+  /** another app holds the camera */
+  cameraTaken = false;
   /** the microphones; `busy`: another app has it */
   mics: { deviceId: string; label: string; busy?: boolean }[] = [{ deviceId: 'default', label: 'audio' }];
   outputs: { deviceId: string; label: string }[] = [{ deviceId: 'default', label: 'Speakers' }];
@@ -223,6 +225,7 @@ export class Tab {
       ],
       getUserMedia: async (want: MediaStreamConstraints) => {
         await new Promise((r) => setTimeout(r, tab.mediaMs));
+        if (want.video && tab.cameraTaken) throw new DOMException('Could not start video source', 'NotReadableError');
         const given: Track[] = [];
         if (want.audio) given.push(tab.microphone(want.audio as MediaTrackConstraints));
         if (want.video) given.push(new Track('video', 'video', {}, tab));

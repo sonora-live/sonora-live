@@ -3,7 +3,7 @@
 // owner's picture. Up to four per person; the owner can take one away from here.
 
 import { useEffect, useState } from 'preact/hooks';
-import { Camera, CircleStop, RefreshCw, Smartphone, X } from 'lucide-preact';
+import { Camera, CircleStop, RefreshCw, RotateCcw, Smartphone, X } from 'lucide-preact';
 import { session } from '../app/session.ts';
 import { t } from '../app/i18n.ts';
 import { Qr, Sheet } from './common.tsx';
@@ -96,10 +96,17 @@ export function CameraMode() {
       <div class="cam-bottom">
         {st !== 'stopped' && st !== 'taken' && (
           <>
-            <button class="ctl" onClick={() => void session.media.flipCamera()} aria-label={t('Switch camera')}>
-              <RefreshCw />
-              <span>{t('Flip')}</span>
-            </button>
+            {st === 'failed' ? (
+              <button class="ctl" onClick={() => void session.media.setCamOn(true)} data-testid="cam-again">
+                <RotateCcw />
+                <span>{t('Try again')}</span>
+              </button>
+            ) : (
+              <button class="ctl" onClick={() => void session.media.flipCamera()} aria-label={t('Switch camera')}>
+                <RefreshCw />
+                <span>{t('Flip')}</span>
+              </button>
+            )}
             <button class="ctl danger" onClick={() => session.leaveCamera()} data-testid="cam-stop">
               <CircleStop />
               <span>{t('Stop')}</span>

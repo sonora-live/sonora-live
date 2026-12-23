@@ -57,3 +57,42 @@ it('its owner’s microphone stays as it was: the piano still reaches a student 
   await filming(app, ana);
   expect(ana.session.soundMode.peek()).toBe('pure');
 });
+
+for (const how of ['tries again', 'comes back to the page once the other app is closed'])
+  it(`the camera was still held by another app: whoever ${how} is seen`, async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    const phone = await app.phone('Ana’s phone', ana);
+    phone.close();
+    phone.tab.cameraTaken = true;
+    await phone.load();
+    await pass(5000);
+    expect(phone.session.camState.peek()).toBe('failed');
+    phone.tab.cameraTaken = false;
+    phone.do((s) => {
+      if (how === 'tries again') void s.media.setCamOn(true);
+      else document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await app.until(() => phone.session.camState.peek() === 'live', 20_000);
+    expect(
+      ana.session.peers.peek().filter((p) => p.info.of === ana.session.selfId && p.link === 'connected'),
+    ).toHaveLength(1);
+  });
+
+it('stopped while the camera is being tried again: it stays stopped', async () => {
+  const app = new App();
+  const ana = await app.enter('Ana');
+  const phone = await app.phone('Ana’s phone', ana);
+  phone.close();
+  phone.tab.cameraTaken = true;
+  await phone.load();
+  await pass(5000);
+  phone.tab.cameraTaken = false;
+  phone.do((s) => {
+    void s.media.setCamOn(true);
+    s.leaveCamera();
+  });
+  await pass(20_000);
+  expect([phone.session.camState.peek(), phone.session.phase.peek()]).toEqual(['stopped', 'left']);
+  expect(phone.session.media.cam.peek().is).toBe('off');
+});

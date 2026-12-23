@@ -263,6 +263,7 @@ export class Session {
   /** the same, as it shows it: live once connected to its owner */
   readonly camState = computed<Exclude<CameraPhase, 'opening' | 'joined'> | 'connecting' | 'live'>(() => {
     const st = this.cam.value;
+    if (st === 'failed' && this.media.cam.value.is === 'opening') return 'connecting';
     if (st !== 'opening' && st !== 'joined') return st;
     const owner = this.camOf.value?.owner;
     const up = st === 'joined' && this.peers.value.some((p) => p.id === owner && p.link === 'connected');
@@ -486,6 +487,11 @@ export class Session {
         this.fresh.value = false;
         setTitleRoom(c);
       }
+    });
+    effect(() => {
+      if (this.cam.value !== 'failed' || this.media.cam.value.is !== 'open') return;
+      this.cam.value = 'joined';
+      void this.enter();
     });
     effect(() => {
       if (this.phase.value !== 'room' || this.began.value) return;
@@ -1188,7 +1194,9 @@ export class Session {
 
   // =========================================================================================== phone cameras
 
-  /** The phone joins as its owner's camera: the back camera, no microphone, nothing played. */
+  /** The phone joins as its owner's camera: the back camera, no microphone, nothing played. (One that could not be opened
+   * joins as soon as it is: it is tried again from the phone's button, when the page is looked at again, and when the
+   * browser allows it after all.) */
   async enterAsCamera(): Promise<void> {
     const ok = await this.media.startCameraOnly(settings.peek().videoQuality);
     // stopped while the browser was asking
