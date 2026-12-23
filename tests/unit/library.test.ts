@@ -11,6 +11,7 @@ const kept = async () => (await lib.fetchItem(lib.libraryItems.value[0]))!.text(
 
 beforeEach(async () => {
   db.refused = false;
+  db.full = false;
   for (const m of db.stores.values()) m.clear();
   vi.resetModules();
   lib = await import('../../src/media/library.ts');
@@ -32,6 +33,19 @@ describe('the library', () => {
     await lib.keep('score', f.name, f);
     expect([...blobs.values()]).toEqual([was]);
     expect([...blobs.values()][0]).toBe(was);
+  });
+
+  it('opens a score though the disk is full, and nothing can be written', async () => {
+    await lib.keep('score', 'Etude.pdf', pdf('bars 1-8'));
+    db.full = true;
+    expect(await kept()).toBe('bars 1-8');
+  });
+
+  it('no longer lists what was deleted in another tab, once it is asked for', async () => {
+    await lib.keep('score', 'Etude.pdf', pdf('bars 1-8'));
+    for (const m of db.stores.values()) m.clear();
+    expect(await lib.fetchItem(lib.libraryItems.value[0])).toBe(null);
+    await vi.waitFor(() => expect(lib.libraryItems.value).toEqual([]));
   });
 
   it('works again after the browser refused its storage once', async () => {

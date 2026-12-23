@@ -70,7 +70,8 @@ export function LessonTimer() {
     return () => timers.forEach(clearTimeout);
   }, [cfg.on, cfg.minutes, start]);
   if (!cfg.on || !start) return null;
-  const elapsed = now - start;
+  // (the clock was last looked at when nobody was here yet)
+  const elapsed = Math.max(0, now - start);
   const left = cfg.minutes ? cfg.minutes * 60_000 - elapsed : null;
   const state = left === null ? '' : left <= 0 ? 'over' : left <= 5 * 60_000 ? 'soon' : '';
   return (

@@ -2,7 +2,9 @@
 // the two is in tests/e2e/network.spec.ts.
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { PeerLink } from '../../src/net/peer.ts';
+import { PeerLink, type SignalData } from '../../src/net/peer.ts';
+import { fakeClock, Page, pass } from './support/pages.ts';
+import { DirectPaths } from './support/webrtc.ts';
 
 class Channel {
   readyState = 'connecting';
@@ -14,6 +16,8 @@ class Connection {
   static last: Connection;
   signalingState = 'have-local-offer';
   connectionState = 'new';
+  localDescription = { type: 'offer', sdp: '' };
+  onnegotiationneeded: () => void = () => {};
   onicecandidate: (e: { candidate: { toJSON(): { candidate: string } } | null }) => void = () => {};
   onconnectionstatechange: () => void = () => {};
   relays: string[] = [];
@@ -25,15 +29,29 @@ class Connection {
   setConfiguration(c: RTCConfiguration) {
     this.relays = c.iceServers!.map((s) => String(s.urls));
   }
+  private asks = false;
   restartIce() {
-    this.searches++;
+    this.asks = true;
+    this.ask();
+  }
+  /** (not while an offer has no answer) */
+  private ask() {
+    if (this.asks && this.signalingState === 'stable') queueMicrotask(() => this.onnegotiationneeded());
+  }
+  async setLocalDescription() {
+    this.signalingState = 'have-local-offer';
+    this.searches += Number(this.asks);
+    this.asks = false;
   }
   addTransceiver() {
     return { sender: { getParameters: () => ({}) } };
   }
   createDataChannel = () => new Channel();
   getTransceivers = () => [];
-  async setRemoteDescription() {}
+  async setRemoteDescription() {
+    this.signalingState = 'stable';
+    this.ask();
+  }
   close() {}
   /** an address was found */
   finds(typ: 'srflx' | 'relay') {
@@ -99,12 +117,21 @@ it('a lesson that starts by itself, or through the main relay, asks for no other
   connects(link, pc);
   await wait(60_000);
   // their laptop is closed: ours looks for other ways, and the main relay still answers
-  pc.is('failed');
-  await wait(100);
+  pc.is('disconnected');
+  await wait(5000);
   expect(pc.searches).toBe(1);
   pc.finds('relay');
-  await wait(40_000);
+  await wait(10_000);
+  // (asked for once more: nobody has answered yet, and the browser waits for that)
+  pc.is('failed');
+  await wait(20_000);
   expect([asked, pc.relays]).toEqual([0, ['turn:main']]);
+  // they are back, and it looks again
+  await link.receiveSignal({ description: { type: 'answer', sdp: '' } });
+  await wait(1900);
+  pc.finds('relay');
+  await wait(5000);
+  expect([asked, pc.searches]).toEqual([0, 2]);
   link.close();
 });
 
@@ -134,3 +161,46 @@ it('changed to a stricter network in the middle of a lesson: the one in reserve 
   expect(pc.relays).toEqual(['turn:main', 'turn:reserve']);
   link.close();
 });
+
+it.each([
+  ['a', 'b'],
+  ['b', 'a'],
+])(
+  '%s calls %s from behind a strict network, and the first answer is lost: they still meet',
+  async (caller, called) => {
+    vi.useRealTimers();
+    fakeClock();
+    vi.stubGlobal('RTCPeerConnection', new DirectPaths().RTCPeerConnection);
+    const make = (selfId: string, id: string, initiator: boolean) => {
+      const page = new Page(selfId);
+      const link = page.run(
+        () =>
+          new PeerLink({
+            id,
+            selfId,
+            initiator,
+            iceServers: [{ urls: 'turn:main' }],
+            reserve: async () => offers,
+            tracks: { audio: null, video: null, extra: null, screenAudio: null },
+            streams: {} as never,
+            params: { audioBitrate: 1, videoBitrate: 1, extraBitrate: 1 },
+            tuning: { stereo: true, ptime: 10 },
+          }),
+      );
+      return { page, link };
+    };
+    const [a, b] = [make(caller, called, true), make(called, caller, false)];
+    const bring = (d: SignalData, to: typeof a) =>
+      setTimeout(() => to.page.run(() => void to.link.receiveSignal(d)), 60);
+    let lost = false;
+    a.link.onSignal = (d) => bring(d, b);
+    b.link.onSignal = (d) => {
+      if (d.description?.type === 'answer' && !lost) lost = true;
+      else bring(d, a);
+    };
+    await pass(6000);
+    expect([lost, a.link.state, b.link.state]).toEqual([true, 'connected', 'connected']);
+    a.link.close();
+    b.link.close();
+  },
+);

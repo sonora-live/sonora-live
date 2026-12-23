@@ -154,6 +154,8 @@ export class PeerLink {
   private reserve: (() => Promise<RTCIceServer[]>) | null;
   /** a relay has answered, since paths were last looked for */
   private relayFound = false;
+  /** paths are to be looked for again, with the next offer */
+  private searchAgain = false;
   private reserveTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly config: RTCConfiguration;
   /** what cannot wait for the introductions once it opens */
@@ -308,6 +310,14 @@ export class PeerLink {
     if (this.closed) return;
     // the answerer's first negotiation-needed (its data channels) is covered by the offer it answers
     if (!this.initiator && !this.answeredFirst) return;
+    if (this.searchAgain) {
+      // (only now: while an offer has no answer, the browser puts the search off)
+      this.searchAgain = false;
+      this.relayFound = false;
+      if (this.reserveTimer) clearTimeout(this.reserveTimer);
+      this.reserveTimer = null;
+      this.awaitRelay();
+    }
     try {
       this.makingOffer = true;
       await this.pc.setLocalDescription();
@@ -362,7 +372,9 @@ export class PeerLink {
           return;
         }
         const collision = d.type === 'offer' && (this.makingOffer || pc.signalingState !== 'stable');
-        this.ignoreOffer = !this.polite && collision;
+        // (the offer we answered, once more: our answer was lost, and nothing goes on before they have one)
+        const lost = !this.initiator && !this.everConnected && sameSearch(d.sdp, pc.remoteDescription?.sdp);
+        this.ignoreOffer = !this.polite && collision && !lost;
         if (this.ignoreOffer) return;
         if (d.type === 'offer') {
           await pc.setRemoteDescription(d);
@@ -592,8 +604,8 @@ export class PeerLink {
   restartIce(): void {
     if (this.closed || this.pc.connectionState === 'connected') return;
     try {
+      this.searchAgain = true;
       this.pc.restartIce();
-      this.relayFound = false;
       this.awaitRelay();
     } catch {
       // closed
@@ -856,6 +868,12 @@ export class PeerLink {
       // ignore
     }
   }
+}
+
+/** Two descriptions from one search for paths: the same one sent twice, perhaps with addresses found meanwhile. */
+function sameSearch(a?: string, b?: string): boolean {
+  const mark = (sdp?: string) => /^a=ice-ufrag:(\S+)/m.exec(sdp ?? '')?.[1];
+  return !!mark(a) && mark(a) === mark(b);
 }
 
 /** The `a=mid:` of each media section of a session description, in order. */

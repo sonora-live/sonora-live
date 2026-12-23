@@ -996,6 +996,7 @@ export const IT: Record<string, string> = {
     'Con quello che vi è stato scritto, che va perso quando tutti sono usciti.',
   'Its owner lets this video be played on YouTube only. Another one of the piece may work.':
     'Il proprietario permette di vedere questo video solo su YouTube. Forse un altro dello stesso brano funziona.',
+  '{name} is no longer on this device': '{name} non è più su questo dispositivo',
   'This video is no longer on YouTube, or it is private.': 'Questo video non è più su YouTube, oppure è privato.',
   'This video cannot be played here.': 'Questo video non può essere riprodotto qui.',
   'The YouTube video is not in the recording, neither its picture nor its sound: browsers keep it apart.':

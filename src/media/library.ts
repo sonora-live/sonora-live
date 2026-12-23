@@ -82,9 +82,16 @@ export async function keep(kind: LibKind, name: string, blob: Blob): Promise<voi
 export async function fetchItem(item: LibItem): Promise<File | null> {
   try {
     const blob = await tx<Blob | undefined>(['blobs'], 'readonly', (t) => t.objectStore('blobs').get(item.id));
-    if (!blob) return null;
-    await tx(['items'], 'readwrite', (t) => t.objectStore('items').put({ ...item, used: Date.now() }));
-    void refreshLibrary();
+    if (!blob) {
+      // (deleted in another tab)
+      void refreshLibrary();
+      return null;
+    }
+    // (on a full disk nothing can be noted: the file opens all the same)
+    void tx(['items'], 'readwrite', (t) => t.objectStore('items').put({ ...item, used: Date.now() })).then(
+      refreshLibrary,
+      () => {},
+    );
     const file = new File([blob], item.name, { type: item.mime || blob.type });
     own.add(file);
     return file;

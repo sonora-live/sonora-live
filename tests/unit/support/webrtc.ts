@@ -148,6 +148,9 @@ export class FakeConnection {
   private heardAt = 0;
   /** what a reliable channel still has to deliver */
   private late: ((far: FakeConnection) => void)[] = [];
+  /** how many times paths were looked for, and the search of theirs that was answered */
+  private search = 0;
+  private answered = '';
 
   constructor(
     private net: DirectPaths,
@@ -262,7 +265,7 @@ export class FakeConnection {
     if (!asked) this.learnAddress();
     else if (asked < Infinity) setTimeout(() => this.learnAddress(), asked);
     return (
-      `v=0\r\na=fingerprint:sha-256 ${this.fingerprint}\r\n` +
+      `v=0\r\na=ice-ufrag:${this.fingerprint}/${this.search}\r\na=fingerprint:sha-256 ${this.fingerprint}\r\n` +
       (this.address ? `a=${this.address}\r\n` : '') +
       sections.map((t) => `m=${t.receiver.track.kind} 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:${t.mid}\r\n`).join('')
     );
@@ -280,7 +283,11 @@ export class FakeConnection {
   async setLocalDescription(): Promise<void> {
     this.mayNegotiate();
     const answering = this.signalingState === 'have-remote-offer';
-    if (!answering) this.restart = false;
+    // (paths are looked for with the first description, and again when either side asks for it)
+    const asked = /ice-ufrag:(\S+)/.exec(this.theirs?.sdp ?? '')?.[1] ?? '';
+    if (!this.search || (answering ? asked !== this.answered : this.restart)) this.search++;
+    if (answering) this.answered = asked;
+    else this.restart = false;
     let n = this.media.filter((t) => t.mid !== null).length;
     if (!answering) for (const t of this.media) if (!t.stopped) t.mid ??= String(n++);
     this.ours = { type: answering ? 'answer' : 'offer', sdp: this.describe() };
@@ -314,6 +321,8 @@ export class FakeConnection {
     for (const t of this.media) t.agreed = t.mid !== null;
     this.negotiationNeeded();
   }
+
+  setConfiguration(): void {}
 
   restartIce(): void {
     this.restart = true;

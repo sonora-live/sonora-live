@@ -184,11 +184,18 @@ function blockedToast(): void {
   });
 }
 
+/** the notifications of this page nobody has touched, by what they are about */
+const shown = new Map<string, { close(): void }>();
+
 /** A system notification, only while the page is hidden (otherwise the toast says it). */
 export function systemNotify(title: string, body: string, tag: string): void {
   if (!document.hidden || !notificationsSupported() || Notification.permission !== 'granted') return;
+  // renotify: it takes the place of the one before, which may still be listed from the last student, and is seen and
+  // heard as that one was (without it, it is put there in silence)
+  const about = { body, tag, renotify: true, icon: './icons/icon-192.png' };
   try {
-    const n = new Notification(title, { body, tag, icon: './icons/icon-192.png', badge: './icons/badge-96.png' });
+    const n = new Notification(title, { ...about, badge: './icons/badge-96.png' });
+    shown.set(tag, n);
     n.onclick = () => {
       window.focus();
       n.close();
@@ -196,9 +203,19 @@ export function systemNotify(title: string, body: string, tag: string): void {
   } catch {
     // Android Chrome needs a service worker notification (a tap on it: public/notify-sw.js)
     void navigator.serviceWorker?.ready
-      .then((r) => r.showNotification(title, { body, tag, icon: './icons/icon-192.png', data: location.href }))
+      .then(async (r) => {
+        await r.showNotification(title, { ...about, data: location.href });
+        const close = () => void r.getNotifications({ tag }).then((all) => all.forEach((n) => n.close()));
+        shown.set(tag, { close });
+      })
       .catch(() => {});
   }
+}
+
+/** Whoever is back at the page knows. */
+function seen(): void {
+  for (const n of shown.values()) n.close();
+  shown.clear();
 }
 
 // ------------------------------------------------------------------------------------------------- title
@@ -224,10 +241,11 @@ function renderTitle(): void {
 
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && unseen) {
-      unseen = 0;
-      renderTitle();
-    }
+    if (document.hidden) return;
+    seen();
+    if (!unseen) return;
+    unseen = 0;
+    renderTitle();
   });
 }
 

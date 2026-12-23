@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { FileMusic, FileText, Trash2 } from 'lucide-preact';
 import { t, tn } from '../app/i18n.ts';
+import { toast } from '../app/notify.ts';
 import {
   fetchItem,
   forget,
@@ -45,6 +46,7 @@ export function Recent({ kind, onOpen, max = 6 }: { kind: LibKind; onOpen: (f: F
           onClick={() =>
             void fetchItem(it).then((f) => {
               if (f) onOpen(f);
+              else toast({ kind: 'warn', title: t('{name} is no longer on this device', { name: it.name }) });
             })
           }
         >

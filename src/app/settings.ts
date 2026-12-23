@@ -164,13 +164,33 @@ function load(): Settings {
 
 export const settings = signal<Settings>(load());
 
+const fields = (v: unknown) =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+
+/** `stored` with what changed from `before` to `now`: the rest may be from another tab, later than what this one knows. */
+export function withChanges(stored: unknown, before: unknown, now: unknown): unknown {
+  const [s, b, n] = [fields(stored), fields(before), fields(now)];
+  if (!s || !b || !n) return now;
+  const out = { ...s };
+  for (const k of new Set([...Object.keys(b), ...Object.keys(n)])) {
+    if (Object.is(b[k], n[k])) continue;
+    if (k in n) out[k] = withChanges(s[k], b[k], n[k]);
+    else delete out[k];
+  }
+  return out;
+}
+
+let kept = settings.peek();
 effect(() => {
   const s = settings.value;
   try {
-    localStorage.setItem(KEY, JSON.stringify(s));
+    // (at the start, whole: what an older version kept is written as this one reads it)
+    const stored = s === kept ? null : JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    localStorage.setItem(KEY, JSON.stringify(withChanges(stored, kept, s)));
   } catch {
     // private mode / storage full: preferences last for this visit
   }
+  kept = s;
 });
 
 export function update(patch: Partial<Settings>): void {

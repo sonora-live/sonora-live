@@ -1008,6 +1008,7 @@ export const FR: Record<string, string> = spaced({
     'Avec ce qui y a été écrit, qui disparaît quand tout le monde est parti.',
   'Its owner lets this video be played on YouTube only. Another one of the piece may work.':
     'Son propriétaire n’autorise la lecture de cette vidéo que sur YouTube. Une autre vidéo du morceau fonctionnera peut-être.',
+  '{name} is no longer on this device': '{name} n’est plus sur cet appareil',
   'This video is no longer on YouTube, or it is private.': 'Cette vidéo n’est plus sur YouTube, ou elle est privée.',
   'This video cannot be played here.': 'Cette vidéo ne peut pas être lue ici.',
   'The YouTube video is not in the recording, neither its picture nor its sound: browsers keep it apart.':
