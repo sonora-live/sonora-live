@@ -305,6 +305,12 @@ describe('the next student', () => {
       expect.soft(cleo.chat.join()).toContain('new piece');
       expect.soft(file(cleo)?.state).toBe('done');
       expect.soft(file(ana)?.state).toBe('done');
+      // (the line that says what they are not shown stands above it, wherever the teacher looks)
+      for (const v of [ana, other])
+        if (v)
+          expect
+            .soft(v.chat.slice(v.chat.findIndex((m) => m.includes('new piece'))).join(), v.name)
+            .not.toContain(LINE);
       if (other) {
         expect(other.chat.join(), 'on the tablet').toContain('new piece');
         const files = other.session.chat.messages.peek().filter((m) => m.file);

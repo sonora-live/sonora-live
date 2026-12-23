@@ -107,11 +107,11 @@ export class Chat {
    * one it begins with came. */
   begins(lesson: string, text = '', since = Date.now()): void {
     const all = this.messages.peek();
-    const last = all.findLast((m) => m.kind === 'text' && m.lesson && m.lesson === this.lesson);
+    const last = all.findLast((m) => m.kind === 'text' && m.lesson && m.lesson === this.lesson && !m.waiting);
     this.lesson = lesson;
     if (!text || !last) return;
     // (what was written for them while waiting comes after it)
-    const waiting = all.find(isWaiting);
+    const waiting = all.find((m) => isWaiting(m) || m.waiting);
     this.system(text, Math.max(last.ts, Math.min(since, waiting?.ts ?? since) - 1));
   }
 
