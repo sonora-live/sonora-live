@@ -103,6 +103,11 @@ function noDirect(): boolean {
 const RESEND_OFFER_MS = 4000;
 /** both sides called at the same moment: ours, which counts, may have reached a connection they have replaced since */
 const CROSSED_AGAIN_MS = 1000;
+/** a relay that is of use here has answered by then (counted from the first answer, or a new search for paths); if none
+ * has, those kept in reserve are offered too */
+const RESERVE_AFTER_MS = 2000;
+/** and also when one has answered, but nothing has come of it */
+const RESERVE_ANYWAY_MS = 8000;
 /** a connection open for this long knows the addresses it will ever know (src/net/nearby.ts) */
 const SETTLED_MS = 3000;
 
@@ -145,6 +150,12 @@ export class PeerLink {
   /** a first offer has its answer on this link */
   private negotiated = false;
   private pendingCandidates: RTCIceCandidateInit[] = [];
+  /** relays not offered yet (src/net/ice.ts); null: there are none, or they are offered */
+  private reserve: (() => Promise<RTCIceServer[]>) | null;
+  /** a relay has answered, since paths were last looked for */
+  private relayFound = false;
+  private reserveTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly config: RTCConfiguration;
   /** what cannot wait for the introductions once it opens */
   private first: string[] = [];
   private restartTimer: ReturnType<typeof setTimeout> | null = null;
@@ -175,6 +186,7 @@ export class PeerLink {
     selfId: string;
     initiator: boolean;
     iceServers: RTCIceServer[];
+    reserve?: () => Promise<RTCIceServer[]>;
     tracks: Record<Slot, MediaStreamTrack | null>;
     streams: Record<Slot, MediaStream>;
     params: SendParams;
@@ -190,13 +202,15 @@ export class PeerLink {
     this.streams = opts.streams;
     this.params = opts.params;
     this.tuning = opts.tuning;
-    const pc = new RTCPeerConnection({
+    this.reserve = opts.reserve ?? null;
+    this.config = {
       iceServers: opts.iceServers,
       iceTransportPolicy: noDirect() ? 'relay' : 'all',
       bundlePolicy: 'max-bundle',
       rtcpMuxPolicy: 'require',
       iceCandidatePoolSize: 1,
-    });
+    };
+    const pc = new RTCPeerConnection(this.config);
     this.pc = pc;
 
     if (this.initiator) {
@@ -230,7 +244,10 @@ export class PeerLink {
 
     pc.onnegotiationneeded = () => void this.negotiate();
     pc.onicecandidate = (e) => {
-      if (e.candidate) this.signalOut({ candidate: e.candidate.toJSON() });
+      if (!e.candidate) return;
+      const candidate = e.candidate.toJSON();
+      if (candidate.candidate?.includes(' typ relay')) this.relayFound = true;
+      this.signalOut({ candidate });
     };
     pc.ontrack = (e) => {
       // video frames are shown as soon as they are decoded, without the smoothing buffer: hands on the keys
@@ -364,6 +381,7 @@ export class PeerLink {
           });
         }
         this.negotiated = true;
+        if (!this.everConnected) this.awaitRelay();
         for (const c of this.pendingCandidates.splice(0)) await pc.addIceCandidate(c).catch(() => {});
       } else if (data.candidate) {
         if (!pc.remoteDescription) {
@@ -575,8 +593,40 @@ export class PeerLink {
     if (this.closed || this.pc.connectionState === 'connected') return;
     try {
       this.pc.restartIce();
+      this.relayFound = false;
+      this.awaitRelay();
     } catch {
       // closed
+    }
+  }
+
+  /** The relays in reserve: offered when the others are of no use here. (Not when the other side is merely gone: then
+   * ours has answered.) */
+  private awaitRelay(): void {
+    if (!this.reserve || this.reserveTimer) return;
+    const since = performance.now();
+    const look = () => {
+      this.reserveTimer = null;
+      if (this.closed || this.pc.connectionState === 'connected') return;
+      const waited = performance.now() - since;
+      if (!this.relayFound || (waited >= RESERVE_ANYWAY_MS && !this.everConnected)) void this.offerReserve();
+      else if (!this.everConnected) this.reserveTimer = setTimeout(look, RESERVE_ANYWAY_MS - waited);
+    };
+    this.reserveTimer = setTimeout(look, RESERVE_AFTER_MS);
+  }
+
+  private async offerReserve(): Promise<void> {
+    const ask = this.reserve;
+    if (!ask) return;
+    const more = await ask();
+    // (none: no network at all, it may be; asked again at the next search)
+    if (this.closed || !this.reserve || !more.length || this.pc.connectionState === 'connected') return;
+    this.reserve = null;
+    try {
+      this.pc.setConfiguration({ ...this.config, iceServers: [...(this.config.iceServers ?? []), ...more] });
+      this.restartIce();
+    } catch (e) {
+      console.warn('[sonora] relays in reserve', e);
     }
   }
 
@@ -592,6 +642,8 @@ export class PeerLink {
     if (this.connectTimer) clearTimeout(this.connectTimer);
     if (this.resendTimer) clearInterval(this.resendTimer);
     if (this.crossedTimer) clearTimeout(this.crossedTimer);
+    if (this.reserveTimer) clearTimeout(this.reserveTimer);
+    this.reserveTimer = null;
     this.connectTimer = null;
     this.resendTimer = null;
   }

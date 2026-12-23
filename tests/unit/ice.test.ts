@@ -12,24 +12,33 @@ const built = {
 };
 
 describe('ICE servers', () => {
-  it('lists the fixed relay before the one from the credentials endpoint (browsers use the first that works)', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () =>
-        Response.json([
-          { urls: 'turn:fallback.relay.example:80', username: 'u2', credential: 'p2' },
-          { urls: 'turns:fallback.relay.example:443?transport=tcp', username: 'u2', credential: 'p2' },
-        ]),
-      ),
+  it('keeps the relays of the credentials endpoint in reserve: a lesson the fixed one can carry takes nothing of them', async () => {
+    const asked = vi.fn(async () =>
+      Response.json([
+        { urls: 'turn:fallback.relay.example:80', username: 'u2', credential: 'p2' },
+        { urls: 'turns:fallback.relay.example:443?transport=tcp', username: 'u2', credential: 'p2' },
+      ]),
     );
-    const list = await iceServers(null, built);
-    const relays = list.flatMap((s) => [s.urls].flat()).filter((u) => /^turns?:/.test(u));
-    expect(relays).toEqual([
-      'turn:free.relay.example:3478?transport=udp',
-      'turn:free.relay.example:3478?transport=tcp',
-      'turn:fallback.relay.example:80',
-      'turns:fallback.relay.example:443?transport=tcp',
-    ]);
+    vi.stubGlobal('fetch', asked);
+    const relays = (list: RTCIceServer[]) => list.flatMap((s) => [s.urls].flat()).filter((u) => /^turns?:/.test(u));
+    const fixed = ['turn:free.relay.example:3478?transport=udp', 'turn:free.relay.example:3478?transport=tcp'];
+    const fallback = ['turn:fallback.relay.example:80', 'turns:fallback.relay.example:443?transport=tcp'];
+    vi.stubGlobal(
+      'RTCPeerConnection',
+      class {
+        setConfiguration() {}
+      },
+    );
+    const { servers: list, reserve } = await iceServers(null, built);
+    expect([relays(list), asked.mock.calls.length]).toEqual([fixed, 0]);
+    expect(relays(await reserve!())).toEqual(fallback);
+    // (alone, they are no reserve)
+    const alone = await iceServers(null, { ...built, urls: '' });
+    expect([relays(alone.servers), alone.reserve]).toEqual([fallback, undefined]);
+    // a browser that takes no other relays later on gets them all at once, the fixed one first
+    vi.stubGlobal('RTCPeerConnection', class {});
+    const old = await iceServers(null, built);
+    expect([relays(old.servers), old.reserve]).toEqual([[...fixed, ...fallback], undefined]);
     expect(list.find((s) => [s.urls].flat().some((u) => u.includes('free.relay')))).toMatchObject({
       username: 'u1',
       credential: 'p1-secret-password',
@@ -43,7 +52,7 @@ describe('ICE servers', () => {
     /** a page with nothing remembered of the endpoint: every test asks another one */
     const page = () => ({ ...NO_TURN, api: `https://api.relay.example/${++at}` });
     const relays = async (b: typeof NO_TURN) =>
-      (await iceServers(null, b)).filter((s) => String(s.urls).startsWith('turn')).length;
+      (await iceServers(null, b)).servers.filter((s) => String(s.urls).startsWith('turn')).length;
 
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
@@ -105,7 +114,7 @@ describe('ICE servers', () => {
   });
 
   it('works with nothing built in (direct paths only)', async () => {
-    const list = await iceServers(null, NO_TURN);
+    const { servers: list } = await iceServers(null, NO_TURN);
     expect(list.flatMap((s) => [s.urls].flat()).every((u) => u.startsWith('stun:'))).toBe(true);
     expect(hasBuiltInTurn(NO_TURN)).toBe(false);
   });

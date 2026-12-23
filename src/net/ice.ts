@@ -83,19 +83,31 @@ export function usable(urls: string[], username?: string, credential?: string): 
   return ok.some((u) => /^turns?:/i.test(u)) ? { urls: ok, username, credential } : { urls: ok };
 }
 
+export interface IceServers {
+  servers: RTCIceServer[];
+  /** relays with a small allowance, for whoever the others are of no use to: only offered then (src/net/peer.ts) */
+  reserve?: () => Promise<RTCIceServer[]>;
+}
+
 /**
  * The servers for a new connection. Ask every time: what takes a request is remembered here (and calling it once at
  * start-up makes the first connection quick).
+ *
+ * The relays of the credentials endpoint are a reserve when there is a fixed one. Listing them after it is not enough:
+ * a browser prefers the first of the relays it has heard from, but stops asking as soon as one connects. With the fixed
+ * one far away and the other near, half of a lesson went through the one that was to be spared, every time.
  */
-export async function iceServers(user?: TurnConfig | null, b: BuiltInTurn = builtInTurn()): Promise<RTCIceServer[]> {
-  const list: RTCIceServer[] = [STUN];
-  const add = (s: RTCIceServer | null) => s && list.push(s);
-  // the fixed relay first: browsers use the first relay listed that works
-  add(usable(splitUrls(b.urls), b.username || undefined, b.credential || undefined));
-  if (b.api) list.push(...(await fromApi(b.api)));
+export async function iceServers(user?: TurnConfig | null, b: BuiltInTurn = builtInTurn()): Promise<IceServers> {
+  const servers: RTCIceServer[] = [STUN];
+  const add = (s: RTCIceServer | null) => !!s && servers.push(s) > 0;
+  const fixed = add(usable(splitUrls(b.urls), b.username || undefined, b.credential || undefined));
+  const reserve = b.api ? () => fromApi(b.api) : undefined;
+  // (Firefox before version 119 takes no other relays once a connection is made)
+  const later = fixed && 'setConfiguration' in (globalThis.RTCPeerConnection?.prototype ?? {});
+  if (reserve && !later) servers.push(...(await reserve()));
   if (user && user.urls.trim())
     add(usable(splitUrls(user.urls), user.username || undefined, user.credential || undefined));
-  return list;
+  return later && reserve ? { servers, reserve } : { servers };
 }
 
 /** Is any TURN relay built in? (the connection panel says so) */

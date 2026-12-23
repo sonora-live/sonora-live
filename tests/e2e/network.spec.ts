@@ -577,55 +577,83 @@ test('through a TURN relay: the sound whole, the picture small (a relay’s allo
   await b.context().close();
 });
 
-for (const firstWorks of [true, false]) {
-  test(`two relays offered: the first listed carries everything${firstWorks ? '' : ', the second when the first cannot'}`, async () => {
-    // the order the app lists them in decides which relay (and which allowance) a lesson uses (src/net/ice.ts);
-    // two relays of its own (the shared one's links were retuned by other tests)
-    const first = await startNetsim(0);
-    const second = await startNetsim(0);
-    const page = await (await browser!.newContext()).newPage();
-    await page.goto('/?relay=local');
-    const b0 = [first.relayedBytes, second.relayedBytes];
-    await page.evaluate(
-      async ({ a, b, user }) => {
-        const iceServers = [
-          { urls: a, username: user, credential: 'sim' },
-          { urls: b, username: user, credential: 'sim' },
-        ];
-        const p1 = new RTCPeerConnection({ iceServers, iceTransportPolicy: 'relay' });
-        const p2 = new RTCPeerConnection({ iceServers, iceTransportPolicy: 'relay' });
-        p1.onicecandidate = (e) => void (e.candidate && p2.addIceCandidate(e.candidate));
-        p2.onicecandidate = (e) => void (e.candidate && p1.addIceCandidate(e.candidate));
-        const dc = p1.createDataChannel('x');
-        await p1.setLocalDescription();
-        await p2.setRemoteDescription(p1.localDescription!);
-        await p2.setLocalDescription();
-        await p1.setRemoteDescription(p2.localDescription!);
-        await new Promise<void>((r) => (dc.onopen = () => r()));
-        for (let k = 0; k < 100; k++) {
-          dc.send('x'.repeat(16000));
-          await new Promise((r) => setTimeout(r, 10));
-        }
-        await new Promise((r) => setTimeout(r, 1000));
-        p1.close();
-        p2.close();
+/** Two people who can only meet through a relay; the main one is `far` (ms, there and back) or `blocked`, the one in
+ * reserve is near. What each relay carried of 1.6 MB, and how long it took them to meet. */
+async function withReserve(main: 'far' | 'blocked') {
+  // two relays of their own (the shared one's links were retuned by other tests)
+  const first = await startNetsim(0);
+  const second = await startNetsim(0);
+  const page = await (await browser!.newContext()).newPage();
+  await page.goto('/?relay=local&nodirect');
+  const opened = await page.evaluate(
+    async ({ main, reserve }) => {
+      // (the app's own link, without the lesson around it)
+      const from = '/src/net/peer.ts';
+      const { PeerLink } = (await import(/* @vite-ignore */ from)) as typeof import('../../src/net/peer.ts');
+      const none = { audio: null, video: null, extra: null, screenAudio: null };
+      const stream = () => new MediaStream();
+      const link = (selfId: string, id: string, initiator: boolean) =>
+        new PeerLink({
+          id,
+          selfId,
+          initiator,
+          iceServers: [main],
+          reserve: async () => [reserve],
+          tracks: none,
+          streams: { audio: stream(), video: stream(), extra: stream(), screenAudio: stream() },
+          params: { audioBitrate: 64_000, videoBitrate: 1e6, extraBitrate: 1e6 },
+          tuning: { stereo: true, ptime: 10 },
+        });
+      const a = link('a', 'b', true);
+      // the other side's is made when the call arrives; what they say takes its time, as through the brokers
+      let b: InstanceType<typeof PeerLink> | null = null;
+      a.onSignal = (d) =>
+        void setTimeout(() => {
+          if (!b) {
+            b = link('b', 'a', false);
+            b.onSignal = (d) => void setTimeout(() => void a.receiveSignal(d), 60);
+          }
+          void b.receiveSignal(d);
+        }, 60);
+      const t0 = performance.now();
+      await new Promise<void>((r) => (a.onState = (s) => s === 'connected' && r()));
+      const opened = performance.now() - t0;
+      for (let k = 0; k < 100; k++) {
+        a.sendControl({ t: 'x', x: 'x'.repeat(16_000) });
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      await new Promise((r) => setTimeout(r, 1500));
+      a.close();
+      b!.close();
+      return opened;
+    },
+    {
+      main: {
+        // (nothing listens there: its port is blocked, or its allowance spent)
+        urls: main === 'far' ? first.url : 'turn:127.0.0.1:3999?transport=udp',
+        username: usernameOf({ up: 75, down: 75 }),
+        credential: 'sim',
       },
-      {
-        // nothing listens there: a relay that cannot be used (its allowance spent, its port blocked)
-        a: firstWorks ? first.url : 'turn:127.0.0.1:3999?transport=udp',
-        b: second.url,
-        user: usernameOf({}),
-      },
-    );
-    const used = [first.relayedBytes - b0[0], second.relayedBytes - b0[1]];
-    await first.close();
-    await second.close();
-    await page.context().close();
-    if (firstWorks) {
-      expect(used[0]).toBeGreaterThan(1_000_000);
-      expect(used[1]).toBe(0);
-    } else {
-      expect(used[1]).toBeGreaterThan(1_000_000);
-    }
-  });
+      reserve: { urls: second.url, username: usernameOf({ up: 5, down: 5 }), credential: 'sim' },
+    },
+  );
+  const used = [first.relayedBytes, second.relayedBytes];
+  await first.close();
+  await second.close();
+  await page.context().close();
+  console.log(`the main relay ${main}: connected after ${Math.round(opened)} ms; carried`, used);
+  return { opened, used };
 }
+
+test('the relay in reserve has a small allowance: a lesson through the main one takes nothing of it, however far away that is', async () => {
+  // (a browser given both stays with whichever answers first: half of the lesson went through the reserve)
+  const { used } = await withReserve('far');
+  expect(used[0]).toBeGreaterThan(1_500_000);
+  expect(used[1]).toBe(0);
+});
+
+test('the main relay cannot be used from here: the lesson starts through the one in reserve, seconds later', async () => {
+  const { opened, used } = await withReserve('blocked');
+  expect(used[1]).toBeGreaterThan(1_500_000);
+  expect(opened).toBeLessThan(6000);
+});

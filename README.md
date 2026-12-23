@@ -438,11 +438,13 @@ relay the sound stays exactly as it is and the picture is kept small (250 kbit/s
 resolution): measured, 0.65 to 0.9 GB an hour through the relay, both ways together (was 1.3 GB with a test
 camera that sends much less than a real one).
 
-Relays can be given in two ways, and the browser uses **the first one listed that works** (Chrome and Firefox,
-checked by the network tests): the fixed ones (`TURN_URLS`) come before the ones from a credentials endpoint
-(`TURN_API`). So a relay with a large free allowance can carry relayed lessons, and a second one take over when the
-first cannot be reached (its port blocked by that network, or its allowance used up). Two free plans that need no
-payment method on their pages, so that nothing can ever be charged (enter no card when signing up):
+Relays can be given in two ways: fixed ones (`TURN_URLS`), and ones from a credentials endpoint (`TURN_API`). With
+both, the second kind is **a reserve**: it is asked for only when the fixed ones give no way within two seconds (the
+port is blocked by that network, or the allowance used up), and then takes over, in Chrome and Firefox (checked by the
+network tests). So a relay with a large free allowance carries the relayed lessons, and one with a small allowance is
+there for the few networks that need it. (Listing it second is not enough: a browser given both stays with whichever
+answers first.) Two free plans that need no payment method on their pages, so that nothing can ever be charged (enter
+no card when signing up):
 
 - [ExpressTURN](https://www.expressturn.com/) free plan: "TCP and UDP on port 3478, and is limited to 1000 GB of
   traffic per month" (ports 80 and 443 and TLS are in its paid plan). Copy the server, username and password from

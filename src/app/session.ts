@@ -1077,14 +1077,15 @@ export class Session {
 
   /** A new WebRTC link to `info`, its events routed to the participant (src/app/participants.ts). */
   private async connect(info: MemberInfo, initiator: boolean, cid?: string): Promise<PeerLink> {
-    const servers = await iceServers(settings.peek().turn);
+    const ice = await iceServers(settings.peek().turn);
     log('link', initiator ? 'to' : 'from', `${info.name}#${info.id.slice(0, 4)}`);
     const link = new PeerLink({
       id: info.id,
       selfId: this.selfId,
       initiator,
       cid,
-      iceServers: servers,
+      iceServers: ice.servers,
+      reserve: ice.reserve,
       tracks: {
         audio: this.media.sentAudio.peek() ?? this.media.audio.peek(),
         video: this.films.peek() ? this.media.sentVideo.peek() : null,
