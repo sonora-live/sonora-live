@@ -3,7 +3,7 @@
 // beat at `anchor`, `rate` is beats per second. So the metronome is in time with whoever started it, exactly as the
 // track is, and the others hear it later, in time with that person.
 
-import { localTarget, timelinePos, type Timeline } from './backing-core.ts';
+import { localTarget, type Timeline } from './backing-core.ts';
 
 /** slowest and fastest tempo offered (beats per minute) */
 export const MIN_BPM = 20;
@@ -101,22 +101,5 @@ export function nextBarBeat(beat: number, beats: number): number {
   return Math.ceil(beat / b - 1e-6) * b;
 }
 
-/** a report this close to where this side already is: the network's wobble, not a drift (ms) */
+/** a report this close to where this side already is: in time (ms) */
 export const FOLLOW_MS = 8;
-
-/**
- * The one it is in time with says it is at `beat` (its message took `oneWayMs` to arrive): the timeline this side
- * follows from now, or null when it is already in time. Two devices' clocks drift apart (tens of ms in an hour),
- * and the first estimate of the network's delay may be off: what was set once at the start must be kept true.
- */
-export function followReport(
-  tl: Timeline,
-  beat: number,
-  now: number,
-  oneWayMs: number,
-): { pos: number; anchor: number } | null {
-  if (!tl.playing || !(Math.abs(beat) < MAX_BEAT) || now < tl.anchor) return null;
-  const next = { pos: beat, anchor: now - oneWayMs };
-  const offMs = ((timelinePos({ ...tl, ...next }, now) - timelinePos(tl, now)) / tl.rate) * 1000;
-  return Math.abs(offMs) > FOLLOW_MS ? next : null;
-}

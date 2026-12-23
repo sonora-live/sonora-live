@@ -27,12 +27,15 @@ import {
   correction,
   localTarget,
   MAX_SEMITONES,
+  past,
+  putOff,
+  Reports,
   timelinePos,
   type Loop,
   type Timeline,
 } from '../media/backing-core.ts';
 import { newId } from './chat.ts';
-import { oneWay, SoundDelay } from './sync.ts';
+import { oneWay, SoundDelay, wayFrom } from './sync.ts';
 import { toast } from './notify.ts';
 import { settings, update } from './settings.ts';
 import { t } from './i18n.ts';
@@ -42,6 +45,8 @@ import { SharedFile, type FileHost, type FileMeta, type HeldFile } from './share
 /** larger than chat files: a few minutes of WAV */
 export const MAX_TRACK_BYTES = 100 * 1024 * 1024;
 const AUDIO_EXT = /\.(mp3|wav|wave|flac|ogg|oga|opus|m4a|aac|webm|aif|aiff)$/i;
+/** a report this close to where this side already is: in time (ms) */
+const FOLLOW_MS = 15;
 /** a play command starts this long after it is given, so it starts everywhere at the same moment */
 const LEAD_MS = 300;
 const TICK_MS = 100;
@@ -109,6 +114,7 @@ export class BackingTrack {
 
   /** the version of the shared state the player's schedule follows (-1: none) */
   private plannedVer = -1;
+  private readonly reports = new Reports();
   private timer: ReturnType<typeof setInterval> | null = null;
   /** the count-in's clicks */
   private clicks: ClickVoice | null = null;
@@ -345,12 +351,13 @@ export class BackingTrack {
     const s = this.shared.peek();
     if (!s.playing || s.ref !== from || msg.id !== s.id || !this.state.isCurrent(msg)) return;
     const pos = Number(msg.pos);
-    if (!Number.isFinite(pos) || pos < 0) return;
+    const way = wayFrom(this.host.peers(), from);
+    if (!Number.isFinite(pos) || pos < 0 || way === null) return;
     const now = performance.now();
-    const next = { pos, anchor: now - oneWay(this.host.peers(), from) };
-    // a few ms of difference is the network's wobble, not drift
-    if (Math.abs(timelinePos(this.timeline({ ...s, ...next }), now) - timelinePos(this.timeline(s), now)) > 0.015)
-      this.state.settle(next);
+    const tl = this.timeline(s);
+    const ahead = (past(timelinePos(tl, now), pos, s.loop) / s.rate) * 1000;
+    const off = this.reports.take(s.ver, ahead, way, FOLLOW_MS);
+    if (off) this.state.settle(putOff(tl, off, pos + (way / 1000) * s.rate, now));
   }
 
   /** Someone joined, or connected again: they get where the track is (and ask for the file, if they lack it). */
@@ -492,14 +499,7 @@ export class BackingTrack {
     // not heard yet (scheduled a moment ahead, as the player needs): nothing to correct, nothing to report
     // (reporting the waiting position as playing would put the others' tracks late)
     if (target.wait > 0 || p.toPerf(cur.at) > now) return;
-    let ahead = target.pos - heard;
-    // across the loop's end, the short way round
-    if (s.loop) {
-      const len = s.loop.b - s.loop.a;
-      if (ahead > len / 2) ahead -= len;
-      else if (ahead < -len / 2) ahead += len;
-    }
-    const c = correction(ahead, s.rate);
+    const c = correction(past(target.pos, heard, s.loop), s.rate);
     if (c.seek) return this.plan(p, s, delay);
     // a little faster or slower for a moment (or back to the speed), from where it is
     if (Math.abs(c.rate - cur.rate) > 1e-4) {

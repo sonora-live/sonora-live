@@ -47,6 +47,8 @@ export interface SendParams {
 export interface LinkStats {
   at: number;
   rtt: number | null;
+  /** the shortest of the last round trips: the way itself, without what a busy moment adds (for what must stay in time) */
+  rttLeast: number | null;
   /** the path goes through a TURN relay */
   relayed: boolean;
   /** how the two meet: on the same network, across the internet, or through a relay */
@@ -70,6 +72,8 @@ export interface LinkStats {
   quality: 'good' | 'fair' | 'poor' | 'unknown';
 }
 
+/** round trips that `rttLeast` is taken from (the browser measures one every 2 or 3 s) */
+const TRIPS = 5;
 const RESTART_AFTER_MS = 2500;
 const GIVE_UP_MS = 45_000;
 /** a connection that never opens is given up after this */
@@ -144,6 +148,8 @@ export class PeerLink {
   readonly guard = new LatencyGuard();
   /** measurement counters at the last poll: the guard only takes new measurements */
   private pairResponses = -1;
+  /** the last round trips on the path in use */
+  private trips: { path: string; ms: number[] } = { path: '', ms: [] };
   /** the path in use goes through a TURN relay (the picture is kept small then) */
   private viaRelay = false;
   private audioRttCount = -1;
@@ -572,6 +578,7 @@ export class PeerLink {
     const out: LinkStats = {
       at: Date.now(),
       rtt: null,
+      rttLeast: null,
       relayed: false,
       via: null,
       path: '',
@@ -603,7 +610,14 @@ export class PeerLink {
       if (typeof pair.currentRoundTripTime === 'number') out.rtt = Math.round(pair.currentRoundTripTime * 1000);
       // a new measurement only when the pair received a new answer to its checks
       const responses = Number(pair.responsesReceived ?? 0);
+      const path = String(pair.id);
+      if (path !== this.trips.path) this.trips = { path, ms: [] };
       if (responses !== this.pairResponses && out.rtt !== null) fresh.push(out.rtt);
+      // (a browser that does not count the answers: each look is one)
+      const another = responses !== this.pairResponses || pair.responsesReceived === undefined;
+      if (out.rtt !== null && (another || !this.trips.ms.length))
+        this.trips.ms = [...this.trips.ms.slice(1 - TRIPS), out.rtt];
+      if (out.rtt !== null) out.rttLeast = Math.min(...this.trips.ms);
       this.pairResponses = responses;
       const lc = all.get(String(pair.localCandidateId));
       const rc = all.get(String(pair.remoteCandidateId));

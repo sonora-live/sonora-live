@@ -72,6 +72,61 @@ export function timelinePos(tl: Timeline, now: number): number {
   return localTarget(tl, now, 0).pos;
 }
 
+/** How far `pos` is past `other` (seconds; negative: before it): in a loop, the short way round. */
+export function past(pos: number, other: number, loop: Loop | null): number {
+  const by = pos - other;
+  const len = loop ? loop.b - loop.a : Infinity;
+  return by > len / 2 ? by - len : by < -len / 2 ? by + len : by;
+}
+
+/** reports that decide together (there is one every 2 s) */
+const LAST = 8;
+/** so many before this side is said to be too early, and so many in a row when it is by more than FAR_MS */
+const SOME = 4;
+const FEW = 3;
+const FAR_MS = 50;
+
+/**
+ * The reports of the one a tool is in time with ("I am here", every 2 s): is the timeline here still right? Two
+ * devices' clocks drift apart (tens of ms in an hour), and what was guessed of the network at the start may be off.
+ *
+ * A report is held up on its way by a few ms or by a hundred, but it never arrives early. So the least late of the last
+ * ones is believed: one that shows this side to be late, at once; that it is early, when all of them say so. (With every
+ * single one believed, the clicks went back and forth by up to 25 ms on an ordinary Wi-Fi.)
+ */
+export class Reports {
+  private about = -1;
+  private last: { ahead: number; way: number }[] = [];
+
+  /**
+   * A report about version `about` of the state: when it arrived, the timeline here was `ahead` ms past what it says; its
+   * way here takes `way` ms, as far as is known. How much too early the timeline here is (ms; negative: too late), or 0
+   * when that is `within` the wobble.
+   */
+  take(about: number, ahead: number, way: number, within: number): number {
+    if (about !== this.about) this.last = [];
+    this.about = about;
+    this.last.push({ ahead, way });
+    if (this.last.length > LAST) this.last.shift();
+    const early = (r: typeof this.last) => Math.min(...r.map((x) => x.ahead)) - Math.min(...r.map((x) => x.way));
+    const few = this.last.slice(-FEW);
+    let off = early(this.last);
+    if (few.length === FEW && early(few) > FAR_MS) {
+      off = early(few);
+      this.last = few;
+    } else if (Math.abs(off) <= within || (off > 0 && this.last.length < SOME)) return 0;
+    for (const r of this.last) r.ahead -= off;
+    return off;
+  }
+}
+
+/** The timeline `off` ms later than it was; `pos`: where that is at `now`. */
+export function putOff(tl: Timeline, off: number, pos: number, now: number): { pos: number; anchor: number } {
+  const anchor = tl.anchor + off;
+  // (never into the future: there it would wait for its start)
+  return anchor <= now ? { pos: tl.pos, anchor } : { pos, anchor: now };
+}
+
 /**
  * How to get a playing track back in time: `ahead` is how far the wanted position is past the played one
  * (seconds; negative when the track is ahead). Jump when far, otherwise a slightly faster or slower speed for a

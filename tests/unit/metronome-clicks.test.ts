@@ -105,3 +105,55 @@ describe.each([20, 160, 300])('with sound heard %i ms after it is made', (latenc
     }
   });
 });
+
+describe('in time with the teacher, whose reports come over an ordinary Wi-Fi', () => {
+  const teacher = {
+    id: 'teacher',
+    link: 'connected',
+    info: { id: 'teacher', name: 'Clara', role: 'player', since: 0 },
+    stats: { rtt: 40, bufferMs: 40 },
+    remote: { sendMs: 20 },
+  };
+  const student = { ...alone, selfId: () => 'student', peers: () => [teacher] as never };
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+  /** Ten minutes at `bpm`, by the teacher's clock, which is faster than this one (1: the same). */
+  const lesson = async (bpm: number, sub: 1 | 2 | 4, faster: number) => {
+    h.latency = 20;
+    m = new Metronome(student);
+    const say = (t: string, more: object) => m.onControl('teacher', { t, ver: 1, by: 'teacher', run: 1, ...more });
+    say('mt', { running: true, beat: 0, lead: 0, bpm, beats: 4, sub, accent: true, ref: 'teacher' });
+    const start = performance.now() - 20;
+    let left = start;
+    for (let i = 0; i < 300; i++) {
+      // every 2 s, on its way for 20 ms, and up to 25 ms more
+      left += 2000 + 25 * rnd();
+      await wait(left + 20 + 25 * rnd() ** 2 - performance.now());
+      say('mt-at', { beat: ((left - start) * faster * bpm) / 60_000 });
+    }
+    const beat = 60_000 / bpm / sub;
+    const t = heard();
+    return t.slice(1).map((x, i) => x - t[i] - beat);
+  };
+
+  it('the clicks stay even', async () => {
+    const off = await lesson(120, 1, 1);
+    expect(off.filter((x) => Math.abs(x) > 2).length).toBeLessThan(5);
+  });
+
+  it('and when their beat has to be followed again and again, none is left out, and none comes twice', async () => {
+    // (one that had been a moment too far ahead to be given, and then was a moment too early)
+    for (const [bpm, sub] of [
+      [120, 1],
+      [100, 4],
+    ] as const) {
+      h.clicks.length = 0;
+      const off = await lesson(bpm, sub, 1.006);
+      const half = 30_000 / bpm / sub;
+      expect(Math.max(...off)).toBeLessThan(half);
+      expect(Math.min(...off)).toBeGreaterThan(-half);
+      m.clear();
+    }
+  });
+});

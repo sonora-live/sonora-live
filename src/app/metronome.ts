@@ -8,19 +8,19 @@ import { signal } from '@preact/signals';
 import { engine } from '../media/engine.ts';
 import { ClickVoice } from '../media/clicks.ts';
 import { ctxTimeAt, soonest } from '../media/clock.ts';
-import { timelinePos } from '../media/backing-core.ts';
+import { putOff, Reports, timelinePos } from '../media/backing-core.ts';
 import {
   beatTimeline,
   clampBpm,
   clicksBetween,
-  followReport,
+  FOLLOW_MS,
   MAX_BEAT,
   type ClickKind,
   type MetronomeSetup,
 } from '../media/metronome-core.ts';
 import { settings, update } from './settings.ts';
 import { arriving, leaving, SharedState, type Stamp, type ToolHost } from './shared-state.ts';
-import { oneWay, SoundDelay } from './sync.ts';
+import { oneWay, SoundDelay, wayFrom } from './sync.ts';
 
 /** a start begins this long after it is given, so it begins everywhere together; or, on headphones that play late,
  * this long after the first moment they can */
@@ -68,12 +68,13 @@ export class Metronome {
 
   private voice: ClickVoice | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
-  /** clicks are scheduled up to here (this side's clock) */
-  private until = 0;
-  /** the last click scheduled (its number): never scheduled twice when the timeline moves a little */
+  /** what comes before this moment (this side's clock) was given before the last change */
+  private from = 0;
+  /** the last click scheduled (its number): when the timeline moves a little, none is given twice, and none left out */
   private lastIndex = -Infinity;
   private flashes: ReturnType<typeof setTimeout>[] = [];
   private readonly later = new SoundDelay();
+  private readonly reports = new Reports();
 
   constructor(private host: ToolHost) {
     this.state = new SharedState<Metro>(host, {
@@ -188,14 +189,22 @@ export class Metronome {
   }
 
   /**
-   * The one it is in time with says where it is: the timeline follows (clocks drift, the first estimate of the
-   * network's delay may be off). The clicks already scheduled stay; the next ones follow the new timeline.
+   * The one it is in time with says where it is: the timeline follows (Reports). The clicks already scheduled stay; the
+   * next ones follow the new timeline.
    */
   private onReport(from: string, msg: Record<string, unknown>): void {
     const s = this.shared.peek();
     if (!s.running || s.ref !== from || !this.state.isCurrent(msg)) return;
-    const next = followReport(timeline(s), Number(msg.beat), performance.now(), oneWay(this.host.peers(), from));
-    if (next) this.state.settle({ beat: next.pos, anchor: next.anchor });
+    const beat = Number(msg.beat);
+    const now = performance.now();
+    const way = wayFrom(this.host.peers(), from);
+    if (way === null || !(Math.abs(beat) < MAX_BEAT) || now < s.anchor) return;
+    const tl = timeline(s);
+    const here = timelinePos(tl, now);
+    const off = this.reports.take(s.ver, ((here - beat) / tl.rate) * 1000, way, FOLLOW_MS);
+    if (!off) return;
+    const { pos, anchor } = putOff(tl, off, here - (off / 1000) * tl.rate, now);
+    this.state.settle({ beat: pos, anchor });
   }
 
   /** Someone joined or connected again: they get where it is. */
@@ -236,7 +245,7 @@ export class Metronome {
       this.voice?.cancel();
       for (const f of this.flashes.splice(0)) clearTimeout(f);
       // (what the audio thread has made is on its way to the ears: a click in it is heard, and not given again)
-      this.until = this.voice && engine.ctx ? soonest(engine.ctx) : 0;
+      this.from = this.voice && engine.ctx ? soonest(engine.ctx) : 0;
       this.lastIndex = -Infinity;
     }
     if (next.running && !this.timer) {
@@ -270,7 +279,7 @@ export class Metronome {
     const ctx = engine.ctx;
     if (!voice || !ctx) return;
     const now = performance.now();
-    const from = Math.max(this.until, now);
+    const from = Math.max(this.from, now);
     // Bluetooth headphones play a sound 150 ms or more after it is made: a click must be given that much earlier
     const to = Math.max(now, soonest(ctx)) + LOOKAHEAD_MS;
     const delay = this.later.follow(this.host.peers(), this.host.selfId(), s.ref);
@@ -279,7 +288,7 @@ export class Metronome {
     // wait there, and all of them would sound at once when it wakes
     const awake = ctx.state === 'running';
     for (const c of clicks) {
-      // already scheduled (the timeline or the delay moved it a little later)
+      // already scheduled
       if (c.index <= this.lastIndex) continue;
       this.lastIndex = c.index;
       if (awake) voice.play(c.kind, ctxTimeAt(ctx, c.at));
@@ -290,7 +299,6 @@ export class Metronome {
       }
     }
     if (this.flashes.length > 64) this.flashes.splice(0, this.flashes.length - 64);
-    this.until = to;
     this.report(s, now);
   }
 

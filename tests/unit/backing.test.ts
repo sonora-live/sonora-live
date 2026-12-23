@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  past,
+  putOff,
+  Reports,
   cleanLoop,
   clockOf,
   correction,
@@ -79,5 +82,72 @@ describe('backing track timeline', () => {
     expect(clockOf(0)).toBe('0:00');
     expect(clockOf(65.9)).toBe('1:05');
     expect(clockOf(NaN)).toBe('0:00');
+  });
+});
+
+describe('the reports of the one it is in time with', () => {
+  /** This side's timeline is `early` ms ahead of theirs, whose reports are on their way for 20 ms, and `late` more. */
+  const follower = (early: number) => {
+    const reports = new Reports();
+    let off = early;
+    let moves = 0;
+    return {
+      hears(late: number, way = 20) {
+        const by = reports.take(1, off + 20 + late, way, 8);
+        if (by) moves++;
+        off -= by;
+        return Math.round(off);
+      },
+      drifts: (ms: number) => void (off += ms),
+      get moves() {
+        return moves;
+      },
+    };
+  };
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+  it('arrive now and then up to 25 ms late, on an ordinary Wi-Fi: this side stays where it is', () => {
+    // (it went back and forth 123 times in ten minutes)
+    const f = follower(0);
+    for (let i = 0; i < 300; i++) expect(Math.abs(f.hears(25 * rnd() ** 2))).toBeLessThanOrEqual(12);
+    expect(f.moves).toBeLessThan(4);
+  });
+
+  it('two clocks drift apart, either way: followed within a few ms', () => {
+    for (const ms of [0.2, -0.2]) {
+      const f = follower(0);
+      for (let i = 0; i < 1800; i++) {
+        f.drifts(ms);
+        expect(Math.abs(f.hears(10 * rnd() ** 2))).toBeLessThanOrEqual(15);
+      }
+    }
+  });
+
+  it('this side began late: put right by the first report; far too early: by the third in a row, not by one', () => {
+    expect(follower(-40).hears(0)).toBe(0);
+    const early = follower(300);
+    expect([early.hears(3), early.hears(0), early.hears(5)]).toEqual([300, 300, 0]);
+    // one message held up for a moment (a lost packet, sent again)
+    const f = follower(0);
+    expect([f.hears(0), f.hears(400), f.hears(1500), f.hears(0)]).toEqual([0, 0, 0, 0]);
+  });
+
+  it('a version that was changed is another timeline: what was reported before says nothing', () => {
+    const reports = new Reports();
+    for (let i = 0; i < 8; i++) reports.take(1, 20, 20, 8);
+    expect(reports.take(2, -100, 20, 8)).toBe(-120);
+  });
+
+  it('the timeline is put off in a loop too, and never waits for its start again', () => {
+    const loop = { a: 4, b: 6 };
+    const at5 = tl({ pos: 5, loop });
+    const moved = { ...at5, ...putOff(at5, 30, 0, 9000) };
+    expect(timelinePos(moved, 9030)).toBeCloseTo(timelinePos(at5, 9000), 6);
+    expect(putOff(at5, 9000, 4.5, 9000)).toEqual({ pos: 4.5, anchor: 9000 });
+    // just past the loop's end, and just before it
+    expect(past(4.01, 5.99, loop)).toBeCloseTo(0.02, 6);
+    expect(past(5.99, 4.01, loop)).toBeCloseTo(-0.02, 6);
+    expect(past(5.99, 4.01, null)).toBeCloseTo(1.98, 6);
   });
 });

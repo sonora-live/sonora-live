@@ -6,11 +6,18 @@ import { engine } from '../media/engine.ts';
 import { settings } from './settings.ts';
 import type { PeerView } from './participants.ts';
 
-/** Half the round trip to someone (ms): the usual guess for a message's one-way time. */
-export function oneWay(peers: PeerView[], id: string): number {
-  const rtt = peers.find((p) => p.id === id)?.stats?.rtt;
-  return typeof rtt === 'number' ? rtt / 2 : 0;
+/** Half the round trip (ms): the usual guess for the time one way. Of the shortest one lately: one slow answer on a busy
+ * Wi-Fi is not a longer way, and must not move the clicks. null: not known yet. */
+function wayOf(p: PeerView | undefined): number | null {
+  const rtt = p?.stats?.rttLeast ?? p?.stats?.rtt;
+  return typeof rtt === 'number' ? rtt / 2 : null;
 }
+
+/** How long a message from someone takes to arrive (ms; null: not known yet). */
+export function wayFrom(peers: PeerView[], id: string): number | null {
+  return wayOf(peers.find((p) => p.id === id));
+}
+export const oneWay = (peers: PeerView[], id: string): number => wayFrom(peers, id) ?? 0;
 
 /**
  * How long the sound of `ref` takes to reach this side's ears (ms): their microphone's way out (as they said),
@@ -22,11 +29,11 @@ export function soundDelayFrom(peers: PeerView[], selfId: string, ref: string): 
   if (ref === selfId) return 0;
   const p = peers.find((x) => x.id === ref);
   if (!p) return 0;
-  if (p.link !== 'connected' || !p.stats || p.stats.rtt === null) return null;
+  const way = wayOf(p);
+  if (p.link !== 'connected' || !p.stats || way === null) return null;
   // their own measured extra (their speakers and microphone, Bluetooth headphones): they hear the track and play
   // along that much later
-  const ms =
-    (p.remote?.sendMs ?? 20) + (p.remote?.hearExtra ?? 0) + p.stats.rtt / 2 + p.stats.bufferMs + engine.outputLatencyMs;
+  const ms = (p.remote?.sendMs ?? 20) + (p.remote?.hearExtra ?? 0) + way + p.stats.bufferMs + engine.outputLatencyMs;
   return Math.max(1, ms);
 }
 
