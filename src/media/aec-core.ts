@@ -32,7 +32,8 @@
 // filter leaves of the echo as a rule, which is learned as well, for each band the source has played in. This is a faint
 // hold (`faint`): a rattling speaker or a hand that moves looks the same for a moment. So it needs the known echo to be
 // there still (it is not, when it went another way), and it is over as soon as the free filter takes out as much as it
-// always did: with someone playing here it could not. Then nobody does, and what it learned meanwhile is kept.
+// always did: with someone playing here it could not. Then nobody does, and what it learned meanwhile is kept; so it is
+// when the known echo was not there after all while it lasted.
 //
 // But the way itself may change while they play: the volume, another speaker. Speex has a second filter, which goes on
 // learning and is heard by nobody. How much it takes out of what it learns from says nothing (of a student's piano, when
@@ -242,6 +243,9 @@ class Listener {
   /** the echo as the filter in use has it: times the microphone, and squared */
   private likeness = 0;
   private expected = 0;
+  /** the same since the hold began */
+  private heldLikeness = 0;
+  private heldExpected = 0;
   /** what the filter in use leaves of the loudest echo there can be, by band (1: not known yet); and in this part, or
    * since the hold began */
   private readonly leaves = new Float32Array(BANDS).fill(1);
@@ -357,6 +361,8 @@ class Listener {
     this.rest = s * this.rest + (1 - s) * h[at + 2];
     this.likeness = this.slow * this.likeness + h[at + 3];
     this.expected = this.slow * this.expected + h[at + 4];
+    this.heldLikeness += h[at + 3];
+    this.heldExpected += h[at + 4];
 
     // (what is left is louder than the microphone when the filter is wrong: that is nobody playing)
     // (nor is it the microphone's own hiss, when the echo has died away between two notes)
@@ -367,11 +373,16 @@ class Listener {
     const loud = Math.min(this.mic, this.rest);
     this.mistaken = false;
     if (this.state !== 'new' && loud > LOUDER * (there ? ahead * left + this.noise : most)) {
+      if (this.state !== 'held') {
+        this.faint = true;
+        this.heldLikeness = this.heldExpected = 0;
+      }
       if (loud > LOUDER * most) this.faint = false;
-      else if (this.state !== 'held') this.faint = true;
       this.state = 'held';
       this.left = this.hold;
     } else if (this.state === 'held' && playing && --this.left <= 0) {
+      // (the echo it knows was not there meanwhile: it comes another way by now, and that was all there was to hear)
+      this.mistaken = this.faint && this.heldLikeness < HALF * this.heldExpected;
       if (this.moved) this.forget();
       else {
         this.state = 'known';
