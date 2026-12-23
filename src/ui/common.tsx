@@ -189,6 +189,17 @@ export function Seg<T extends string | number>(props: {
   );
 }
 
+/** The first line of a list of devices while none of them is in use (no camera opened yet, or it is gone): the list
+ * would be blank. */
+export function NoneInUse({ of, id, what }: { of: MediaDeviceInfo[]; id: string; what: string }) {
+  if (of.some((d) => d.deviceId === id)) return null;
+  return (
+    <option value={id} disabled hidden>
+      {what}
+    </option>
+  );
+}
+
 /** A <video> showing a stream (muted: sound plays from separate audio elements). */
 export function VideoView(props: {
   stream: MediaStream | null;

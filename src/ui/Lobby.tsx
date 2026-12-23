@@ -26,7 +26,7 @@ import { os, REPO_URL } from '../app/platform.ts';
 import type { Picture } from '../media/picture.ts';
 import { listDevices, type DeviceLists } from '../media/local.ts';
 import { normalizeRoomCode, prettyCode } from '../net/code.ts';
-import { LevelBars, Qr, Seg, VideoView } from './common.tsx';
+import { LevelBars, NoneInUse, Qr, Seg, VideoView } from './common.tsx';
 import { SoundCheckButton } from './Check.tsx';
 import { GitHubIcon, initials, Logo, RoleIcon, Wordmark } from './icons.tsx';
 import { installable, promptInstall } from '../app/pwa.ts';
@@ -216,7 +216,7 @@ export function Lobby() {
               'Your instrument, heard as it really sounds. Two-way MIDI between pianos. Direct, private, no account and nothing to install.',
             )}
           </p>
-          <div class="preview">
+          <div class="preview" data-empty={!stream || !media.camOn.value}>
             {stream && media.camOn.value ? (
               <>
                 <VideoView stream={stream} class={session.mirrored.value ? 'mirror' : ''} />
@@ -305,6 +305,7 @@ export function Lobby() {
                   value={media.microphoneId}
                   onChange={(e) => void pickMicrophone((e.currentTarget as HTMLSelectElement).value)}
                 >
+                  <NoneInUse of={devices.mics} id={media.microphoneId} what={t('Microphone')} />
                   {devices.mics.map((d, i) => (
                     <option value={d.deviceId}>{d.label || t('Microphone {n}', { n: i + 1 })}</option>
                   ))}
@@ -319,6 +320,7 @@ export function Lobby() {
                     void pickCamera((e.currentTarget as HTMLSelectElement).value);
                   }}
                 >
+                  <NoneInUse of={devices.cams} id={media.cameraId} what={t('Camera')} />
                   {devices.cams.map((d, i) => (
                     <option value={d.deviceId}>{d.label || t('Camera {n}', { n: i + 1 })}</option>
                   ))}

@@ -100,6 +100,18 @@ function cameraOf(): { owner: string; name: string; browser?: string } | null {
   return { owner, name: (q.get('of') ?? '').slice(0, 40), browser: q.get('by')?.slice(0, 39) };
 }
 
+/** Of a lesson one comes back to: when it began, and when one was last in touch with someone in it (0: never). */
+interface Clock {
+  began: number;
+  inTouch: number;
+}
+
+/** … as it was kept in this browser. */
+function clockOf({ began, inTouch }: { began?: unknown; inTouch?: unknown }): Clock {
+  const past = (x: unknown) => Math.min(Number(x) || 0, Date.now());
+  return { began: past(began), inTouch: past(inTouch) };
+}
+
 export type { PeerView, RemoteState } from './participants.ts';
 
 export interface Reaction {
@@ -696,7 +708,7 @@ export class Session {
 
   /** That lesson, with the room's rules as they were: whoever comes back to an empty room keeps them (its limit, and
    * who its host is: someone reloading while the host is out of touch would be the host otherwise). */
-  private lessonBefore(): { policy: Policy | null; began: number; inTouch: number } | null {
+  private lessonBefore(): { policy: Policy | null; clock: Clock } | null {
     try {
       const v = JSON.parse(sessionStorage.getItem(LESSON_KEY) ?? 'null') as {
         code?: string;
@@ -706,9 +718,7 @@ export class Session {
         inTouch?: unknown;
       } | null;
       if (!v || v.code !== this.code.peek() || Date.now() - (v.at ?? 0) >= LESSON_KEPT_MS) return null;
-      const past = (x: unknown) => Math.min(Number(x) || 0, Date.now());
-      const { began, inTouch } = v;
-      return { policy: validPolicy(v.policy), began: past(began), inTouch: past(inTouch) };
+      return { policy: validPolicy(v.policy), clock: clockOf(v) };
     } catch {
       return null;
     }
@@ -723,6 +733,8 @@ export class Session {
         micOff: !this.media.micOn.peek(),
         at: Date.now(),
         lesson: this.lesson.kept,
+        began: this.began.peek(),
+        inTouch: this.inTouch,
         name: settings.peek().name.trim(),
       };
       localStorage.setItem(LAST_KEY, JSON.stringify(v));
@@ -731,21 +743,25 @@ export class Session {
     }
   }
 
-  /** The lesson left last in this browser, in this room, a few hours ago at most (`lesson`: by the same person). */
-  private lastLesson(): { micOff: boolean; lesson?: string } | null {
+  /** The lesson left last in this browser, in this room, a few hours ago at most (`lesson`: by the same person; `clock`:
+   * a moment ago). */
+  private lastLesson(): { micOff: boolean; lesson?: string; clock?: Clock } | null {
     try {
       const v = JSON.parse(localStorage.getItem(LAST_KEY) ?? 'null') as {
         code?: string;
         micOff?: boolean;
         at?: number;
         lesson?: unknown;
+        began?: unknown;
+        inTouch?: unknown;
         name?: unknown;
       } | null;
       if (!v || v.code !== this.code.peek() || Date.now() - (v.at ?? 0) >= SAME_LESSON_MS) return null;
       // (a brother or sister on the family's laptop is somebody else)
       const same = v.name === settings.peek().name.trim();
       const lesson = same ? validWord({ id: v.lesson, is: 'over' })?.id : undefined;
-      return { micOff: v.micOff === true, lesson };
+      const clock = lesson && Date.now() - (v.at ?? 0) < LESSON_KEPT_MS ? clockOf(v) : undefined;
+      return { micOff: v.micOff === true, lesson, clock };
     } catch {
       return null;
     }
@@ -785,9 +801,11 @@ export class Session {
     /** left meanwhile (the button is there from the first moment) */
     const over = () => this.visit !== visit;
     const before = this.lessonBefore();
-    this.began.value = before?.began ?? 0;
-    this.inTouch = before?.inTouch ?? 0;
     const last = this.lastLesson();
+    // (after a reload; or from a new tab, or after pressing Leave by mistake: it is the same lesson, and so is its time)
+    const clock = before?.clock ?? last?.clock;
+    this.began.value = clock?.began ?? 0;
+    this.inTouch = clock?.inTouch ?? 0;
     this.lesson.start(last?.lesson);
     this.chat.begins(this.lesson.name);
     this.markInLesson(true);

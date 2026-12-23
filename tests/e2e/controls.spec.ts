@@ -144,11 +144,79 @@ const recordingSaid = (page: Page) =>
     return said.length === 1 && whole;
   });
 
+test('on a phone, what the lobby says while there is no picture can be read, and its button pressed', async ({
+  browser,
+}) => {
+  /** the words, and the button, that lie under the round buttons or the microphone's level, or outside the box */
+  const hidden = (p: Page) =>
+    p.evaluate(() => {
+      const rect = (q: string) => document.querySelector(q)?.getBoundingClientRect();
+      const box = rect('.preview')!;
+      const over = [rect('.preview-bar'), rect('.preview-meter')].filter((r) => !!r);
+      const out: string[] = [];
+      const look = (what: string, r: DOMRect) => {
+        const under = over.some(
+          (o) => r.right > o.left && r.left < o.right && r.bottom > o.top + 2 && r.top < o.bottom - 2,
+        );
+        if (under || r.top < box.top || r.bottom > box.bottom) out.push(what);
+      };
+      const text = document.createTreeWalker(document.querySelector('.preview-empty')!, NodeFilter.SHOW_TEXT);
+      while (text.nextNode()) {
+        const line = document.createRange();
+        line.selectNode(text.currentNode);
+        if (!text.currentNode.parentElement!.closest('.avatar'))
+          for (const r of line.getClientRects()) look(text.currentNode.textContent!, r);
+      }
+      const button = document.querySelector('.preview-empty .btn');
+      if (button) look('(the button)', button.getBoundingClientRect());
+      return out;
+    });
+  for (const state of ['asking', 'refused', 'busy', 'off']) {
+    const ctx = await browser.newContext({ permissions: media(), viewport: { width: 390, height: 664 } });
+    await ctx.addInitScript((state) => {
+      const { language = 'en' } = JSON.parse(localStorage.getItem('sonora.settings.v1') ?? '{}');
+      localStorage.setItem('sonora.settings.v1', JSON.stringify({ language, camOff: state === 'off' }));
+      const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = (want) => {
+        if (state === 'asking') return new Promise(() => {});
+        if (state === 'refused') return Promise.reject(new DOMException('no', 'NotAllowedError'));
+        // (another app has the camera: the microphone is heard)
+        if (state === 'busy' && want?.video) return Promise.reject(new DOMException('no', 'NotReadableError'));
+        return real(want);
+      };
+    }, state);
+    const p = await ctx.newPage();
+    for (const language of ['en', 'de', 'fr', 'es', 'it', 'pt']) {
+      await p.goto(`/${Q}`);
+      await p.evaluate((language) => {
+        localStorage.setItem('sonora.settings.v1', JSON.stringify({ language }));
+      }, language);
+      await p.reload();
+      await expect(p.locator('.preview-empty')).not.toBeEmpty();
+      if (state === 'asking') await expect(p.getByTestId('camera-asking')).toBeVisible();
+      else await expect(p.locator('.preview-empty .btn')).toBeVisible();
+      if (state === 'busy' || state === 'off') await expect(p.locator('.preview-meter')).toBeVisible();
+      for (const [width, height] of [
+        [320, 568],
+        [360, 640],
+        [390, 664],
+        [430, 800],
+        [768, 1024],
+        [1366, 650],
+      ]) {
+        await p.setViewportSize({ width, height });
+        expect(await hidden(p), `${state}, ${language}, ${width} px`).toEqual([]);
+      }
+    }
+    await ctx.close();
+  }
+});
+
 /** What is wider than its place inside `box`, itself included. */
 const tooWide = (page: Page, box: string) =>
   page.evaluate((box) => {
     const el = document.querySelector(box)!;
-    return [el, ...el.querySelectorAll('.seg, .seg button')]
+    return [el, ...el.querySelectorAll('.seg, .seg button, .sp-seg, .sp-seg button, .details, .details .btn')]
       .filter((e) => e.clientWidth && e.scrollWidth > e.clientWidth + 1)
       .map((e) => `${e.className || e.textContent}: ${e.scrollWidth} in ${e.clientWidth}`);
   }, box);
@@ -168,8 +236,13 @@ test('on an iPhone nothing is wider than the screen, in every language: the lobb
       await p.getByTestId('more-settings').click();
       for (const tab of await p.locator('.sheet-tabs button').all()) {
         await tab.click();
+        for (const more of await p.locator('.sheet .details:not([open]) summary').all()) await more.click();
         expect(await tooWide(p, '.sheet-body'), `${at}, ${await tab.innerText()}`).toEqual([]);
       }
+      await p.keyboard.press('Escape');
+      await p.getByTestId('btn-chat').click();
+      await p.getByTestId('tab-sound').click();
+      expect(await tooWide(p, '.sound-panel'), `${at}, the sound panel`).toEqual([]);
       await p.context().close();
     }
 });

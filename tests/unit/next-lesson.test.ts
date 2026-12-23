@@ -479,6 +479,21 @@ describe('the next student', () => {
   });
 });
 
+describe('the next student, of a teacher who left and is in the room again', () => {
+  it('has a clock of their own', async () => {
+    const app = new App();
+    const [ana, ben] = await lesson(app);
+    for (const v of [ben, ana]) v.do((s) => s.leave());
+    app.people.delete('Ben');
+    await pass(60_000);
+    ana.comeBack();
+    await pass(2 * 60_000);
+    const cleo = await next(app, 'Cleo', ana);
+    for (const v of [ana, cleo]) expect(clock(v), v.name).toBeLessThan(1);
+    expect(cleo.chat.join()).not.toContain('March');
+  });
+});
+
 describe('the same lesson', () => {
   it('someone who tries the app with two devices of their own: a file and the chat are there at once', async () => {
     const app = new App();
@@ -595,6 +610,41 @@ describe('the same lesson', () => {
     await pass(3000);
     expect(again.session.selfId).not.toBe(ben.session.selfId);
     goesOn(ana, again, 'a new tab');
+  });
+
+  it('the lesson’s time goes on for whoever closed the tab, whose browser crashed, or who left by mistake', async () => {
+    for (const who of ['the teacher', 'the student'])
+      for (const how of ['closed the tab', 'crashed', 'pressed Leave, and Rejoin']) {
+        const app = new App();
+        const [ana, ben] = await lesson(app, 25);
+        const [gone, stays] = who === 'the teacher' ? [ana, ben] : [ben, ana];
+        let back = gone;
+        if (how.startsWith('pressed')) {
+          gone.do((s) => s.leave());
+          await pass(30_000);
+          gone.comeBack();
+        } else {
+          gone.close(how === 'crashed');
+          app.people.delete(gone.name);
+          await pass(30_000);
+          back = await app.again(gone.name, gone);
+        }
+        await app.until(() => stays.sees(gone.name) && back.sees(stays.name), 60_000);
+        await pass(5000);
+        for (const v of [back, stays]) expect(clock(v), `${who} ${how}: ${v.name}'s`).toBeGreaterThan(25);
+        App.over();
+      }
+  });
+
+  it('(not when they meet again an hour later: that is another lesson)', async () => {
+    const app = new App();
+    const [ana, ben] = await lesson(app);
+    for (const v of [ben, ana]) v.do((s) => s.leave());
+    await pass(60 * 60_000);
+    for (const v of [ana, ben]) v.comeBack();
+    await app.until(() => ana.sees('Ben') && ben.sees('Ana'), 60_000);
+    await pass(5000);
+    for (const v of [ana, ben]) expect(clock(v), v.name).toBeLessThan(2);
   });
 
   it('from another device: the clock goes on, but a name alone is no proof, so not the chat', async () => {

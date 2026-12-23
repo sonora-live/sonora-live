@@ -56,6 +56,24 @@ const cam = (p: Page) =>
     () => (window as unknown as { sonora: { media: { cam: { value: { is: string } } } } }).sonora.media.cam.value.is,
   );
 
+test('with two cameras and none in use yet, the list says what it is a list of', async ({ browser }) => {
+  const ctx = await browser.newContext({ permissions: media() });
+  await ctx.addInitScript(() => {
+    localStorage.setItem('sonora.settings.v1', JSON.stringify({ language: 'en', camOff: true }));
+    const real = navigator.mediaDevices.enumerateDevices.bind(navigator.mediaDevices);
+    navigator.mediaDevices.enumerateDevices = async () => [
+      ...(await real()).filter((d) => d.kind !== 'videoinput'),
+      ...['Desk', 'Piano'].map((label) => ({ kind: 'videoinput', deviceId: label, groupId: '', label }) as never),
+    ];
+  });
+  const p = await ctx.newPage();
+  await p.goto(`/${Q}`);
+  const shown = () => p.getByLabel('Camera', { exact: true }).evaluate((s: HTMLSelectElement) => s.selectedIndex);
+  await expect(p.getByLabel('Camera', { exact: true })).toBeVisible();
+  expect(await shown()).toBe(0);
+  await expect(p.getByLabel('Camera', { exact: true }).locator('option:checked')).toHaveText('Camera');
+});
+
 test('“Start with the camera off” stays so, though the camera was on in a lesson; without it, as it was left', async ({
   browser,
 }) => {

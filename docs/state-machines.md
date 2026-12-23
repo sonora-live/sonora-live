@@ -115,7 +115,8 @@ writes, and while the keyboard is on the screen, the page keeps its size (`inWin
   state to name, only "am I still the last one asked?".
 - **Who is the same person** on another device: nobody can tell. A name is no proof (two students called Emma may follow
   each other), so the clock of the lesson goes on for them, but they are not handed its chat. Whoever joins from the
-  second device before leaving on the first is in the same lesson, and has all of it. (Only for "is anybody with us?"
+  second device before leaving on the first is in the same lesson, and has all of it. (In the same browser it is known:
+  a reload, a new tab after a crash, Leave and Rejoin find the lesson with its chat and its time. Only for "is anybody with us?"
   there is a proof that is good enough: our name, and our network. `src/net/nearby.ts`. Until the network is known,
   a moment after the connection opens, it counts as ours: what is given to somebody else cannot be taken back.)
 - **Whoever stays keeps the lesson going**, also a colleague who only listens all afternoon while the students change:

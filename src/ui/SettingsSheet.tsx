@@ -25,7 +25,7 @@ import { REPO_URL, isMobile } from '../app/platform.ts';
 import { AUDIO_QUALITY, VIDEO_QUALITY, type AudioQuality, type VideoQuality } from '../media/constraints.ts';
 import { canPickSpeaker, listDevices, type DeviceLists } from '../media/local.ts';
 import { hasBuiltInTurn } from '../net/ice.ts';
-import { LevelBars, Rich, Seg, Sheet, ToggleRow } from './common.tsx';
+import { LevelBars, NoneInUse, Rich, Seg, Sheet, ToggleRow } from './common.tsx';
 import { pickCamera, pickMicrophone, problemText } from './devices.ts';
 import { SoundCheck } from './SoundCheck.tsx';
 import { SoundCheckButton } from './Check.tsx';
@@ -306,6 +306,7 @@ function AudioTab({ devices }: { devices: DeviceLists }) {
           onChange={(e) => void pickMicrophone((e.currentTarget as HTMLSelectElement).value)}
           aria-label={t('Microphone')}
         >
+          <NoneInUse of={devices.mics} id={media.microphoneId} what={t('Microphone')} />
           {devices.mics.map((d, i) => (
             <option value={d.deviceId}>{d.label || t('Microphone {n}', { n: i + 1 })}</option>
           ))}
@@ -398,6 +399,7 @@ function VideoTab({ devices }: { devices: DeviceLists }) {
           }}
           aria-label={t('Camera')}
         >
+          <NoneInUse of={devices.cams} id={media.cameraId} what={t('Camera')} />
           {devices.cams.map((d, i) => (
             <option value={d.deviceId}>{d.label || t('Camera {n}', { n: i + 1 })}</option>
           ))}

@@ -607,6 +607,24 @@ describe('who may change what everyone shares', () => {
     expect(s.score.shared.value.page).toBe(4);
   });
 
+  it('nobody is told that somebody else shared the score which they opened themselves, before a reload', async () => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    t.score.load(pdf('sonata'));
+    await wait(400);
+    expect(s.chat).toEqual(['teacher shared a score: sonata.pdf']);
+    const back = w.join('teacher');
+    await wait(400);
+    expect(back.score.file.value?.name).toBe('sonata.pdf');
+    expect(back.chat).toEqual([]);
+    // (nor is it the one who had it to give, for whoever comes later)
+    w.leave('teacher');
+    const parent = w.join('parent');
+    await wait(400);
+    expect(parent.score.file.value?.name).toBe('sonata.pdf');
+    expect(parent.chat).toEqual([]);
+  });
+
   it('a student’s change made as the host takes the controls does not leave two versions of the lesson', async () => {
     const t = w.join('teacher');
     const s = w.join('student');

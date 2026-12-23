@@ -34,6 +34,44 @@ async function openScore(p: Page): Promise<void> {
   await expect(p.getByTestId('score-page')).toHaveText('1 of 3', { timeout: 20_000 });
 }
 
+test('someone whose camera is off, beside the score: their initial is whole, and their name is not on it', async ({
+  browser,
+}) => {
+  const p = await withScore(browser, 390, 664);
+  const other = await browser.newContext({ permissions: media() });
+  const q = await other.newPage();
+  await q.goto(`/${Q}#${await codeOf(p)}`);
+  await enter(q);
+  const tile = p.locator('.tiles .tile');
+  await expect(tile.locator('video').first()).toBeAttached({ timeout: 30_000 });
+  await q.getByTestId('btn-cam').click();
+  await expect(tile.locator('.avatar')).toBeVisible();
+  for (const [width, height] of [
+    [390, 664],
+    [820, 1180],
+    [844, 390],
+    [1366, 650],
+  ] as const) {
+    await p.setViewportSize({ width, height });
+    await expect
+      .poll(
+        () =>
+          tile.evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            const [face, name] = ['.avatar', '.tile-label > *'].map((q) =>
+              el.querySelector(q)!.getBoundingClientRect(),
+            );
+            const said = [...el.querySelectorAll('.tile-center > span')].map((s) => s.getBoundingClientRect());
+            const cut = [face!, ...said].filter((r) => r.height && (r.top < box.top || r.bottom > box.bottom));
+            const under = [face!, ...said].filter((r) => r.height && r.bottom > name!.top + 1);
+            return { cut: cut.length, under: under.length };
+          }),
+        `${width} × ${height}`,
+      )
+      .toEqual({ cut: 0, under: 0 });
+  }
+});
+
 /** Fingers on the glass (places as on the screen, whatever part of the page it shows). */
 async function fingers(p: Page) {
   const cdp = await p.context().newCDPSession(p);

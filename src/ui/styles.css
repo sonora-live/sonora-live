@@ -712,6 +712,8 @@ a:hover {
 }
 
 .preview-empty .btn {
+  display: flex;
+  width: max-content;
   margin: 14px auto 0;
 }
 
@@ -2242,6 +2244,14 @@ a:hover {
   margin: 0;
 }
 
+.details .details-body .btn {
+  height: auto;
+  min-height: 36px;
+  max-width: 100%;
+  padding-block: 7px;
+  white-space: normal;
+}
+
 .details .details-body ol,
 .details .details-body ul {
   margin: 0;
@@ -3609,6 +3619,35 @@ emoji-picker {
   display: none;
 }
 
+/* (no camera: the initials say it, whole, and above the name) */
+.stage.with-score .tiles .tile-center {
+  padding: 6px 6px 44px;
+}
+
+.stage.with-score .tiles .tile-center .avatar {
+  width: 52px;
+  height: 52px;
+  font-size: 24px;
+}
+
+.stage.with-score .tiles .tile-center > span {
+  display: none;
+}
+
+@media (max-width: 640px) and (max-aspect-ratio: 7/5) {
+  .stage.with-score .tiles .tile-center .avatar {
+    width: 34px;
+    height: 34px;
+    font-size: 16px;
+  }
+}
+
+@media (min-width: 1200px) {
+  .stage.with-score .tiles .tile-center > span {
+    display: inline;
+  }
+}
+
 /* two pictures beside it (someone's hands, filmed with their phone): one's own is small, and leaves the second in sight */
 @media (min-width: 641px), (min-aspect-ratio: 7/5) {
   .stage.with-score:has(.tile ~ .tile) .pip {
@@ -4726,6 +4765,26 @@ kbd {
     aspect-ratio: auto;
     height: min(36vh, 300px);
   }
+
+  /* (what it says when there is no picture has to be read: allow the camera, or why there is none. It stands between
+     the microphone's level and the buttons, which lie over the box, and the box grows with it) */
+  .preview[data-empty='true'] {
+    height: auto;
+  }
+
+  .preview-empty {
+    position: static;
+    min-height: min(36vh, 300px);
+    padding: 48px 16px 80px;
+  }
+
+  .preview-empty .avatar {
+    display: none;
+  }
+
+  .preview-empty .btn {
+    margin-top: 8px;
+  }
 }
 
 /* Settings → Sound → Sound check */
@@ -4993,14 +5052,14 @@ button.chip-btn:hover {
   margin: 2px 0 4px;
 }
 
+/* (each as wide as its words want, and on two lines before any of them is cut) */
 .sp-seg.sp-wide button {
   font-size: 12.5px;
-  flex: 1 1 0;
+  line-height: 1.15;
+  flex: 1 1 auto;
   min-width: 0;
   padding: 7px 6px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .sp-group {

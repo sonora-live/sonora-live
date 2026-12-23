@@ -27,6 +27,8 @@ interface Open {
   id: string | null;
   name: string;
   page: number;
+  /** who opened it ('': an older page does not say) */
+  owner: string;
 }
 
 /** a score someone wrote on, as it was when it was closed */
@@ -87,14 +89,17 @@ export class Score {
   constructor(private host: ScoreHost) {
     this.state = new SharedState<Open>(host, {
       name: 'sc',
-      nothing: () => ({ id: null, name: '', page: 0 }),
+      nothing: () => ({ id: null, name: '', page: 0, owner: '' }),
       // (whoever has not got the file asks someone who has)
-      write: ({ id, name, page }) => ({ id, name, page, has: this.files.has(id), ink: this.inkSize() }),
+      write: ({ id, name, page, owner }) => {
+        return { id, name, page, owner, has: this.files.has(id), ink: this.inkSize() };
+      },
       read: (msg) => {
         const id = msg.id === null ? null : typeof msg.id === 'string' ? msg.id.slice(0, 40) : undefined;
         if (id === undefined) return null;
         const page = Math.max(0, Math.min(5000, Math.round(Number(msg.page) || 0)));
-        return { id, name: String(msg.name ?? '').slice(0, 120), page };
+        const owner = typeof msg.owner === 'string' ? msg.owner.slice(0, 40) : '';
+        return { id, name: String(msg.name ?? '').slice(0, 120), page, owner };
       },
     });
     this.files = new SharedFile<ScoreDoc>(host, {
@@ -144,7 +149,7 @@ export class Score {
     const before = this.written();
     this.resetInk();
     this.files.give(file);
-    this.state.change({ id: file.id, name: file.name, page: 0 });
+    this.state.change({ id: file.id, name: file.name, page: 0, owner: this.host.selfId() });
     this.files.share();
     if (before) this.offerBack(before);
     return true;
@@ -154,7 +159,7 @@ export class Score {
   close(): void {
     if (!this.shared.peek().id) return;
     const before = this.written();
-    if (!this.state.change({ id: null, name: '', page: 0 })) return;
+    if (!this.state.change({ id: null, name: '', page: 0, owner: '' })) return;
     this.resetInk();
     this.files.want(null);
     if (before) this.offerBack(before);
@@ -163,10 +168,10 @@ export class Score {
   /** The score as it is, if anyone wrote on it. (With its file: the offer to take it back may wait on the screen longer
    * than a closed file is kept.) */
   private written(): Written | null {
-    const { id, name, page } = this.shared.peek();
+    const { id, name, page, owner } = this.shared.peek();
     const ink = this.ink.peek();
     const file = this.file.peek();
-    return file && file.id === id && ink.length ? { score: { id, name, page }, file, ink } : null;
+    return file && file.id === id && ink.length ? { score: { id, name, page, owner }, file, ink } : null;
   }
 
   /** One tap closes it, and takes everyone's writing with it: whoever did it can take it back for a moment. */
@@ -525,8 +530,11 @@ export class Score {
   private arrived(f: HeldFile, from: string): void {
     // the others know that this side has it too
     this.state.tell();
-    const name = this.state.nameOf(from) || t('Someone');
-    this.host.note(t('{name} shared a score: {file}', { name, file: f.name }));
+    // said by the name of who opened it, whoever happens to send it: to someone who joined later, or to whoever opened
+    // it themselves and has just reloaded the page (then there is nothing to say)
+    const { owner } = this.shared.peek();
+    const name = this.state.nameOf(owner || from);
+    if (name) this.host.note(t('{name} shared a score: {file}', { name, file: f.name }));
   }
 
   peerGone(id: string): void {
