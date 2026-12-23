@@ -7,7 +7,12 @@ const { ctx, sources } = vi.hoisted(() => {
   interface Source {
     started: number;
     stopped: number | null;
-    level: Level | null;
+    next?: Node;
+  }
+  /** where a sound goes on to */
+  interface Node {
+    gain: Level;
+    next?: Node;
   }
   interface Level {
     value: number;
@@ -31,11 +36,7 @@ const { ctx, sources } = vi.hoisted(() => {
   };
   const node = (more = {}) => {
     const n = {
-      connect: (to: { gain?: Level }) => {
-        // a source's level: the gain it goes into
-        if ('stopped' in n && to.gain) (n as unknown as Source).level = to.gain;
-        return to;
-      },
+      connect: (to: Node) => ((n as { next?: Node }).next = to),
       disconnect() {},
       gain: param(),
       frequency: param(),
@@ -57,7 +58,6 @@ const { ctx, sources } = vi.hoisted(() => {
     createOscillator: () => {
       const s = node({
         stopped: null,
-        level: null,
         setPeriodicWave() {},
         start(t: number) {
           (s as unknown as Source).started = t;
@@ -74,6 +74,14 @@ const { ctx, sources } = vi.hoisted(() => {
 });
 vi.mock('../../src/media/engine.ts', () => ({ engine: { ensure: () => ctx, out: {}, ctx } }));
 const { Piano } = await import('../../src/midi/piano.ts');
+
+/** The level the dampers and the pedals work on: the last one before all the voices come together. */
+function damperOn(p: InstanceType<typeof Piano>, source: (typeof sources)[number]) {
+  const { bus } = p as unknown as { bus: unknown };
+  let n = source.next!;
+  while (n.next !== bus) n = n.next!;
+  return n.gain;
+}
 
 describe('how notes end', () => {
   beforeEach(() => {
@@ -125,10 +133,57 @@ describe('how notes end', () => {
     p.midi([0xb0, 64, 90], 'teacher');
     p.midi([0x90, 60, 100], 'teacher');
     p.midi([0x80, 60, 0], 'teacher');
-    const level = sources[0].level!;
+    const level = damperOn(p, sources[0]);
     const falling = level.did.length;
     for (const v of [100, 110, 120, 127]) p.midi([0xb0, 64, v], 'teacher');
     expect(level.did.length).toBe(falling);
+    // (it is the level the pedal works on: lifted, it is told so)
+    p.midi([0xb0, 64, 0], 'teacher');
+    expect(level.did.length).toBeGreaterThan(falling);
+  });
+
+  it('a bass note held by the middle pedal rings on when it is struck again, until that pedal is lifted', () => {
+    const p = new Piano();
+    p.setSound('teacher', 'strings');
+    const strike = (note: number) => {
+      const from = sources.length;
+      p.midi([0x90, note, 100], 'teacher');
+      return sources.slice(from);
+    };
+    const letGo = (note: number) => p.midi([0x80, note, 0], 'teacher');
+    strike(36);
+    p.midi([0xb0, 66, 127], 'teacher');
+    letGo(36);
+    const again = strike(36);
+    letGo(36);
+    expect(again.map((s) => s.stopped)).toEqual(again.map(() => null));
+    // what was not down when the pedal was pressed is damped as ever
+    const melody = strike(72);
+    letGo(72);
+    for (const s of melody) expect(s.stopped).not.toBeNull();
+    p.midi([0xb0, 66, 0], 'teacher');
+    for (const s of again) expect(s.stopped).not.toBeNull();
+    // and with the pedal up, nothing of it is left
+    const later = strike(36);
+    letGo(36);
+    for (const s of later) expect(s.stopped).not.toBeNull();
+  });
+
+  it('a string struck again under the middle pedal and half the right one: what it was sounding ends as fast as ever', () => {
+    const p = new Piano();
+    p.setSound('teacher', 'epiano');
+    p.midi([0xb0, 64, 40], 'teacher');
+    p.midi([0x90, 36, 100], 'teacher');
+    p.midi([0xb0, 66, 127], 'teacher');
+    p.midi([0x80, 36, 0], 'teacher');
+    const level = damperOn(p, sources[0]);
+    const held = level.did.length;
+    p.midi([0x90, 36, 100], 'teacher');
+    const ends = level.did.length;
+    expect(ends).toBeGreaterThan(held);
+    p.midi([0xb0, 66, 0], 'teacher');
+    p.midi([0x80, 36, 0], 'teacher');
+    expect(level.did.length).toBe(ends);
   });
 
   it('"all notes off" lets the keys go; what the pedal holds rings on, and the pedal is still down', () => {

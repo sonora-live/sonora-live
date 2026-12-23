@@ -107,8 +107,6 @@ interface Voice {
   player: string;
   /** key still down */
   keyDown: boolean;
-  /** held by the sostenuto pedal */
-  sostenuto: boolean;
   /** the sustain pedal half down slows its damper */
   halfDamped: boolean;
   releasing: boolean;
@@ -116,7 +114,9 @@ interface Voice {
 
 interface PlayerPedals {
   sustain: number;
-  sostenuto: boolean;
+  /** the notes whose dampers the sostenuto pedal holds up while it is down (null: it is up). The dampers, not what
+   * sounded at that moment: a bass note caught by it and struck again rings on too */
+  caught: Set<number> | null;
   soft: boolean;
 }
 
@@ -236,7 +236,7 @@ export class Piano {
 
   private pedal(player: string): PlayerPedals {
     let p = this.pedals.get(player);
-    if (!p) this.pedals.set(player, (p = { sustain: 0, sostenuto: false, soft: false }));
+    if (!p) this.pedals.set(player, (p = { sustain: 0, caught: null, soft: false }));
     return p;
   }
 
@@ -358,7 +358,7 @@ export class Piano {
   }
 
   private track(note: number, player: string, made: Pick<Voice, 'src' | 'others' | 'out' | 'damper'>): void {
-    const v: Voice = { note, player, ...made, keyDown: true, sostenuto: false, halfDamped: false, releasing: false };
+    const v: Voice = { note, player, ...made, keyDown: true, halfDamped: false, releasing: false };
     this.voices.push(v);
     v.src.onended = () => {
       const i = this.voices.indexOf(v);
@@ -409,13 +409,13 @@ export class Piano {
     for (const v of this.voices) {
       if (v.note !== note || v.player !== player || !v.keyDown) continue;
       v.keyDown = false;
-      if (!v.sostenuto) this.fall(v, pedals.sustain, ctx.currentTime);
+      if (!pedals.caught?.has(note)) this.fall(v, pedals.sustain, ctx.currentTime);
     }
   }
 
   /** Nothing but the sustain pedal holds the damper up any more: it falls as far as that one lets it. */
   private fall(v: Voice, sustain: number, now: number): void {
-    if (sustain >= 64 || v.damper === null) return;
+    if (v.releasing || sustain >= 64 || v.damper === null) return;
     if (sustain > 20) {
       v.halfDamped = true;
       v.out.gain.setTargetAtTime(0, now, halfPedalTau(sustain));
@@ -449,7 +449,7 @@ export class Piano {
     // a little more room while the strings resonate freely
     if (this.reverbOn && this.reverbSend) this.reverbSend.gain.setTargetAtTime(value >= 64 ? 0.22 : 0.16, now, 0.3);
     for (const v of this.voices) {
-      if (v.player !== player || v.keyDown || v.releasing || v.sostenuto || v.damper === null) continue;
+      if (v.player !== player || v.keyDown || v.releasing || p.caught?.has(v.note) || v.damper === null) continue;
       if (value <= 20) {
         this.damp(v, now);
         continue;
@@ -465,17 +465,13 @@ export class Piano {
 
   private sostenuto(player: string, down: boolean): void {
     const p = this.pedal(player);
-    if (down === p.sostenuto) return;
-    p.sostenuto = down;
+    const { caught } = p;
+    if (down === !!caught) return;
+    const theirs = this.voices.filter((v) => v.player === player);
+    p.caught = down ? new Set(theirs.filter((v) => v.keyDown).map((v) => v.note)) : null;
     const ctx = this.ctx;
-    for (const v of this.voices) {
-      if (v.player !== player) continue;
-      if (down && v.keyDown) v.sostenuto = true;
-      if (!down && v.sostenuto) {
-        v.sostenuto = false;
-        if (!v.keyDown && ctx) this.fall(v, p.sustain, ctx.currentTime);
-      }
-    }
+    if (!caught || !ctx) return;
+    for (const v of theirs) if (caught.has(v.note) && !v.keyDown) this.fall(v, p.sustain, ctx.currentTime);
   }
 
   /** "All notes off": every key is released, and what the pedals hold rings on. */

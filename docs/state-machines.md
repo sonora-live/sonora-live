@@ -104,8 +104,8 @@ score is as wide as it comes, whole, or as made by hand: [`score-size-core.ts`](
   another way unnoticed, `moved`, and only then can it rest on little, `faint`, and turn out to be a mistake).
 - **A WebRTC negotiation** (`makingOffer`, `ignoreOffer`, `polite` in `peer.ts`): the "perfect negotiation" pattern under
   the names it has in the standard. The state is the browser's (`signalingState`); a second one beside it would lie.
-- **The piano's voices** (`piano.ts`: key down, sostenuto, half damped, releasing): they are independent of each other,
-  as on the real instrument. Every combination exists.
+- **The piano's voices** (`piano.ts`: key down, half damped, releasing; what the pedals hold belongs to the player): they
+  are independent of each other, as on the real instrument. Every combination exists.
 - **What only counts for the latest that was asked** (`videoGen`, `outputLook`): a counter compared after each wait. There is no
   state to name, only "am I still the last one asked?".
 - **Who is the same person** on another device: nobody can tell. A name is no proof (two students called Emma may follow

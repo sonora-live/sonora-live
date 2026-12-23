@@ -1549,6 +1549,8 @@ export class Session {
         const chosen = setting !== was.setting;
         const wait = mode === 'pure' && setting === 'auto' && !chosen ? 5000 : 400;
         modeTimer = setTimeout(() => {
+          // it had not changed yet, and is as it was (a loose cable, in again at once): nothing to do, nothing to tell
+          if (mode === this.media.modeAsked) return;
           void this.media.setSoundMode(mode);
           if (this.media.audio.peek() && settings.peek().sound === 'auto' && !(chosen && mode === 'pure')) {
             toast({

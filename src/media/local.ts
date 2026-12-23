@@ -527,6 +527,11 @@ export class LocalMedia {
     await this.settle();
   }
 
+  /** The sound mode asked for last (the microphone may still be on its way to it: `mode` is the one it has). */
+  get modeAsked(): SoundMode {
+    return this.facts.mode;
+  }
+
   setSoundMode(mode: SoundMode): Promise<void> {
     return this.change({ mode });
   }
