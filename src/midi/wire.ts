@@ -161,7 +161,8 @@ class HeardLate {
 
   of(now: number, at: number): number {
     if (now - this.since > 15_000) {
-      this.before = this.least;
+      // (after a long rest the clocks may have drifted apart: it says nothing any more)
+      this.before = now - this.since > 60_000 ? Infinity : this.least;
       this.least = Infinity;
       this.since = now;
     }

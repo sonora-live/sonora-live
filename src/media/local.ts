@@ -712,6 +712,10 @@ export class LocalMedia {
     id: string,
     orAny = false,
   ): Promise<{ cam: MediaStreamTrack | MediaProblem; why: MediaProblem | null }> {
+    if (!this.supported) {
+      const why = window.isSecureContext ? 'unsupported' : 'insecure';
+      return { cam: why, why };
+    }
     const get = async (deviceId: string) =>
       (
         await navigator.mediaDevices.getUserMedia({
@@ -963,10 +967,6 @@ export class LocalMedia {
     this.micOn.value = false;
     this.quality = quality;
     this.camId = '';
-    if (!this.supported) {
-      this.setCam(window.isSecureContext ? 'unsupported' : 'insecure');
-      return false;
-    }
     await this.reopenCamera();
     return this.cam.peek().is === 'open';
   }

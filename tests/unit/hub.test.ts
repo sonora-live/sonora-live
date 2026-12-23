@@ -420,4 +420,17 @@ describe('a student’s page that stands still for a moment while they play', ()
     expect(uneven(gaps((t) => t * 0.9999 - 700))).toBeLessThan(5);
     expect(uneven(gaps((t) => t + 5000))).toBeLessThan(5);
   });
+
+  it('nor are the notes after a long rest sent as older than they are, when that clock went slower meanwhile', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const packets: Uint8Array[] = [];
+    const sender = new MidiSender((p) => packets.push(p.slice()));
+    /** how old the packet says its (only) note is */
+    const age = () => new DataView(packets.at(-1)!.buffer).getUint16(6);
+    sender.push([0x90, 60, 80], performance.now());
+    vi.advanceTimersByTime(20 * 60_000);
+    sender.push([0x90, 62, 80], performance.now() - 60);
+    expect(age()).toBe(0);
+    vi.useRealTimers();
+  });
 });
