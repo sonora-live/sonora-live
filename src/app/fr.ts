@@ -614,6 +614,7 @@ export const FR: Record<string, string> = spaced({
   'Backing track': 'Piste d’accompagnement',
   'Receiving {file} · {pct}%': 'Réception de {file} · {pct} %',
   'Waiting for the track…': 'En attente de la piste…',
+  'Waiting for the score…': 'En attente de la partition…',
   'No backing track. Load an audio file: it plays for everyone, in time.':
     'Aucune piste d’accompagnement. Chargez un fichier audio : il est joué chez tout le monde, en rythme.',
   Change: 'Changer',

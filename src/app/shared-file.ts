@@ -49,9 +49,11 @@ export type FileState<D> =
 
 /** without an answer, someone (else) is asked again after this */
 const ASK_EVERY_MS = 4000;
+/** nobody could be asked just now (a connection opening, or being repaired): again after this */
+const ASK_SOON_MS = 250;
 /** asked again sooner than this, what was sent is still on its way */
 const SENT_FRESH_MS = 10_000;
-/** a file closed is kept this long, in case it is wanted back (Undo) */
+/** a file closed is kept this long, in case it is wanted back (someone's Undo): after that it is asked for again */
 export const CLOSED_KEPT_MS = 30_000;
 
 const idOf = <D>(s: FileState<D>): string | null => (s.at === 'none' ? null : 'file' in s ? s.file.id : s.id);
@@ -240,7 +242,7 @@ export class SharedFile<D> {
       return;
     }
     // nobody to ask right now: again when someone says they have it, or in a moment (a connection being repaired)
-    if (this.holders.size) this.askTimer = setTimeout(() => this.ask(), ASK_EVERY_MS);
+    if (this.holders.size) this.askTimer = setTimeout(() => this.ask(), ASK_SOON_MS);
   }
 
   private stopAsking(): void {

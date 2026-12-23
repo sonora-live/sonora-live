@@ -180,6 +180,26 @@ export function ScoreView() {
   const [box, setBox] = useState({ w: 0, h: 0, tallest: 0 });
   const [, setMeasured] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // the colours are put away by a press anywhere else (another tool, the page), by Escape, and with their page
+  useLayoutEffect(() => {
+    if (!paletteOpen) return;
+    const press = (e: PointerEvent) => {
+      if (!(e.target as Element).closest('.score-color-wrap')) setPaletteOpen(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setPaletteOpen(false);
+      // (the pen is still wanted: the next Escape puts it away)
+      e.stopPropagation();
+    };
+    window.addEventListener('pointerdown', press, true);
+    window.addEventListener('keydown', key, true);
+    return () => {
+      window.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('keydown', key, true);
+    };
+  }, [paletteOpen]);
+  useEffect(() => setPaletteOpen(false), [page]);
   /** the page in the picture: a scan takes a second or two to be drawn, and until then it is the one before (or that it
    * could not be drawn); and how often drawing was asked for again */
   const [paper, setPaper] = useState<{ doc: unknown; page: number; failed: boolean } | null>(null);
@@ -529,7 +549,9 @@ export function ScoreView() {
               ? t('This file could not be opened.')
               : incoming
                 ? t('Receiving {name}… {pct}%', { name: incoming.name, pct: Math.round(incoming.progress * 100) })
-                : t('Opening {name}…', { name: s.name })}
+                : score.file.value
+                  ? t('Opening {name}…', { name: s.name })
+                  : t('Waiting for the score…')}
             {failed && (
               <p>
                 <button class="btn btn-sm" onClick={() => score.retry()} data-testid="score-retry">

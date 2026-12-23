@@ -224,6 +224,103 @@ test('a phone upright with a score open: whatever the other one starts, the note
   }
 });
 
+test('a word written on the score of a phone is seen while it is written: no picture on it, and room for it sideways', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'phones are only to be had in Chromium');
+  const p = await withScore(browser, 390, 664);
+  await p.getByRole('button', { name: 'Hide the music tools' }).click();
+  // (what is told on entering has come and gone)
+  const told = p.locator('.toast', { hasText: 'Measuring your speakers' });
+  await expect(told).toBeVisible();
+  await expect(told).toHaveCount(0);
+  for (const [width, height, keyboard] of [
+    [390, 664, 300],
+    [740, 360, 180],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await p.waitForTimeout(300);
+    await p.getByTestId('ink-text').click();
+    const page = (await p.locator('.score-scroll').boundingBox())!;
+    // (where one’s own picture lies when it is upright)
+    await p.mouse.click(page.x + page.width * 0.5, page.y + page.height * 0.8);
+    const field = p.getByTestId('score-text');
+    await expect(field).toBeVisible();
+    // the keyboard comes out, and the browser brings the field into sight
+    await p.setViewportSize({ width, height: height - keyboard });
+    await field.pressSequentially('plus lent, main gauche');
+    await p.waitForTimeout(300);
+    const seen = await field.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      // (where the words are, not the whole box)
+      const ys = [8, 14, 20].map((down) => r.top + down);
+      const xs = [10, 75, 140].map((right) => r.left + right);
+      return xs.map((x) => ys.map((y) => document.elementFromPoint(x, y) === el));
+    });
+    expect(seen.flat(), `${width} × ${height}`).toEqual(Array(9).fill(true));
+    await expect(p.getByTestId('self-view')).toBeHidden();
+    await field.press('Enter');
+    await p.setViewportSize({ width, height });
+    await expect(p.getByTestId('btn-mic')).toBeVisible();
+    await expect(p.getByTestId('self-view')).toBeVisible();
+  }
+});
+
+test('two people beside a score: one’s own picture hides neither of them', async ({ browser }) => {
+  const p = await withScore(browser, 1366, 650);
+  for (const name of ['Leo', 'Max']) {
+    await enter(await person(browser, name, 'student', await codeOf(p)));
+    if (name === 'Max') await p.getByTestId('knock').getByRole('button', { name: 'Let in' }).click({ timeout: 20_000 });
+  }
+  await expect(p.getByTestId('tile')).toHaveCount(2, { timeout: 20_000 });
+  for (const [width, height] of [
+    [1366, 650],
+    [1920, 950],
+    [740, 360],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await p.waitForTimeout(400);
+    const own = (await p.getByTestId('self-view').boundingBox())!;
+    for (const i of [0, 1]) {
+      const r = (await p.getByTestId('tile').nth(i).boundingBox())!;
+      const w = Math.max(0, Math.min(own.x + own.width, r.x + r.width) - Math.max(own.x, r.x));
+      const h = Math.max(0, Math.min(own.y + own.height, r.y + r.height) - Math.max(own.y, r.y));
+      expect((w * h) / (r.width * r.height), `picture ${i + 1} at ${width} × ${height}`).toBeLessThan(0.35);
+    }
+  }
+});
+
+test('the colours of the ink are put away by Escape, by another tool, and by drawing', async ({ browser }) => {
+  const p = await withScore(browser, 1280, 800);
+  const colours = p.locator('.score-colors');
+  // (with a finger, as on a tablet: Playwright's Firefox sends no pointer events for a mouse on such a screen)
+  const open = async () => {
+    await p.getByTestId('ink-color').tap();
+    await expect(colours).toBeVisible();
+  };
+  await p.getByTestId('ink-marker').tap();
+  await open();
+  await p.keyboard.press('Escape');
+  await expect(colours).toHaveCount(0);
+  await expect(p.getByTestId('ink-marker')).toHaveAttribute('aria-pressed', 'true');
+  await open();
+  await p.getByTestId('ink-pen').tap();
+  await expect(colours).toHaveCount(0);
+  await open();
+  await p.getByRole('button', { name: 'Next page' }).tap();
+  await expect(colours).toHaveCount(0);
+  // the swatch itself still closes it, and a colour is still chosen
+  await open();
+  await p.getByTestId('ink-color').tap();
+  await expect(colours).toHaveCount(0);
+  await open();
+  await colours.getByRole('radio').nth(2).tap();
+  await expect(colours).toHaveCount(0);
+  await p.getByTestId('ink-color').tap();
+  await expect(colours.getByRole('radio').nth(2)).toHaveAttribute('aria-checked', 'true');
+});
+
 test('a long press on a word in the sound panel explains it on the screen, not below it', async ({
   browser,
   browserName,

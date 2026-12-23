@@ -597,6 +597,7 @@ export const ES: Record<string, string> = {
   'Backing track': 'Pista de acompañamiento',
   'Receiving {file} · {pct}%': 'Recibiendo {file} · {pct} %',
   'Waiting for the track…': 'Esperando la pista…',
+  'Waiting for the score…': 'Esperando la partitura…',
   'No backing track. Load an audio file: it plays for everyone, in time.':
     'No hay pista de acompañamiento. Carga un archivo de audio: suena para todos, a tempo.',
   Change: 'Cambiar',

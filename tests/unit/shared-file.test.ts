@@ -79,14 +79,14 @@ describe('a file the lesson is about', () => {
     expect(log.slice(3)).toEqual(['ask ana a']);
   });
 
-  it('someone who has it but cannot be reached is tried again', async () => {
+  it('someone who has it but cannot be reached is asked as soon as they can be', async () => {
     const { f, log, people } = side([]);
     f.want('a');
     f.told('ana', 'a', true);
     await wait(5000);
     expect(log).toEqual([]);
     people.push('ana');
-    await wait(5000);
+    await wait(1000);
     expect(log).toEqual(['ask ana a']);
   });
 

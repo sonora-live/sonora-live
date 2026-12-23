@@ -603,6 +603,7 @@ export const IT: Record<string, string> = {
   'Backing track': 'Base musicale',
   'Receiving {file} · {pct}%': 'Ricezione di {file} · {pct}%',
   'Waiting for the track…': 'In attesa della traccia…',
+  'Waiting for the score…': 'In attesa dello spartito…',
   'No backing track. Load an audio file: it plays for everyone, in time.':
     'Nessuna base musicale. Carica un file audio: suona per tutti, a tempo.',
   Change: 'Cambia',

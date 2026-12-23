@@ -1474,6 +1474,22 @@ describe('the score', () => {
     expect(w.files).toEqual([]);
   });
 
+  it('taken back a minute later (the offer waited behind an open menu), it comes back to everyone all the same', async () => {
+    const { t, s } = await opened();
+    s.score.add(stroke('k', 'student'));
+    await wait(50);
+    t.score.close();
+    const undo = h.toasts.at(-1)!.action!;
+    await wait(60_000);
+    undo.run();
+    await wait(1000);
+    for (const p of [t, s]) {
+      expect(p.score.file.value?.name).toBe('etude.pdf');
+      expect(p.score.doc.value).not.toBeNull();
+      expect(p.score.ink.value.map((k) => k.id)).toEqual(['k']);
+    }
+  });
+
   it('undo goes back step by step, through an erase too', async () => {
     const { t, s } = await opened();
     t.score.add(stroke('k', 'teacher'));

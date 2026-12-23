@@ -164,6 +164,58 @@ test('a phone held sideways, with every music tool open: Mute and Leave are stil
   }
 });
 
+test('two people on the screen of a phone: beside each other sideways, one above the other upright', async ({
+  browser,
+}) => {
+  const a = await inLesson(browser, 'Clara', { width: 740, height: 360 });
+  await inLesson(browser, 'Leo', { width: 1360 }, await codeOf(a));
+  await expect(a.getByTestId('tile')).toHaveCount(1, { timeout: 20_000 });
+  await inLesson(browser, 'Max', { width: 1360 }, await codeOf(a));
+  await a.getByTestId('knock').getByRole('button', { name: 'Let in' }).click({ timeout: 20_000 });
+  await expect(a.getByTestId('tile')).toHaveCount(2, { timeout: 20_000 });
+  const boxes = () => Promise.all([0, 1].map(async (i) => (await a.getByTestId('tile').nth(i).boundingBox())!));
+  const [one, two] = await boxes();
+  expect(two.y).toBeCloseTo(one.y, 0);
+  expect(two.x).toBeGreaterThanOrEqual(one.x + one.width);
+  expect(one.height).toBeGreaterThan(180);
+  await a.setViewportSize({ width: 390, height: 664 });
+  await expect
+    .poll(async () => {
+      const [top, below] = await boxes();
+      return below.y - (top.y + top.height);
+    })
+    .toBeGreaterThanOrEqual(0);
+});
+
+test('on a phone held sideways, recording with the timer on: one stops it from the top bar, and the others read that it runs', async ({
+  browser,
+}) => {
+  const a = await inLesson(browser, 'Clara', { width: 740, height: 360, language: 'de', timer: true });
+  const b = await inLesson(browser, 'Leo', { width: 740, height: 360, language: 'fr', timer: true }, await codeOf(a));
+  await expect(b.getByTestId('tile')).toBeVisible({ timeout: 20_000 });
+  await a.getByTestId('btn-rec').click();
+  await a.getByTestId('rec-start').click();
+  const chip = a.getByTestId('rec-chip');
+  await expect(chip).toBeVisible();
+  for (const width of [740, 667, 568]) {
+    for (const p of [a, b]) {
+      await p.setViewportSize({ width, height: 330 });
+      expect(await past(p, '.topbar'), `${width} px`).toBe(0);
+    }
+    await expect(b.getByTestId('rec-chip')).toContainText('REC');
+    const said = (await b.locator('.rec-short').boundingBox())!;
+    const whole = (await b.getByTestId('rec-chip').boundingBox())!;
+    expect(said.width).toBeGreaterThan(15);
+    expect(said.x + said.width).toBeLessThanOrEqual(whole.x + whole.width);
+  }
+  // its square, at the end of it
+  await a.setViewportSize({ width: 667, height: 330 });
+  const square = (await chip.locator('svg').boundingBox())!;
+  await a.mouse.click(square.x + square.width / 2, square.y + square.height / 2);
+  await expect(chip).toHaveCount(0, { timeout: 15_000 });
+  await expect(a.locator('.timer-menu')).toHaveCount(0);
+});
+
 test('the lesson timer’s menu: on the screen, closed by Escape and by a tap elsewhere, and gone when it is put away', async ({
   browser,
 }) => {

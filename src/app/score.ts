@@ -29,6 +29,13 @@ interface Open {
   page: number;
 }
 
+/** a score someone wrote on, as it was when it was closed */
+interface Written {
+  score: Open;
+  file: HeldFile;
+  ink: Ink[];
+}
+
 type Undo = { add: Ink } | { del: Ink[] };
 
 /** how often a stroke being drawn is sent (ms) */
@@ -153,15 +160,17 @@ export class Score {
     if (before) this.offerBack(before);
   }
 
-  /** The score as it is, if anyone wrote on it. */
-  private written(): { score: Open; ink: Ink[] } | null {
+  /** The score as it is, if anyone wrote on it. (With its file: the offer to take it back may wait on the screen longer
+   * than a closed file is kept.) */
+  private written(): Written | null {
     const { id, name, page } = this.shared.peek();
     const ink = this.ink.peek();
-    return id && ink.length && this.files.has(id) ? { score: { id, name, page }, ink } : null;
+    const file = this.file.peek();
+    return file && file.id === id && ink.length ? { score: { id, name, page }, file, ink } : null;
   }
 
   /** One tap closes it, and takes everyone's writing with it: whoever did it can take it back for a moment. */
-  private offerBack({ score, ink }: { score: Open; ink: Ink[] }): void {
+  private offerBack({ score, file, ink }: Written): void {
     const closed = this.state.which;
     toast({
       kind: 'info',
@@ -173,7 +182,7 @@ export class Score {
           // something else was opened (or closed) since: that stays
           if (this.state.which !== closed || !this.canControl) return;
           this.resetInk();
-          this.files.want(score.id);
+          this.files.give(file);
           this.state.change(score);
           this.put(ink);
           this.sendInk();
