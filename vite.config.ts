@@ -127,6 +127,7 @@ export default defineConfig({
         // the background blur's segmentation (11 MB): fetched the first time blur is turned on, then kept (below)
         // the decoders and tables of pdf.js (3 MB, 180 files): fetched when a PDF needs one, then kept (below)
         globIgnores: [
+          'notify-sw.js',
           'piano/**',
           'social/**',
           'emoji/**',
@@ -136,6 +137,8 @@ export default defineConfig({
         ],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallback: null,
+        // what a tap on a notification does (Android)
+        importScripts: ['notify-sw.js'],
         // a new version takes over at once (the running page decides when to reload: src/app/update.ts)
         skipWaiting: true,
         clientsClaim: true,

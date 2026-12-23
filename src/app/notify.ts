@@ -188,9 +188,9 @@ export function systemNotify(title: string, body: string, tag: string): void {
       n.close();
     };
   } catch {
-    // Android Chrome needs a service worker notification
+    // Android Chrome needs a service worker notification (a tap on it: public/notify-sw.js)
     void navigator.serviceWorker?.ready
-      .then((r) => r.showNotification(title, { body, tag, icon: './icons/icon-192.png' }))
+      .then((r) => r.showNotification(title, { body, tag, icon: './icons/icon-192.png', data: location.href }))
       .catch(() => {});
   }
 }
