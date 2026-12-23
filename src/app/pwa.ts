@@ -16,7 +16,6 @@ let deferred: InstallEvent | null = null;
 
 /** The browser offers installation (Chromium), or the user can add it to the home screen by hand (iOS). */
 export const installable = signal(false);
-export const iosInstallHelp = signal(false);
 
 export function setupPwa(): void {
   if (isStandalone()) return;

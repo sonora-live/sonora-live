@@ -1,16 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import {
-  AudioWaveform,
-  Copy,
-  MicOff,
-  MonitorUp,
-  Piano,
-  QrCode,
-  Share2,
-  Smartphone,
-  SwitchCamera,
-  Video,
-} from 'lucide-preact';
+import { AudioWaveform, Copy, MicOff, MonitorUp, Piano, QrCode, Share2, Smartphone, SwitchCamera } from 'lucide-preact';
 import { session, roleLabel, watching, type PeerView } from '../app/session.ts';
 import { settings } from '../app/settings.ts';
 import { isMobile } from '../app/platform.ts';
@@ -306,14 +295,5 @@ export function Waiting() {
         </div>
       </div>
     </div>
-  );
-}
-
-export function NoCamera() {
-  const media = session.media;
-  return (
-    <button class="btn btn-sm" onClick={() => void media.setCamOn(true)}>
-      <Video /> {t('Turn camera on')}
-    </button>
   );
 }
