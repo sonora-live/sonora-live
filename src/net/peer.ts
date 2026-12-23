@@ -101,6 +101,8 @@ function noDirect(): boolean {
  * repair, which would offer the paths of this one, long gone.
  */
 const RESEND_OFFER_MS = 4000;
+/** both sides called at the same moment: ours, which counts, may have reached a connection they have replaced since */
+const CROSSED_AGAIN_MS = 1000;
 /** a connection open for this long knows the addresses it will ever know (src/net/nearby.ts) */
 const SETTLED_MS = 3000;
 
@@ -116,7 +118,7 @@ export class PeerLink {
   /** the data channels opened at least once */
   everConnected = false;
   /** this connection's id (random), and the other side's connection's, learnt from its first signal */
-  readonly cid = Math.random().toString(36).slice(2, 12);
+  readonly cid: string;
   remoteCid: string | null = null;
 
   onState: (s: LinkState) => void = () => {};
@@ -138,7 +140,7 @@ export class PeerLink {
   private makingOffer = false;
   private ignoreOffer = false;
   private answeredFirst = false;
-  /** a first offer/answer exchange completed on this link */
+  /** a first offer has its answer on this link */
   private negotiated = false;
   private pendingCandidates: RTCIceCandidateInit[] = [];
   /** what cannot wait for the introductions once it opens */
@@ -147,6 +149,7 @@ export class PeerLink {
   private lostTimer: ReturnType<typeof setTimeout> | null = null;
   private connectTimer: ReturnType<typeof setTimeout> | null = null;
   private resendTimer: ReturnType<typeof setInterval> | null = null;
+  private crossedTimer: ReturnType<typeof setTimeout> | null = null;
   private prev: Map<string, { t: number; v: Record<string, number> }> = new Map();
   private closed = false;
   /** keeps video from queuing ahead of sound and MIDI (src/net/guard.ts) */
@@ -172,8 +175,11 @@ export class PeerLink {
     streams: Record<Slot, MediaStream>;
     params: SendParams;
     tuning: OpusTuning;
+    /** it takes the place of one that gave way (`yields`): the other side knows it by this id */
+    cid?: string;
   }) {
     this.id = opts.id;
+    this.cid = opts.cid ?? Math.random().toString(36).slice(2, 12);
     this.initiator = opts.initiator;
     this.polite = opts.selfId < opts.id;
     this.local = { ...opts.tracks };
@@ -232,8 +238,7 @@ export class PeerLink {
           // not supported
         }
       }
-      // by the order of the media sections both sides agree on (the offer's), not by our own list, which also
-      // holds the unused transceivers of an offer we gave up in a collision
+      // by the order of the media sections both sides agree on (the offer's)
       const order = midsOf(pc.remoteDescription?.sdp);
       const at = e.transceiver.mid ? order.indexOf(e.transceiver.mid) : -1;
       const slot = SLOTS[at >= 0 ? at : pc.getTransceivers().indexOf(e.transceiver)];
@@ -257,9 +262,7 @@ export class PeerLink {
       this.connectTimer = null;
       if (!this.everConnected) this.lost();
     }, CONNECT_TIMEOUT_MS);
-    this.resendTimer = setInterval(() => {
-      if (this.pc.signalingState === 'have-local-offer' && !this.makingOffer) this.sendDescription();
-    }, RESEND_OFFER_MS);
+    this.resendTimer = setInterval(() => this.offerAgain(), RESEND_OFFER_MS);
     this.ctl.onmessage = (e) => {
       try {
         const msg = JSON.parse(String(e.data));
@@ -292,6 +295,22 @@ export class PeerLink {
     }
   }
 
+  /** The same offer once more, while it has no answer. */
+  private offerAgain(): void {
+    if (this.pc.signalingState === 'have-local-offer' && !this.makingOffer) this.sendDescription();
+  }
+
+  /**
+   * Both sides called at the same moment, and of two first offers the one of the greater id counts. True: this is the
+   * other one, and gives way to an offer from them. Whoever holds it puts a connection in its place that only answers
+   * (src/app/participants.ts). Not this one with its offer taken back: its four media sections would be left over, and
+   * a browser goes on asking to negotiate those (Chromium: also once they are stopped), an offer every few
+   * milliseconds for the rest of the lesson.
+   */
+  get yields(): boolean {
+    return this.polite && this.initiator && !this.negotiated;
+  }
+
   private sendDescription(): void {
     const d = this.pc.localDescription;
     if (!d) return;
@@ -310,17 +329,32 @@ export class PeerLink {
     try {
       if (data.description) {
         const d = data.description;
+        if (d.type === 'offer' && this.initiator && !this.negotiated) {
+          // both called at once: ours counts, theirs gives way (`yields`)
+          this.crossedTimer ??= setTimeout(() => {
+            this.crossedTimer = null;
+            this.offerAgain();
+          }, CROSSED_AGAIN_MS);
+          return;
+        }
         const collision = d.type === 'offer' && (this.makingOffer || pc.signalingState !== 'stable');
         this.ignoreOffer = !this.polite && collision;
         if (this.ignoreOffer) return;
-        await pc.setRemoteDescription(d);
         if (d.type === 'offer') {
-          // the first negotiation of this link comes from their offer (we answer it, or we gave up our own
-          // offer in a collision): its media sections are the ones to send on
+          await pc.setRemoteDescription(d);
+          // the first negotiation of this link comes from their offer: its media sections are the ones to send on
           if (!this.negotiated) await this.adoptTransceivers(d.sdp);
           await pc.setLocalDescription();
           this.answeredFirst = true;
           this.sendDescription();
+        } else {
+          // (from now on, not once it is applied: an offer that comes meanwhile is their next one)
+          const before = this.negotiated;
+          this.negotiated = true;
+          await pc.setRemoteDescription(d).catch((e) => {
+            this.negotiated = before;
+            throw e;
+          });
         }
         this.negotiated = true;
         for (const c of this.pendingCandidates.splice(0)) await pc.addIceCandidate(c).catch(() => {});
@@ -348,15 +382,6 @@ export class PeerLink {
       const slot = SLOTS[i];
       const t = all.find((x) => x.mid !== null && x.mid === mids[i]) ?? (mids.length ? undefined : all[i]);
       if (!t) continue;
-      const before = this.tx[slot];
-      // ours from an offer given up in a collision: never negotiated, it must not come back in a later offer
-      if (before && before !== t) {
-        try {
-          before.stop();
-        } catch {
-          // already
-        }
-      }
       this.tx[slot] = t;
       t.direction = 'sendrecv';
       await t.sender.replaceTrack(this.local[slot]).catch(() => {});
@@ -559,6 +584,7 @@ export class PeerLink {
     this.clearRecovery();
     if (this.connectTimer) clearTimeout(this.connectTimer);
     if (this.resendTimer) clearInterval(this.resendTimer);
+    if (this.crossedTimer) clearTimeout(this.crossedTimer);
     this.connectTimer = null;
     this.resendTimer = null;
   }

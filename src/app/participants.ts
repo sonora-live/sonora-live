@@ -106,6 +106,8 @@ export interface LinkLike {
   /** this connection's id, and the other side's (from its first signal) */
   readonly cid: string;
   readonly remoteCid: string | null;
+  /** both sides called at once, and it is the one that gives way to an offer from the other side */
+  readonly yields: boolean;
   /** connected and its control channel open */
   healthy(): boolean;
   receiveSignal(d: SignalData): Promise<void>;
@@ -120,8 +122,9 @@ export type Departure = 'left' | 'lost';
 type Timer = unknown;
 
 export interface ParticipantsHost<L extends LinkLike> {
-  /** a new connection to `info` (wired to call linkState / lost / introduced on this module) */
-  createLink(info: MemberInfo, initiator: boolean): Promise<L>;
+  /** a new connection to `info` (wired to call linkState / lost / introduced on this module); `cid`: known to them by
+   * this id, that of the one whose place it takes */
+  createLink(info: MemberInfo, initiator: boolean, cid?: string): Promise<L>;
   /** an offer from someone with no connection yet: may they come in (room rules)? */
   acceptOffer(from: string): boolean;
   /** tell someone something about our connection to them, through the brokers (it may not work, or not exist) */
@@ -275,7 +278,7 @@ export class Participants<L extends LinkLike> {
    * Connect to `info` (once: a connection there or being made is reused). Resolves to the link, or null when it could
    * not be created (a bad relay setting, for one).
    */
-  open(info: MemberInfo, initiator: boolean, opts: { quiet?: boolean } = {}): Promise<L | null> {
+  open(info: MemberInfo, initiator: boolean, opts: { quiet?: boolean; cid?: string } = {}): Promise<L | null> {
     let p = this.people.get(info.id);
     if (p?.link) return Promise.resolve(p.link);
     if (p?.creating) return p.creating;
@@ -308,7 +311,7 @@ export class Participants<L extends LinkLike> {
     }
     this.missing.delete(info.id);
     const record = p;
-    const creating: Promise<L | null> = this.host.createLink(record.info, initiator).then(
+    const creating: Promise<L | null> = this.host.createLink(record.info, initiator, opts.cid).then(
       (link) => {
         // given up meanwhile (they left, we left): this connection is not wanted any more
         if (this.people.get(record.id) !== record || record.creating !== creating) {
@@ -372,6 +375,11 @@ export class Participants<L extends LinkLike> {
         if (!link.everConnected && this.host.now() - p.linkAt > ATTEMPT_MS) p.failures++;
         this.drop(p);
         link = await this.open(p.info, false);
+      } else if (link.yields) {
+        // both called at the same moment, and theirs counts: one that only answers takes the place of ours
+        this.host.log('both called: theirs counts', from.slice(0, 4));
+        this.drop(p);
+        link = await this.open(p.info, false, { cid: link.cid });
       }
     }
     if (!link) {

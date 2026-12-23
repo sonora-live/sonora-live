@@ -2,6 +2,9 @@
 //  - Two connections meet once each has the other's description (they recognise each other by the fingerprint in it).
 //  - Each data channel opens in a task of its own, as the specification has it: when the first one says "open", the
 //    others are still "connecting".
+//  - An offer given up for one from the other side leaves its media sections behind, not negotiated: the connection
+//    asks to negotiate those, as soon as it may. One that is stopped is never offered, and asked for again each time
+//    (Chromium).
 //  - A way that breaks is noticed after 5 s of silence ("disconnected") and given up after 30 s ("failed": from then on
 //    only a new negotiation helps); when it works again before that, so does the connection, and what was sent on a
 //    reliable channel arrives late, not never. A first attempt that finds no way fails after 15 s.
@@ -93,6 +96,9 @@ class FakeChannel {
 
 interface FakeTransceiver {
   mid: string | null;
+  /** both sides know it */
+  agreed: boolean;
+  stopped: boolean;
   direction: string;
   stop(): void;
   receiver: { track: Track; getSynchronizationSources(): [] };
@@ -160,8 +166,13 @@ export class FakeConnection {
   private section(kind: string, mid: string | null): FakeTransceiver {
     const t: FakeTransceiver = {
       mid,
+      agreed: false,
+      stopped: false,
       direction: 'sendrecv',
-      stop() {},
+      stop: () => {
+        t.stopped = true;
+        this.negotiationNeeded();
+      },
       receiver: { track: new Track(kind), getSynchronizationSources: () => [] },
       sender: {
         replaceTrack: async () => {},
@@ -250,9 +261,10 @@ export class FakeConnection {
     const answering = this.signalingState === 'have-remote-offer';
     if (!answering) this.restart = false;
     let n = this.media.filter((t) => t.mid !== null).length;
-    if (!answering) for (const t of this.media) t.mid ??= String(n++);
+    if (!answering) for (const t of this.media) if (!t.stopped) t.mid ??= String(n++);
     this.ours = { type: answering ? 'answer' : 'offer', sdp: this.describe() };
     this.signaling(answering ? 'stable' : 'have-local-offer');
+    if (answering) this.settled();
     this.meet();
   }
 
@@ -262,6 +274,9 @@ export class FakeConnection {
       throw new DOMException('no offer to answer', 'InvalidStateError');
     const first = !this.theirs;
     this.theirs = d;
+    // (our own offer is taken back)
+    if (d.type === 'offer' && this.signalingState === 'have-local-offer')
+      for (const t of this.media) if (!t.agreed) t.mid = null;
     if (d.type === 'offer')
       for (const [, kind, mid] of String(d.sdp).matchAll(/m=(\w+)[^\r]*\r\na=mid:(\S+)/g))
         if (!this.media.some((t) => t.mid === mid)) this.section(kind, mid);
@@ -269,7 +284,14 @@ export class FakeConnection {
     if (first)
       for (const t of this.media)
         if (t.mid !== null) this.ontrack?.({ track: t.receiver.track, transceiver: t, receiver: t.receiver });
+    if (d.type === 'answer') this.settled();
     this.meet();
+  }
+
+  /** An offer has its answer. */
+  private settled(): void {
+    for (const t of this.media) t.agreed = t.mid !== null;
+    this.negotiationNeeded();
   }
 
   restartIce(): void {

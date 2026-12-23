@@ -397,7 +397,7 @@ export class Session {
     this.relayFailed = this.relay.unreachable;
     this.parts = new Participants<PeerLink>(
       {
-        createLink: (info, initiator) => this.connect(info, initiator),
+        createLink: (info, initiator, cid) => this.connect(info, initiator, cid),
         acceptOffer: (from) => {
           // in for one of us is in for all
           if (this.room.expects(from) || this.parts.vouchedFor(from)) return true;
@@ -1011,13 +1011,14 @@ export class Session {
   // =========================================================================================== links
 
   /** A new WebRTC link to `info`, its events routed to the participant (src/app/participants.ts). */
-  private async connect(info: MemberInfo, initiator: boolean): Promise<PeerLink> {
+  private async connect(info: MemberInfo, initiator: boolean, cid?: string): Promise<PeerLink> {
     const servers = await iceServers(settings.peek().turn);
     log('link', initiator ? 'to' : 'from', `${info.name}#${info.id.slice(0, 4)}`);
     const link = new PeerLink({
       id: info.id,
       selfId: this.selfId,
       initiator,
+      cid,
       iceServers: servers,
       tracks: {
         audio: this.media.sentAudio.peek() ?? this.media.audio.peek(),

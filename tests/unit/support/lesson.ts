@@ -65,7 +65,7 @@ export class Person implements Someone {
     this.relay = this.page.run(() => new MqttRelay(BROKERS));
     this.parts = new Participants<PeerLink>(
       {
-        createLink: async (info, initiator) => this.connect(info, initiator),
+        createLink: async (info, initiator, cid) => this.connect(info, initiator, cid),
         acceptOffer: (from) => {
           if (this.room.expects(from) || this.parts.vouchedFor(from)) return true;
           const others = this.parts.members().filter((m) => m.id !== from).length;
@@ -119,11 +119,12 @@ export class Person implements Someone {
     return { id: this.name, name: this.name, role: 'player', since: this.since };
   }
 
-  private connect(info: MemberInfo, initiator: boolean): PeerLink {
+  private connect(info: MemberInfo, initiator: boolean, cid?: string): PeerLink {
     const link = new PeerLink({
       id: info.id,
       selfId: this.name,
       initiator,
+      cid,
       iceServers: [],
       tracks: { audio: null, video: null, extra: null, screenAudio: null },
       streams: {} as PeerLink['streams'],

@@ -21,6 +21,7 @@ class FakeLink implements LinkLike {
   remoteFingerprint: string | null = null;
   readonly cid = `c${++cids}`;
   remoteCid: string | null = null;
+  yields = false;
   closed = false;
   ok = false;
   restarts = 0;
