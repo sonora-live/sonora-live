@@ -97,8 +97,8 @@ one thing that is open. `closeAll()` when the lesson is left.
 - **The echo canceller's search for the delay** (`aec-core.ts`) and the other audio worklets: plain numbers, looked at
   once per block. A tagged union would allocate on the audio thread, where a late block is a hole in the sound. The
   states that matter are drawn at the top of the file: idle and running, and what is known of the echo (`new`, `known`,
-  `held` while someone plays here; only then is another filter on trial, `trial`, and only then can the echo have gone
-  another way unnoticed, `moved`).
+  `held` while someone plays here; only then is another filter on trial, `trial`, only then can the echo have gone
+  another way unnoticed, `moved`, and only then can it rest on little, `faint`, and turn out to be a mistake).
 - **A WebRTC negotiation** (`makingOffer`, `ignoreOffer`, `polite` in `peer.ts`): the "perfect negotiation" pattern under
   the names it has in the standard. The state is the browser's (`signalingState`); a second one beside it would lie.
 - **The piano's voices** (`piano.ts`: key down, sostenuto, half damped, releasing): they are independent of each other,

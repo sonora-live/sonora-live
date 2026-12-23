@@ -185,6 +185,7 @@ struct SpeexEchoState_ {
 
    /* Sonora Live: see speex_echo_hold() and speex_echo_levels() */
    int hold;
+   float heard;  /* the far end's energy, at its loudest within the filter's length */
    float level[7];
    float *proof; /* a copy of W, on trial: what it would leave is measured, nobody hears it */
    float *trial; /* room to work */
@@ -594,6 +595,7 @@ EXPORT void speex_echo_state_reset(SpeexEchoState *st)
    st->play_buf_pos = PLAYBACK_DELAY*st->frame_size;
    st->play_buf_started = 0;
    st->hold = 0; /* Sonora Live */
+   st->heard = 0;
 
 }
 
@@ -1225,9 +1227,14 @@ EXPORT void speex_echo_cancellation(SpeexEchoState *st, const float *in, const f
       /* Temporary adaption rate if filter is not yet adapted enough */
       spx_word16_t adapt_rate=0;
 
-      if (Sxx > SHR32(MULT16_16(N, 1000),6))
+      /* Sonora Live: not from the far end's energy now, but from what the filter still has of it. The echo of a click (a
+         metronome) comes when the click is over: nothing was learned from it, for as long as it went on. */
+      st->heard *= 1 - 2.f/M;
+      if (st->heard < Sxx)
+         st->heard = Sxx;
+      if (st->heard > SHR32(MULT16_16(N, 1000),6))
       {
-         tmp32 = MULT16_32_Q15(QCONST16(.25f, 15), Sxx);
+         tmp32 = MULT16_32_Q15(QCONST16(.25f, 15), st->heard);
 #ifdef FIXED_POINT
          if (tmp32 > SHR32(See,2))
             tmp32 = SHR32(See,2);

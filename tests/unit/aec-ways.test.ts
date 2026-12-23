@@ -6,6 +6,7 @@ import { EchoStage, FRAME } from '../../src/media/aec-core.ts';
 import {
   db,
   echoOf,
+  clicks,
   held,
   hiss,
   keeps,
@@ -81,6 +82,34 @@ describe('the echo comes by another way', () => {
     const near = sum(piece(36, { up: 5, late: 0.24, from: 5, to: 19, gain: 0.1 }), piece(36, { late: 0.02, from: 27 }));
     const muted = echoOf(far, 50, 0.2).map((v, i) => (i > 9 * SR && i < 19 * SR ? 0 : v));
     expect(keeps(together(far, near, muted).out, near, 27.5, 35)).toBeGreaterThan(-2);
+  });
+
+  it('the phone is laid down elsewhere, and nobody plays: the echo is taken out as well as before', () => {
+    // (the room answers otherwise, the speaker is as near as it was: that is more echo than usual, and nobody playing)
+    for (const who of [7919, 5, 2_477_053]) {
+      play(who);
+      const far = piece(21);
+      const direct = echoOf(far, 50, 0.3);
+      const [here, there] = [echoOf(far, 63, 0.2), echoOf(far, 71, -0.2)];
+      const echo = direct.map((v, i) => v + (i < 14 * SR ? here[i] : there[i]));
+      const { removed } = together(far, nothing(far), echo);
+      expect(removed(10, 14), `performance ${who}, before`).toBeGreaterThan(9);
+      expect(removed(18, 20), `performance ${who}, soon after`).toBeGreaterThan(9);
+    }
+  });
+
+  it('the metronome on speakers: its clicks are taken out of the microphone', () => {
+    // (they are over before their echo is heard, and it learned only while they sounded: nothing, for a minute)
+    for (const [bpm, ms] of [
+      [60, 60],
+      [60, 90],
+      [100, 60],
+    ]) {
+      const far = clicks(42, bpm);
+      const { removed } = together(far, nothing(far), echoOf(far, ms, 0.3));
+      expect(removed(10, 20), `${bpm} a minute, ${ms} ms`).toBeGreaterThan(5);
+      expect(removed(30, 40), `${bpm} a minute, ${ms} ms`).toBeGreaterThan(12);
+    }
   });
 
   it('the volume is turned up: that is no one playing here, the louder echo is taken out within seconds', () => {

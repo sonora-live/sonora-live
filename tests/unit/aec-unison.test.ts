@@ -44,6 +44,24 @@ describe('the student plays what the teacher plays, or while they do', () => {
       expect(removed(22.5, 24.5)).toBeGreaterThan(8);
     });
 
+  // (a phone: its speaker is as near to its microphone as the piano is. Up to 25 dB were lost, for more than half of the
+  // time: what is no louder than the echo can be was taken for echo)
+  for (const [who, volume] of [
+    [7919, 0.1],
+    [7919, 0.3],
+    [2_477_053, 0.3],
+    [1_242_486, 0.3],
+    [7919, 0.45],
+  ])
+    it(`the speaker is as loud as the student, who plays along: they keep their piano (${who}, ${volume})`, () => {
+      play(who);
+      const far = piece(25);
+      const near = piece(25, { late: 0.02, from: 10, to: 22, gain: 0.15 });
+      const { out, removed } = together(far, near, echoOf(far, 50, volume));
+      expect(keeps(out, near, 10.5, 21.5)).toBeGreaterThan(-3);
+      expect(removed(22.5, 24.5)).toBeGreaterThan(8);
+    });
+
   it('a slow piece in unison, both pianos in tune: the student keeps their piano, the echo is not made louder', () => {
     // (a chord held for two seconds was taken for eight proofs that the volume had changed)
     for (const who of [9, 15]) {

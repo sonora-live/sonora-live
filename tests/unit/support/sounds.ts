@@ -48,6 +48,22 @@ export function drums(seconds: number, bpm: number, human: number): Float32Array
   return x;
 }
 
+/** The metronome, as src/media/clicks.ts makes it at the volume it starts with. */
+export function clicks(seconds: number, bpm: number): Float32Array {
+  const x = new Float32Array(seconds * SR);
+  for (let k = 0, t = 0.2; t < seconds - 0.2; k++, t += 60 / bpm) {
+    const [hz, g] = k % 4 ? [1175, 0.8] : [1760, 1];
+    const at = Math.round(t * SR);
+    for (let i = 0; i < 0.06 * SR; i++) {
+      const s = i / SR;
+      const w = 2 * Math.PI * hz * s;
+      const body = Math.sin(w) * Math.exp(-s / 0.012) + 0.35 * Math.sin(2 * w) * Math.exp(-s / 0.006);
+      x[at + i] = 0.27 * g * (body + 0.5 * rnd() * Math.exp(-s / 0.0015)) * Math.min(1, s / 0.001);
+    }
+  }
+  return x;
+}
+
 /** What the microphone hears of `x`, `ms` later (or by a way that changes during the lesson). */
 export const echoOf = (x: Float32Array, ms: number | ((t: number) => number), gain: number) => {
   const y = new Float32Array(x.length);
