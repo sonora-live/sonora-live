@@ -95,15 +95,15 @@ const FAR_MS = 50;
  * single one believed, the clicks went back and forth by up to 25 ms on an ordinary Wi-Fi.)
  */
 export class Reports {
-  private about = -1;
+  private about = '';
   private last: { ahead: number; way: number }[] = [];
 
   /**
-   * A report about version `about` of the state: when it arrived, the timeline here was `ahead` ms past what it says; its
-   * way here takes `way` ms, as far as is known. How much too early the timeline here is (ms; negative: too late), or 0
-   * when that is `within` the wobble.
+   * A report about the state `about` (which change of it): when it arrived, the timeline here was `ahead` ms past what
+   * it says; its way here takes `way` ms, as far as is known. How much too early the timeline here is (ms; negative: too
+   * late), or 0 when that is `within` the wobble.
    */
-  take(about: number, ahead: number, way: number, within: number): number {
+  take(about: string, ahead: number, way: number, within: number): number {
     if (about !== this.about) this.last = [];
     this.about = about;
     this.last.push({ ahead, way });

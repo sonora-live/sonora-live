@@ -159,7 +159,7 @@ export class Score {
 
   /** One tap closes it, and takes everyone's writing with it: whoever did it can take it back for a moment. */
   private offerBack({ score, ink }: { score: Open; ink: Ink[] }): void {
-    const { ver } = this.shared.peek();
+    const closed = this.state.which;
     toast({
       kind: 'info',
       title: t('The score was closed, with what was written on it'),
@@ -168,7 +168,7 @@ export class Score {
         label: t('Undo'),
         run: () => {
           // something else was opened (or closed) since: that stays
-          if (this.shared.peek().ver !== ver || !this.canControl) return;
+          if (this.state.which !== closed || !this.canControl) return;
           this.resetInk();
           this.files.want(score.id);
           this.state.change(score);

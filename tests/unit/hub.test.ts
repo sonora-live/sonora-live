@@ -136,7 +136,7 @@ describe('two others play on this side’s instrument', () => {
       for (const m of sent) st.apply(m);
       return { notes: st.held(0), pedal: st.pedals[0] };
     };
-    return { hub, anna: who('anna'), ben: who('ben'), held };
+    return { hub, sent, anna: who('anna'), ben: who('ben'), held };
   };
 
   it('one lifts the pedal or the key: what the other holds stays down, until they let go as well', () => {
@@ -151,6 +151,17 @@ describe('two others play on this side’s instrument', () => {
     anna([0x80, 60, 0]);
     anna([0xb0, 64, 0]);
     expect(held()).toEqual({ notes: [], pedal: 30 });
+  });
+
+  it('both strike the same key: an instrument that counts its note-ons is not left sounding', () => {
+    const { sent, anna, ben, held } = two();
+    for (const play of [anna, ben]) play([0x90, 60, 90]);
+    // struck again, not left out
+    expect(held().notes).toEqual([60]);
+    for (const play of [anna, ben]) play([0x80, 60, 0]);
+    const ons = sent.filter((m) => m[0] === 0x90 && m[2] > 0).length;
+    const offs = sent.filter((m) => m[0] === 0x80 || (m[0] === 0x90 && m[2] === 0)).length;
+    expect([ons, offs]).toEqual([2, 2]);
   });
 
   it('one leaves, or lets all notes go: only theirs stop', () => {

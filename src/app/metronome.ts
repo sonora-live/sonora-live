@@ -201,10 +201,13 @@ export class Metronome {
     if (way === null || !(Math.abs(beat) < MAX_BEAT) || now < s.anchor) return;
     const tl = timeline(s);
     const here = timelinePos(tl, now);
-    const off = this.reports.take(s.ver, ((here - beat) / tl.rate) * 1000, way, FOLLOW_MS);
+    const off = this.reports.take(this.state.which, ((here - beat) / tl.rate) * 1000, way, FOLLOW_MS);
     if (!off) return;
     const { pos, anchor } = putOff(tl, off, here - (off / 1000) * tl.rate, now);
     this.state.settle({ beat: pos, anchor });
+    // not a little, but by a click or more (their laptop slept, and its clock with it): begun again from there, or it would
+    // be silent for as long as they slept
+    if ((Math.abs(off) / 1000) * tl.rate * s.sub > 0.5) this.follow(s);
   }
 
   /** Someone joined or connected again: they get where it is. */

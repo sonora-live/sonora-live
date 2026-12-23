@@ -112,8 +112,8 @@ export class BackingTrack {
   /** this side hears the track this much after the reference (ms) */
   readonly delay;
 
-  /** the version of the shared state the player's schedule follows (-1: none) */
-  private plannedVer = -1;
+  /** which change of the transport the player was last given ('': none) */
+  private planned = '';
   private readonly reports = new Reports();
   private timer: ReturnType<typeof setInterval> | null = null;
   /** the count-in's clicks */
@@ -356,7 +356,7 @@ export class BackingTrack {
     const now = performance.now();
     const tl = this.timeline(s);
     const ahead = (past(timelinePos(tl, now), pos, s.loop) / s.rate) * 1000;
-    const off = this.reports.take(s.ver, ahead, way, FOLLOW_MS);
+    const off = this.reports.take(this.state.which, ahead, way, FOLLOW_MS);
     if (off) this.state.settle(putOff(tl, off, pos + (way / 1000) * s.rate, now));
   }
 
@@ -439,7 +439,7 @@ export class BackingTrack {
 
   private closed(): void {
     this.clicks?.cancel();
-    this.plannedVer = -1;
+    this.planned = '';
     this.position.value = 0;
     this.sounding.value = false;
     if (this.timer) clearInterval(this.timer);
@@ -480,7 +480,7 @@ export class BackingTrack {
     if (!s.playing || target.ended) {
       p.stop();
       this.clicks?.cancel();
-      this.plannedVer = -1;
+      this.planned = '';
       this.sounding.value = false;
       this.position.value = target.pos;
       // at the end: everyone stops by themselves, at the start of the next play
@@ -490,7 +490,7 @@ export class BackingTrack {
     const heard = p.positionAt(now);
     const cur = p.current;
     // a command (play, seek, speed, key, loop): scheduled as soon as the player can, on the timeline
-    if (!cur || heard === null || this.plannedVer !== s.ver) {
+    if (!cur || heard === null || this.planned !== this.state.which) {
       this.position.value = target.pos;
       return this.plan(p, s, delay);
     }
@@ -516,10 +516,11 @@ export class BackingTrack {
     const now = performance.now();
     const at = Math.max(p.earliest(), now + localTarget(tl, now, delay).wait);
     p.play(at, localTarget(tl, at, delay).pos, s.rate, s.semis, s.loop);
-    this.plannedVer = s.ver;
+    this.planned = this.state.which;
     this.sounding.value = true;
     this.clicks?.cancel();
-    if (s.countIn) this.countIn(s.countIn, at);
+    // (whoever comes in the middle of the piece has nothing to count in)
+    if (s.countIn && localTarget(tl, now, delay).wait > 0) this.countIn(s.countIn, at);
   }
 
   /** The count-in's clicks, heard here before the track starts at `at` (those still ahead). */

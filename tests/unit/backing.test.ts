@@ -93,7 +93,7 @@ describe('the reports of the one it is in time with', () => {
     let moves = 0;
     return {
       hears(late: number, way = 20) {
-        const by = reports.take(1, off + 20 + late, way, 8);
+        const by = reports.take('a', off + 20 + late, way, 8);
         if (by) moves++;
         off -= by;
         return Math.round(off);
@@ -135,8 +135,8 @@ describe('the reports of the one it is in time with', () => {
 
   it('a version that was changed is another timeline: what was reported before says nothing', () => {
     const reports = new Reports();
-    for (let i = 0; i < 8; i++) reports.take(1, 20, 20, 8);
-    expect(reports.take(2, -100, 20, 8)).toBe(-120);
+    for (let i = 0; i < 8; i++) reports.take('a', 20, 20, 8);
+    expect(reports.take('b', -100, 20, 8)).toBe(-120);
   });
 
   it('the timeline is put off in a loop too, and never waits for its start again', () => {

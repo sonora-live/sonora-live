@@ -142,6 +142,12 @@ export class SharedState<T extends object> {
     return Number(msg.ver) === this.now.peek().ver;
   }
 
+  /** Which change it is as it is now: two people who change it at the same moment give it the same number. */
+  get which(): string {
+    const { ver, by, run } = this.now.peek();
+    return `${ver} ${by} ${run ?? 0}`;
+  }
+
   /** The name of someone here ('' : this side itself, or someone who left). */
   nameOf(id: string): string {
     return this.host.peers().find((p) => p.id === id)?.info.name ?? '';

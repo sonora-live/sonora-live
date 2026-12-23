@@ -142,6 +142,25 @@ describe('in time with the teacher, whose reports come over an ordinary Wi-Fi', 
     expect(off.filter((x) => Math.abs(x) > 2).length).toBeLessThan(5);
   });
 
+  it('they go on soon after the teacher’s laptop has slept', async () => {
+    h.latency = 20;
+    m = new Metronome(student);
+    const say = (t: string, more: object) => m.onControl('teacher', { t, ver: 1, by: 'teacher', run: 1, ...more });
+    say('mt', { running: true, beat: 0, lead: 0, bpm: 120, beats: 4, sub: 1, accent: true, ref: 'teacher' });
+    const reports = async (from: number) => {
+      for (let i = 1; i <= 10; i++) {
+        await wait(2000);
+        say('mt-at', { beat: from + i * 4 });
+      }
+    };
+    await reports(0);
+    // (their clock stood still meanwhile: they are 80 beats behind)
+    await wait(40_000);
+    h.clicks.length = 0;
+    await reports(40);
+    expect(heard().length).toBeGreaterThan(30);
+  });
+
   it('and when their beat has to be followed again and again, none is left out, and none comes twice', async () => {
     // (one that had been a moment too far ahead to be given, and then was a moment too early)
     for (const [bpm, sub] of [

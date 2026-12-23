@@ -195,8 +195,9 @@ export class MidiHub {
   }
 
   /**
-   * One instrument plays for all of them: a key comes up when the last one lets it go, and a pedal is as deep as the
-   * deepest foot. (Two students on the teacher's piano cut each other's notes off, and lifted each other's pedal.)
+   * One instrument plays for all of them: a key comes up when the last one lets it go (and for a moment when another one
+   * strikes it: some instruments sound a note as often as it was struck, until each is let go), and a pedal is as deep as
+   * the deepest foot. (Two students on the teacher's piano cut each other's notes off, and lifted each other's pedal.)
    * `played` already has what this message does to its player's hands.
    */
   private together(m: MidiBytes): void {
@@ -213,6 +214,9 @@ export class MidiHub {
     const pedal = type === 0xb0 ? PEDAL_CC.indexOf(m[1]) : -1;
     if (type === 0x80 || (type === 0x90 && m[2] === 0)) {
       if (!held(m[1])) this.toInstrument(m);
+    } else if (type === 0x90) {
+      if (this.sounding.notes[ch * 128 + m[1]]) this.toInstrument([0x80 | ch, m[1], 64]);
+      this.toInstrument(m);
     } else if (pedal >= 0) this.toInstrument([m[0], m[1], most((hands, c) => hands.pedals[c * 3 + pedal])]);
     // (all notes off: theirs)
     else if (type === 0xb0 && most((hands, c) => hands.held(c).length))

@@ -64,7 +64,7 @@ vi.mock('../../src/media/clicks.ts', () => ({
 }));
 vi.mock('../../src/media/stretch.ts', () => ({
   StretchPlayer: class P {
-    seg: { at: number; input: number; rate: number } | null = null;
+    seg: { at: number; input: number; rate: number; semis: number } | null = null;
     duration = 240;
     static async create(_ctx: unknown, data: ArrayBuffer) {
       if (h.opening) await new Promise((r) => setTimeout(r, h.opening));
@@ -88,8 +88,8 @@ vi.mock('../../src/media/stretch.ts', () => ({
       if (!s) return null;
       return perf < s.at ? s.input : s.input + ((perf - s.at) / 1000) * s.rate;
     }
-    play(at: number, input: number, rate: number) {
-      this.seg = { at, input, rate };
+    play(at: number, input: number, rate: number, semis = 0) {
+      this.seg = { at, input, rate, semis };
     }
     stop() {
       this.seg = null;
@@ -657,6 +657,44 @@ describe('in time', () => {
     expect(videoAt(s)).toBeLessThan(5);
     s.video.onControl('teacher', { t: 'yt-at', id: 'dQw4w9WgXcQ', ver, pos: 100 });
     expect(videoAt(s)).toBeCloseTo(100.01, 1);
+  });
+
+  it('two who choose a key at the same moment, or cut off from each other, hear the one on the screen', async () => {
+    type Player = { files: { doc: { peek(): { current: { semis: number } | null } | null } } };
+    const heard = (p: Person) => (p.backing as unknown as Player).files.doc.peek()?.current?.semis;
+    for (const cut of [false, true]) {
+      const [teacher, student] = [w.join(`ana${cut}`), w.join(`ben${cut}`)];
+      await teacher.backing.load(track());
+      await wait(1000);
+      student.backing.play();
+      await wait(5000);
+      if (cut) w.drop(teacher.id, student.id);
+      teacher.backing.setSemitones(1);
+      student.backing.setSemitones(-2);
+      await wait(2000);
+      if (cut) w.repair(teacher.id, student.id);
+      await wait(20_000);
+      const { semis } = teacher.backing.shared.peek();
+      expect(student.backing.shared.peek().semis).toBe(semis);
+      expect([heard(teacher), heard(student)]).toEqual([semis, semis]);
+      w.end();
+      w = new Lesson();
+    }
+  });
+
+  it('whoever comes in the middle of a fast piece hears no click of its count-in', async () => {
+    metronome({ countIn: true, bpm: 200, beats: 4 });
+    h.soon = 400;
+    const ana = w.join('ana');
+    await ana.backing.load(track());
+    await wait(1000);
+    ana.backing.play();
+    await wait(30_000);
+    expect(h.voices.flatMap((v) => v.log).length).toBeGreaterThan(0);
+    const before = h.voices.length;
+    w.join('ben');
+    await wait(5000);
+    expect(h.voices.slice(before).flatMap((v) => v.log)).toEqual([]);
   });
 
   it('after a slow count-in the track starts at the same moment on both sides', async () => {
