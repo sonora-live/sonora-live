@@ -1,6 +1,5 @@
 // What every lesson in one test process stands on: the clock that only moves when told, the brokers and the direct
-// paths between pages, random numbers that come again, and the people. lesson.ts puts the network modules on it,
-// app.ts the whole session.
+// paths between pages, random numbers that come again, and the people. app.ts puts the whole session on it.
 //
 // Without Web Crypto here (its work happens outside this clock) the room's messages are not encrypted; the
 // encryption is covered in room.test.ts.

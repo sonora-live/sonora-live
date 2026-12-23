@@ -10,8 +10,8 @@
 //
 // (Whatever takes time on this clock is not awaited, but waited for with until() or pass().)
 //
-// For what the session does with the lesson's parts (nothing left on after leaving, nothing sent twice). How
-// connections are made and repaired is quicker to follow in lesson.ts, and what is heard or drawn needs a browser.
+// For what the session does with the lesson's parts (nothing left on after leaving, nothing sent twice). What is heard
+// or drawn needs a browser.
 
 import { vi } from 'vitest';
 import type { Session } from '../../../src/app/session.ts';
