@@ -7,7 +7,7 @@ import { Circle, Download, Square, Trash2, TriangleAlert, X } from 'lucide-preac
 import { session } from '../app/session.ts';
 import { settings, update } from '../app/settings.ts';
 import { fileName } from '../app/recorder.ts';
-import { t, when } from '../app/i18n.ts';
+import { lang, t, when } from '../app/i18n.ts';
 import { Seg, ToggleRow } from './common.tsx';
 import { menu } from './state.ts';
 import { HeldNote } from './Host.tsx';
@@ -23,9 +23,17 @@ export function clock(ms: number): string {
 }
 
 export function size(bytes: number): string {
-  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
-  if (bytes >= 1e6) return `${Math.round(bytes / 1e6)} MB`;
-  return `${Math.max(1, Math.round(bytes / 1e3))} kB`;
+  // (1.2 GB; in French, 1,2 Go)
+  const text = (n: number, unit: 'gigabyte' | 'megabyte' | 'kilobyte', digits = 0) =>
+    new Intl.NumberFormat(lang.value, {
+      style: 'unit',
+      unit,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    }).format(n);
+  if (bytes >= 1e9) return text(bytes / 1e9, 'gigabyte', 1);
+  if (bytes >= 1e6) return text(bytes / 1e6, 'megabyte');
+  return text(Math.max(1, bytes / 1e3), 'kilobyte');
 }
 
 /** what the top bar shows: this side recording, or the others who are */

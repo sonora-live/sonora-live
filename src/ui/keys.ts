@@ -30,11 +30,53 @@ export function typesText(t: EventTarget | null): boolean {
   return false;
 }
 
+/** whoever has not typed for this long has seen that the text is gone (ms) */
+const PAUSE_MS = 1000;
+
+/** Which keys are the rest of a word whose text was taken from under one's fingers (someone else turns the page one
+ * writes on, or closes the score): they are no shortcuts, and no notes. Told of every key first. */
+export class LeftOver {
+  /** the last text a key went into, and when */
+  private written: { field: Node; at: number } | null = null;
+  private is: Event | null = null;
+
+  key(e: KeyboardEvent, on = pressedIn(e)): void {
+    if (e.key === 'Enter' || e.key === 'Escape' || e.key === 'Tab') this.written = null;
+    else if (typesText(on)) this.written = { field: on as Node, at: e.timeStamp };
+    // (nothing else has the keys: whoever closed it themselves is on a button now)
+    else if (this.written && !this.written.field.isConnected && on === document.body) {
+      const goesOn = e.timeStamp - this.written.at < PAUSE_MS;
+      this.written = goesOn ? { ...this.written, at: e.timeStamp } : null;
+      this.is = goesOn ? e : null;
+    }
+  }
+
+  /** they looked at the screen, and go on elsewhere */
+  pressed(): void {
+    this.written = null;
+  }
+
+  has(e: Event): boolean {
+    return this.is === e;
+  }
+}
+const leftOver = new LeftOver();
+/** `e` is the rest of a word written in a text that is gone. */
+export const isLeftOver = (e: KeyboardEvent): boolean => leftOver.has(e);
+
 let tabbing = false;
 let tabbed: EventTarget | null = null;
 if (typeof window !== 'undefined') {
-  window.addEventListener('keydown', (e) => (tabbing = e.key === 'Tab'), true);
-  window.addEventListener('pointerdown', () => (tabbing = false), true);
+  const down = (e: KeyboardEvent) => {
+    tabbing = e.key === 'Tab';
+    leftOver.key(e);
+  };
+  const pressed = () => {
+    tabbing = false;
+    leftOver.pressed();
+  };
+  window.addEventListener('keydown', down, true);
+  window.addEventListener('pointerdown', pressed, true);
   window.addEventListener('focusin', (e) => (tabbed = tabbing ? e.target : null), true);
 }
 

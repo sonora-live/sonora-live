@@ -564,6 +564,7 @@ a:hover {
   font-size: 25px;
   line-height: 1;
   letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 
 .brand-word em {
@@ -605,10 +606,6 @@ a:hover {
   .lang-code {
     display: inline;
   }
-}
-
-.lobby-top .brand-word {
-  white-space: nowrap;
 }
 
 @media (max-width: 350px) {
@@ -3758,7 +3755,7 @@ emoji-picker {
 }
 
 /* (upright, or with the keyboard out: a small phone on its side has no height for a row of pictures) */
-@media (max-width: 640px) and (max-aspect-ratio: 5/4) {
+@media (max-width: 640px) and (max-aspect-ratio: 7/5) {
   .stage.with-score {
     grid-template-columns: 1fr;
     /* the cameras in a row above (none: no row), the score or video below */
@@ -5065,7 +5062,7 @@ button.chip-btn:hover {
 }
 
 /* a short phone: the invitation makes room for one's own picture below it, which would lie on its button */
-@media (max-width: 640px) and (max-height: 700px) and (min-height: 481px) {
+@media (max-width: 640px) and (max-height: 700px) and (max-aspect-ratio: 7/5) {
   .waiting {
     align-self: start;
     padding: 16px 18px;
@@ -5077,11 +5074,26 @@ button.chip-btn:hover {
   }
 }
 
+/* what does not fit beside its name goes below it */
+@media (max-width: 375px) {
+  .sp-row {
+    flex-wrap: wrap;
+  }
+}
+
 /* the narrowest phones */
 @media (max-width: 350px) {
   .seg button {
     padding: 0 2px;
     font-size: 12px;
+  }
+
+  .music-chip {
+    padding: 0 6px;
+  }
+
+  emoji-picker {
+    --num-columns: 7;
   }
 }
 
@@ -5095,9 +5107,10 @@ button.chip-btn:hover {
   }
 }
 
-/* ---------------------------------------------------------------------------- a phone held sideways */
+/* ---------------------------------------------------------- a phone held sideways, or a small one upright */
 
-@media (max-height: 480px) {
+/* (the same words are in state.ts: `smallScreen`) */
+@media (max-height: 480px), (max-width: 640px) and (max-height: 600px) {
   /* the bars above and below take as little as a finger needs */
   .topbar {
     padding-top: calc(5px + var(--safe-t));
@@ -5128,9 +5141,9 @@ button.chip-btn:hover {
     border-radius: var(--r-lg);
   }
 
-  /* the open tool lies over the lower part of the picture or the score instead of pressing them flat (not over a video
-     from YouTube, which nothing may cover) */
-  .room:not(:has(.yt)) > .music {
+  /* the open tool lies over the lower part of the score instead of pressing it flat (not over a video from YouTube,
+     which nothing may cover) */
+  .room:has(.with-score):not(:has(.yt)) > .music {
     grid-area: stage;
     align-self: end;
     z-index: 20;
@@ -5158,13 +5171,31 @@ button.chip-btn:hover {
   }
 }
 
-@media (max-height: 480px) and (min-aspect-ratio: 5/4) {
+@media (max-height: 480px) {
+  /* (over whoever plays, too: beside it they would be a strip) */
+  .room:not(:has(.yt)) > .music {
+    grid-area: stage;
+    align-self: end;
+    z-index: 20;
+    max-height: calc(100% - 8px);
+    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.5);
+  }
+}
+
+@media (max-height: 480px) and (min-aspect-ratio: 7/5) {
   .room:not(:has(.yt)) > .stage.with-score .tiles {
     padding-bottom: var(--music-h, 0);
   }
 
   emoji-picker {
+    --num-columns: 11;
+    width: 446px;
+  }
+}
+
+@media (max-height: 480px) and (min-width: 632px) {
+  emoji-picker {
     --num-columns: 14;
-    width: min(600px, calc(100vw - 32px));
+    width: 600px;
   }
 }

@@ -10,7 +10,7 @@ import { session } from '../app/session.ts';
 import { settings, updateMidi } from '../app/settings.ts';
 import { isTouch } from '../app/platform.ts';
 import { KeyPointers, type Touch } from './key-pointers.ts';
-import { pressedIn, pressedWithSpace, typesText } from './keys.ts';
+import { isLeftOver, pressedIn, pressedWithSpace, typesText } from './keys.ts';
 import { takesTouches } from './common.tsx';
 import { ALL, around, HIGH, layout, LOW, shift, start, whitesFor } from './keys-layout.ts';
 import { lang, t, type Lang } from '../app/i18n.ts';
@@ -112,7 +112,7 @@ export function PianoKeys({ onClose }: { onClose: () => void }) {
     const down = (e: KeyboardEvent) => {
       // (on a Mac, a key let go while Command is down is not told to anyone)
       if (e.key === 'Meta') return blur();
-      if (e.metaKey || e.ctrlKey || e.altKey || typesText(pressedIn(e))) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || typesText(pressedIn(e)) || isLeftOver(e)) return;
       if (e.code === 'Space' && pressedWithSpace(pressedIn(e))) return;
       if (e.repeat) {
         // held: no new note, and still not a list's letter

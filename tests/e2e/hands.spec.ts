@@ -67,7 +67,7 @@ async function fingers(p: Page) {
 /** what the tests take from the page */
 interface Page_ {
   sonora: {
-    metronome: { start(): void; stop(): void; shared: { value: { running: boolean } } };
+    metronome: { start(): void; stop(): void; shared: { value: { running: boolean; bpm: number } } };
     midi: { lastLocal: { value: number } };
     peers: { value: { id: string }[] };
   };
@@ -167,6 +167,48 @@ test('a small phone held sideways: the score has the height, not a row of pictur
   await p.keyboard.type('rit.');
   await p.keyboard.press('Enter');
   await expect(p.getByTestId('music')).toBeVisible();
+});
+
+test('a phone upright with a score open, and the other one starts the metronome: another tempo can be typed', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'phones are only to be had in Chromium');
+  const p = await withScore(browser, 360, 670);
+  await p.getByRole('button', { name: 'Hide the music tools' }).click();
+  await p.evaluate(() => (window as unknown as Page_).sonora.metronome.start());
+  const tempo = p.getByRole('spinbutton', { name: 'Tempo' });
+  await tempo.tap();
+  // (the keyboard comes out: the page is as low as that of a phone held sideways)
+  await p.setViewportSize({ width: 360, height: 400 });
+  await p.waitForTimeout(300);
+  await expect(tempo).toBeFocused();
+  await p.keyboard.press('Control+A');
+  await p.keyboard.type('96');
+  await p.keyboard.press('Enter');
+  await p.setViewportSize({ width: 360, height: 670 });
+  await expect(tempo).toHaveValue('96');
+  expect(await p.evaluate(() => (window as unknown as Page_).sonora.metronome.shared.value.bpm)).toBe(96);
+  // a small one: the metronome is started, and the notes keep their place
+  await p.getByRole('button', { name: 'Hide the music tools' }).click();
+  await p.evaluate(() => (window as unknown as Page_).sonora.metronome.stop());
+  await p.setViewportSize({ width: 375, height: 553 });
+  await p.evaluate(() => (window as unknown as Page_).sonora.metronome.start());
+  await p.waitForTimeout(300);
+  await expect(p.getByTestId('music')).toHaveCount(0);
+  expect(await p.evaluate(() => document.querySelector('.score-scroll')!.clientHeight)).toBeGreaterThan(250);
+});
+
+test('the link of another lesson, opened where one was left: that lesson’s first page', async ({ browser }) => {
+  const p = await person(browser, 'Clara', 'teacher');
+  await enter(p);
+  // (Firefox would stop at every picture on the way to the buttons)
+  expect(await p.evaluate(() => [...document.querySelectorAll('video')].every((v) => v.tabIndex === -1))).toBe(true);
+  await p.getByRole('button', { name: 'Leave' }).click();
+  await expect(p.getByRole('button', { name: 'Rejoin' })).toBeVisible();
+  await p.evaluate(() => (location.hash = '#ABC234'));
+  await expect(p.locator('.join-card')).toBeVisible();
+  await expect(p.getByRole('button', { name: 'Rejoin' })).toHaveCount(0);
 });
 
 test('the page is turned by the other one while a word is written on it: the rest of the word is no shortcut', async ({

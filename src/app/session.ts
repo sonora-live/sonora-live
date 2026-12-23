@@ -523,6 +523,8 @@ export class Session {
       if (c && this.lentBy) return location.reload();
       if (this.phase.peek() !== 'room') {
         if (!c) return;
+        // (not "You left the lesson" any more: that was another one)
+        if (this.phase.peek() === 'left') return this.toLobby(c);
         this.code.value = c;
         this.fresh.value = false;
         setTitleRoom(c);

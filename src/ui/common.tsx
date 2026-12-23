@@ -194,6 +194,8 @@ export function VideoView(props: {
       autoplay
       playsInline
       muted
+      // (Firefox stops at every picture with the Tab key)
+      tabIndex={-1}
       disablePictureInPicture={false}
       onResize={(e) => {
         const v = e.currentTarget as HTMLVideoElement;

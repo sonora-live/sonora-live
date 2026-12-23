@@ -1,7 +1,7 @@
 // The keys of the screen, as someone plays them: with the mouse, with fingers, and with the letters of a keyboard.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { KeyPointers } from '../../src/ui/key-pointers.ts';
-import { letterOf, pressedIn, typesText } from '../../src/ui/keys.ts';
+import { LeftOver, letterOf, pressedIn, typesText } from '../../src/ui/keys.ts';
 import { ALL, around, layout, shift, start, whitesFor } from '../../src/ui/keys-layout.ts';
 
 /** what sounds, and everything that was asked of the piano */
@@ -168,5 +168,45 @@ describe('the part of the piano a phone shows', () => {
       expect(k.left).toBeGreaterThanOrEqual(0);
       expect(k.left + k.width).toBeLessThanOrEqual(100.001);
     }
+  });
+});
+
+describe('a text taken away while one types in it (someone turns the page it is on)', () => {
+  const body = { tagName: 'BODY' };
+  const typing = () => {
+    vi.stubGlobal('document', { body });
+    const field = { tagName: 'TEXTAREA', isConnected: true };
+    const keys = new LeftOver();
+    /** is this key the rest of the word? */
+    const key = (key: string, timeStamp: number, on: object = body) => {
+      const e = { key, timeStamp, target: on } as unknown as KeyboardEvent;
+      keys.key(e);
+      return keys.has(e);
+    };
+    return { field, keys, key };
+  };
+
+  it('the rest of the word is no shortcut and no note, until one has stopped for a second', () => {
+    const { field, key } = typing();
+    expect(key('f', 0, field)).toBe(false);
+    field.isConnected = false;
+    expect([key('o', 200), key('r', 900), key('t', 1700), key('e', 2600)]).toEqual([true, true, true, true]);
+    expect([key('m', 3700), key('m', 3800)]).toEqual([false, false]);
+  });
+
+  it('finished by oneself (Enter, Escape, Tab, a click), the next key is a shortcut at once', () => {
+    for (const end of ['Enter', 'Escape', 'Tab']) {
+      const { field, key } = typing();
+      key('f', 0, field);
+      key(end, 100, field);
+      field.isConnected = false;
+      expect([end, key('m', 200)]).toEqual([end, false]);
+    }
+    const { field, keys, key } = typing();
+    key('f', 0, field);
+    keys.pressed();
+    field.isConnected = false;
+    expect(key('m', 200)).toBe(false);
+    vi.unstubAllGlobals();
   });
 });

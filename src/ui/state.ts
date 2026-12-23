@@ -8,7 +8,7 @@
 //
 // Leaving the lesson closes all of it (closeAll); the panel comes back as it was kept in the settings.
 
-import { computed, effect, signal } from '@preact/signals';
+import { computed, effect, signal, type ReadonlySignal } from '@preact/signals';
 import { settings, update, updateMidi } from '../app/settings.ts';
 
 export type SheetName = 'midi' | 'settings' | 'share' | 'lock' | 'shortcuts' | 'phone-cam';
@@ -80,10 +80,17 @@ export function closeAll(): void {
   draft.value = '';
 }
 
-/** The screen is low (a phone held sideways; the same height as in styles.css): an open tool lies over the picture. */
-const low = typeof window === 'undefined' ? null : window.matchMedia('(max-height: 480px)');
-export const lowScreen = signal(!!low?.matches);
-low?.addEventListener('change', () => (lowScreen.value = low.matches));
+/** Follows the size of the screen (the same words are in styles.css). */
+function screenIs(query: string): ReadonlySignal<boolean> {
+  const media = typeof window === 'undefined' ? null : window.matchMedia(query);
+  const is = signal(!!media?.matches);
+  media?.addEventListener('change', () => (is.value = media.matches));
+  return is;
+}
+/** a phone held sideways: an open tool lies over the picture */
+export const lowScreen = screenIs('(max-height: 480px)');
+/** or a small one upright: it lies over the score */
+export const smallScreen = screenIs('(max-height: 480px), (max-width: 640px) and (max-height: 600px)');
 
 /** the on-screen keys, opened by hand (kept for next time) */
 export const keyboardOpen = signal(settings.peek().midi.keysOpen);

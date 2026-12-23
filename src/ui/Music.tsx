@@ -29,8 +29,9 @@ import { ScorePicker, scoreHidden, scoreShown } from './Score.tsx';
 /** the score panel (to open one) is out */
 const scorePickOpen = signal(false);
 import { noteName, PianoKeys } from './Keyboard.tsx';
+import { typesText } from './keys.ts';
 import { InTimeHere } from './Nudge.tsx';
-import { keyboardOpen, lowScreen, metroOpen, musicOpen, trackOpen, tunerOpen } from './state.ts';
+import { keyboardOpen, lowScreen, metroOpen, musicOpen, smallScreen, trackOpen, tunerOpen } from './state.ts';
 
 /** an instrument or someone's notes are in play (true from the first note: not one change per note) */
 export const midiActive = computed(
@@ -54,12 +55,11 @@ export const shown = computed(() => {
   const s = settings.value;
   const track = trackOpen.value;
   const metro = metroOpen.value;
-  // on a phone held sideways no tool is worth the score or the video one looks at (it is opened by hand: the bar says
-  // that something plays), nor the keys the picture of whoever plays
-  const low = lowScreen.value;
-  const reading = low && (scoreShown.value || !!session.video.shared.value.id);
+  // on a small screen no tool is worth the score or the video one looks at (it is opened by hand: the bar says that
+  // something plays), nor the keys, on a phone held sideways, the picture of whoever plays
+  const reading = smallScreen.value && (scoreShown.value || !!session.video.shared.value.id);
   return {
-    keys: keyboardOpen.value || (s.midi.keyboard && midiActive.value && !low),
+    keys: keyboardOpen.value || (s.midi.keyboard && midiActive.value && !lowScreen.value && !reading),
     track: trackInPlay.value && !reading ? track !== false : track === true,
     metronome: session.metronome.shared.value.running && !reading ? metro !== false : metro === true,
     tuner: tunerOpen.value,
@@ -71,6 +71,15 @@ export const stripShown = computed(() => {
   const s = shown.value;
   return musicOpen.value || s.keys || s.track || s.metronome || s.tuner;
 });
+
+/** One writes in a tool that opened by itself (the tempo): it stays, as if opened by hand. (The keyboard comes out, the
+ * screen is low then, and the tool would go, and the field with it.) */
+function keep(e: FocusEvent): void {
+  if (!typesText(e.target)) return;
+  const s = shown.peek();
+  if (s.track) trackOpen.value = true;
+  if (s.metronome) metroOpen.value = true;
+}
 
 /** Something is heard, or could be seen, that has its buttons in the strip. */
 export const toolPlays = computed(
@@ -179,7 +188,7 @@ export function MusicStrip() {
     },
   ];
   return (
-    <section class="music" ref={strip} aria-label={t('Music tools')} data-testid="music">
+    <section class="music" ref={strip} onFocusIn={keep} aria-label={t('Music tools')} data-testid="music">
       <div class="music-head" role="toolbar" aria-label={t('Music tools')}>
         {chips.map((c) => (
           <button
