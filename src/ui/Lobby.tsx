@@ -20,7 +20,7 @@ import {
   Zap,
 } from 'lucide-preact';
 import { session, watching } from '../app/session.ts';
-import { askNotifications, notifyPermission } from '../app/notify.ts';
+import { askNotifications, notifyPermission, toast } from '../app/notify.ts';
 import { settings, update } from '../app/settings.ts';
 import { os, REPO_URL } from '../app/platform.ts';
 import type { Picture } from '../media/picture.ts';
@@ -32,7 +32,7 @@ import { GitHubIcon, initials, Logo, RoleIcon, Wordmark } from './icons.tsx';
 import { installable, promptInstall } from '../app/pwa.ts';
 import { canShare, copyLink, roomLink, shareLink } from './share.ts';
 import { lang, LANGUAGES, t, type Lang } from '../app/i18n.ts';
-import { pickMicrophone, problemText } from './devices.ts';
+import { pickCamera, pickMicrophone, problemText, turnCamera } from './devices.ts';
 
 /** Why the camera shows no real picture, and what to do (see src/media/picture.ts). */
 function pictureHelp(p: Picture): string {
@@ -66,14 +66,14 @@ export function Lobby() {
   const typedCode = useComputed(() => normalizeRoomCode(typed.value));
 
   // camera and microphone (again, after a problem: what works is kept, what failed is asked for again)
-  const startMedia = () => {
+  const startMedia = (wantVideo = media.camOn.peek() || !!media.videoProblem.peek()) => {
     const cur = settings.peek();
     return media.start({
       mode: session.soundMode.peek(),
       micId: cur.micId,
       camId: cur.camId,
       quality: cur.videoQuality,
-      wantVideo: !cur.camOff,
+      wantVideo,
     });
   };
 
@@ -87,8 +87,10 @@ export function Lobby() {
     const resume = session.wasInLesson();
     // muted when this lesson was left muted (a new lesson starts unmuted)
     session.restoreMute();
+    // (after a reload the camera is as it was a moment ago; otherwise as it was left last, or always off when so chosen)
+    const { camOff, startCamOff } = settings.peek();
     if (!media.audio.peek() && !media.video.peek())
-      void startMedia().then(() => {
+      void startMedia(!camOff && (resume || !startCamOff)).then(() => {
         refresh();
         if (resume && alive) void enter();
       });
@@ -123,6 +125,15 @@ export function Lobby() {
   }, []);
 
   const enter = async () => {
+    // a code typed above the button is the room meant, "Use" pressed or not
+    if (typed.peek().trim()) {
+      if (!typedCode.peek())
+        return void toast({
+          kind: 'warn',
+          title: t('This room code is not complete, or has a letter that no code uses. Check it, or empty the field.'),
+        });
+      join();
+    }
     setBusy(true);
     // whoever opens a new room waits for the others: the moment to offer a notification when they arrive
     if (session.fresh.peek() && settings.peek().notifyJoin && notifyPermission.peek() === 'default')
@@ -203,7 +214,7 @@ export function Lobby() {
           <div class="preview">
             {stream && media.camOn.value ? (
               <>
-                <VideoView stream={stream} class={s.mirror ? 'mirror' : ''} />
+                <VideoView stream={stream} class={session.mirrored.value ? 'mirror' : ''} />
                 {picture !== 'ok' && picture !== 'unknown' && (
                   <div class="preview-note" data-testid="camera-dark">
                     <VideoOff />
@@ -233,10 +244,7 @@ export function Lobby() {
                   ) : (
                     <>
                       {t('Camera is off')}
-                      <button
-                        class="btn btn-sm"
-                        onClick={() => void media.setCamOn(true).then(() => update({ camOff: false }))}
-                      >
+                      <button class="btn btn-sm" onClick={() => turnCamera(true)}>
                         <Video /> {t('Turn camera on')}
                       </button>
                     </>
@@ -265,17 +273,13 @@ export function Lobby() {
               </button>
               <button
                 class={`round ${media.camOn.value ? '' : 'off'}`}
-                onClick={() => {
-                  const on = !media.camOn.value;
-                  update({ camOff: !on });
-                  void media.setCamOn(on);
-                }}
+                onClick={() => turnCamera(!media.camOn.value)}
                 aria-label={media.camOn.value ? t('Turn camera off') : t('Turn camera on')}
                 aria-pressed={!media.camOn.value}
               >
                 {media.camOn.value ? <Video /> : <VideoOff />}
               </button>
-              {media.camOn.value && (
+              {media.camOn.value && media.facing.value === 'user' && (
                 <button
                   class="round"
                   onClick={() => update({ mirror: !s.mirror })}
@@ -310,9 +314,7 @@ export function Lobby() {
                   aria-label={t('Camera')}
                   value={media.cameraId}
                   onChange={(e) => {
-                    const id = (e.currentTarget as HTMLSelectElement).value;
-                    update({ camId: id });
-                    void media.restartVideo(id);
+                    void pickCamera((e.currentTarget as HTMLSelectElement).value);
                   }}
                 >
                   {devices.cams.map((d, i) => (

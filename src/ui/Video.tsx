@@ -101,7 +101,7 @@ export function YouTubeView({ small = false }: { small?: boolean }) {
 /** In the Track panel: the shared video's controls, or a field to share one. */
 export function VideoControls() {
   const s = video.shared.value;
-  const can = video.canControl && !session.controlsHeld.value;
+  const can = session.mayChange.value;
   const [link, setLink] = useState('');
   const [bad, setBad] = useState(false);
   if (!s.id) {
@@ -143,11 +143,9 @@ export function VideoControls() {
   }
   const dur = video.duration.value;
   const pos = video.position.value;
-  const closes = can
-    ? t('Close the video for everyone')
-    : videoHidden.value
-      ? t('Show the video')
-      : t('Hide the video');
+  // (hidden here while the host held the controls: shown again first, whoever holds them now)
+  const hidden = videoHidden.value;
+  const closes = hidden ? t('Show the video') : can ? t('Close the video for everyone') : t('Hide the video');
   return (
     <div class="yt-ctl" data-testid="yt-controls">
       <Youtube size={17} class="track-ico" />
@@ -185,11 +183,11 @@ export function VideoControls() {
       </select>
       <button
         class="icon-btn sm"
-        onClick={() => (can ? video.close() : (videoHidden.value = !videoHidden.value))}
+        onClick={() => (can && !hidden ? video.close() : (videoHidden.value = !hidden))}
         aria-label={closes}
         title={closes}
       >
-        {!can && videoHidden.value ? <Eye size={16} /> : <X size={16} />}
+        {hidden ? <Eye size={16} /> : <X size={16} />}
       </button>
       {/* on speakers only: the microphone hears the video and cannot take it out */}
       {session.listening.value === 'speakers' && (

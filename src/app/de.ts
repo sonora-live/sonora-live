@@ -28,6 +28,8 @@ export const DE: Record<string, string> = {
   'Sonora Live lesson': 'Sonora Live-Unterricht',
   'Join my music lesson on Sonora Live (room {code}):': 'Komm zu meinem Musikunterricht auf Sonora Live (Raum {code}):',
   'Invite to this lesson': 'Zu diesem Unterricht einladen',
+  'This room code is not complete, or has a letter that no code uses. Check it, or empty the field.':
+    'Dieser Raumcode ist nicht vollständig oder hat einen Buchstaben, der in keinem Code vorkommt. Prüfe ihn oder leere das Feld.',
   'Room code': 'Raumcode',
   'Room link': 'Raum-Link',
   'Copy link': 'Link kopieren',
@@ -343,6 +345,8 @@ export const DE: Record<string, string> = {
   '{name} turned off the automatic level of your microphone':
     '{name} hat den automatischen Pegel deines Mikrofons ausgeschaltet',
   '{name} turned off the others’ MIDI notes on your side': '{name} hat die MIDI-Töne der anderen bei dir ausgeschaltet',
+  '{name} chose where the others’ MIDI notes sound on your side':
+    '{name} hat gewählt, wo die MIDI-Töne der anderen bei dir klingen',
   '{name} turned on the others’ MIDI notes on your side': '{name} hat die MIDI-Töne der anderen bei dir eingeschaltet',
   '{name} turned on sending your MIDI': '{name} hat das Senden deines MIDI eingeschaltet',
   '{name} turned off sending your MIDI': '{name} hat das Senden deines MIDI ausgeschaltet',
@@ -389,6 +393,8 @@ export const DE: Record<string, string> = {
   '{name} set your microphone to instrument and voice': '{name} hat dein Mikrofon auf „Instrument und Stimme“ gestellt',
   '{name} turned off echo cancelling on your microphone':
     '{name} hat die Echounterdrückung deines Mikrofons ausgeschaltet',
+  '{name} set echo cancelling on your microphone to automatic':
+    '{name} hat die Echounterdrückung deines Mikrofons auf automatisch gestellt',
   '{name} turned on echo cancelling on your microphone':
     '{name} hat die Echounterdrückung deines Mikrofons eingeschaltet',
   'Voice only on my microphone while I play through MIDI':
@@ -475,6 +481,7 @@ export const DE: Record<string, string> = {
   'Stop second camera': 'Zweite Kamera beenden',
   Add: 'Hinzufügen',
   'Only for you: the others always see the real image.': 'Nur für dich: Die anderen sehen immer das echte Bild.',
+  'Otherwise it starts as you left it.': 'Sonst startet sie so, wie du sie zuletzt gelassen hast.',
   'Start with the camera off': 'Mit ausgeschalteter Kamera starten',
   'Meeting point': 'Treffpunkt',
   '{up}/{total} rendezvous servers reachable. They only pass the encrypted handshake; the lesson itself flows directly between you.':
@@ -836,6 +843,9 @@ export const DE: Record<string, string> = {
   'These shortcuts': 'Diese Tastenkürzel',
   'While the computer keyboard plays the on-screen piano, its letters and Space are notes and the pedal.':
     'Solange die Computertastatur die Klaviertasten spielt, sind ihre Buchstaben Töne und die Leertaste das Pedal.',
+  'Share a screen': 'Bildschirm teilen',
+  'Stop sharing the screen': 'Bildschirm nicht mehr teilen',
+  'A window, a tab with its sound, or everything': 'Ein Fenster, einen Tab mit seinem Ton oder alles',
   'A phone as a camera': 'Handy als Kamera',
   'Allow the camera when asked.': 'Erlaube die Kamera, wenn gefragt wird.',
   'Connecting to {name}’s lesson…': 'Verbinde mit dem Unterricht von {name}…',

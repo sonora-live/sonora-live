@@ -104,6 +104,28 @@ describe('the next student', () => {
     expect(ana.chat.indexOf(LINE)).toBe(ana.chat.findIndex((x) => x.includes('coffee')) - 1);
   });
 
+  it('the teacher’s laptop and tablet both show where the chat begins that this one sees', async () => {
+    for (const written of ['laptop', 'tablet']) {
+      const app = new App();
+      const [ana, tablet] = await withTablet(app);
+      await pass(3000);
+      // (nothing else is written in Ben's lesson)
+      says(written === 'laptop' ? ana : tablet, 'Ben, warm up with the scales');
+      await pass(2000);
+      const ben = await next(app, 'Ben', ana);
+      expect(ben.chat.join()).toContain('scales');
+      leaves(app, ben);
+      await pass(30_000);
+      const cleo = await next(app, 'Cleo', ana);
+      expect(cleo.chat.join()).not.toContain('scales');
+      expect(
+        [ana, tablet].map((v) => v.chat.includes(LINE)),
+        `written on the ${written}`,
+      ).toEqual([true, true]);
+      App.over();
+    }
+  });
+
   it('nor when the one before has only just shut the laptop, and the teacher lets the next one in at the door', async () => {
     for (const later of [6, 20, 45]) {
       const app = new App();

@@ -3,15 +3,15 @@
 
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { closeAll, media } from './media.ts';
-import { enter, Q } from './people.ts';
+import { codeOf, connected, enter, Q } from './people.ts';
 import { openTool } from './sim.ts';
 
 test.afterEach(closeAll);
 
 type W = { made: number; YT?: unknown };
 
-/** Someone alone in a room, with a video shared; `refuse`: the number of the error YouTube answers with. */
-async function watching(browser: Browser, refuse?: number): Promise<Page> {
+/** Someone with a stand-in for YouTube, in a room (`hash`: that one); `refuse`: the number of the error it answers with. */
+async function inRoom(browser: Browser, refuse?: number, hash = ''): Promise<Page> {
   const ctx = await browser.newContext({ permissions: media() });
   await ctx.addInitScript((error) => {
     const w = window as unknown as W;
@@ -39,8 +39,14 @@ async function watching(browser: Browser, refuse?: number): Promise<Page> {
     w.YT = { Player };
   }, refuse);
   const page = await ctx.newPage();
-  await page.goto(`/${Q}`);
+  await page.goto(`/${Q}${hash}`);
   await enter(page);
+  return page;
+}
+
+/** Someone alone in a room, with a video shared. */
+async function watching(browser: Browser, refuse?: number): Promise<Page> {
+  const page = await inRoom(browser, refuse);
   await openTool(page, 'track');
   await page.getByTestId('yt-toggle').click();
   await page.getByTestId('yt-link').fill('https://youtu.be/dQw4w9WgXcQ');
@@ -90,6 +96,34 @@ test('a score opened while a video plays: the video goes on, small in its corner
   await p.getByTestId('chip-score').click();
   await expect(p.getByTestId('score')).toBeVisible();
   expect(await made()).toBe(1);
+});
+
+test('the teacher held the controls and gives them back: the student can play the video, and show again what they had hidden', async ({
+  browser,
+}) => {
+  const teacher = await watching(browser);
+  const student = await inRoom(browser, undefined, `#${await codeOf(teacher)}`);
+  await connected(teacher, 1);
+  await connected(student, 1);
+  const hold = async (on: boolean) => {
+    await teacher.getByTestId('lock-chip').click();
+    await teacher.getByTestId('host-section').getByRole('switch').click();
+    await expect(teacher.getByTestId('host-section').getByRole('switch')).toBeChecked({ checked: on });
+    await teacher.keyboard.press('Escape');
+    await expect(teacher.locator('.scrim')).toHaveCount(0);
+  };
+  await openTool(student, 'track');
+  await hold(true);
+  const controls = student.getByTestId('yt-controls');
+  await expect(student.getByTestId('yt-play')).toBeDisabled();
+  await controls.getByRole('button', { name: 'Hide the video' }).click();
+  await expect(student.getByTestId('youtube')).toHaveCount(0);
+  // (the video stands still: nothing else on the student's screen changes)
+  await hold(false);
+  await expect(student.getByTestId('yt-play')).toBeEnabled();
+  await controls.getByRole('button', { name: 'Show the video' }).click();
+  await expect(student.getByTestId('youtube')).toBeVisible();
+  await expect(controls.getByRole('button', { name: 'Close the video for everyone' })).toBeVisible();
 });
 
 test('a video that may not be played here says why, and the recording says that it is not in it', async ({

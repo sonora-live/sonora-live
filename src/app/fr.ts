@@ -40,6 +40,8 @@ export const FR: Record<string, string> = spaced({
   'Join my music lesson on Sonora Live (room {code}):':
     'Rejoignez mon cours de musique sur Sonora Live (salle {code}) :',
   'Invite to this lesson': 'Inviter à ce cours',
+  'This room code is not complete, or has a letter that no code uses. Check it, or empty the field.':
+    'Ce code de salle est incomplet, ou contient une lettre qu’aucun code n’utilise. Vérifiez-le, ou videz le champ.',
   'Room code': 'Code de la salle',
   'Room link': 'Lien de la salle',
   'Copy link': 'Copier le lien',
@@ -353,6 +355,8 @@ export const FR: Record<string, string> = spaced({
   '{name} turned on the automatic level of your microphone': '{name} a activé le niveau automatique de votre micro',
   '{name} turned off the automatic level of your microphone': '{name} a désactivé le niveau automatique de votre micro',
   '{name} turned off the others’ MIDI notes on your side': '{name} a coupé les notes MIDI des autres chez vous',
+  '{name} chose where the others’ MIDI notes sound on your side':
+    '{name} a choisi où sonnent les notes MIDI des autres chez vous',
   '{name} turned on the others’ MIDI notes on your side': '{name} a activé les notes MIDI des autres chez vous',
   '{name} turned on sending your MIDI': '{name} a activé l’envoi de votre MIDI',
   '{name} turned off sending your MIDI': '{name} a coupé l’envoi de votre MIDI',
@@ -398,6 +402,8 @@ export const FR: Record<string, string> = spaced({
     '{name} a réglé votre micro sur voix seulement quand votre piano passe en MIDI',
   '{name} set your microphone to instrument and voice': '{name} a réglé votre micro sur instrument et voix',
   '{name} turned off echo cancelling on your microphone': '{name} a désactivé l’annulation d’écho de votre micro',
+  '{name} set echo cancelling on your microphone to automatic':
+    '{name} a mis l’annulation d’écho de votre micro sur automatique',
   '{name} turned on echo cancelling on your microphone': '{name} a activé l’annulation d’écho de votre micro',
   'Voice only on my microphone while I play through MIDI': 'Voix seulement sur mon micro quand je joue en MIDI',
   'Your piano reaches the others as MIDI, so your microphone is tuned for speech. Turn off to also send your piano’s sound through the microphone.':
@@ -485,6 +491,7 @@ export const FR: Record<string, string> = spaced({
   Add: 'Ajouter',
   'Only for you: the others always see the real image.':
     'Pour vous seulement : les autres voient toujours l’image réelle.',
+  'Otherwise it starts as you left it.': 'Sinon, elle démarre comme vous l’avez laissée.',
   'Start with the camera off': 'Démarrer avec la caméra coupée',
   'Meeting point': 'Point de rencontre',
   '{up}/{total} rendezvous servers reachable. They only pass the encrypted handshake; the lesson itself flows directly between you.':
@@ -849,6 +856,9 @@ export const FR: Record<string, string> = spaced({
   'These shortcuts': 'Ces raccourcis',
   'While the computer keyboard plays the on-screen piano, its letters and Space are notes and the pedal.':
     'Quand le clavier de l’ordinateur joue du piano à l’écran, ses lettres et Espace sont des notes et la pédale.',
+  'Share a screen': 'Partager un écran',
+  'Stop sharing the screen': 'Arrêter le partage d’écran',
+  'A window, a tab with its sound, or everything': 'Une fenêtre, un onglet avec son audio, ou tout l’écran',
   'A phone as a camera': 'Un téléphone comme caméra',
   'Allow the camera when asked.': 'Autorisez la caméra quand c’est demandé.',
   'Connecting to {name}’s lesson…': 'Connexion au cours de {name}…',

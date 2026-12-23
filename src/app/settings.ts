@@ -16,6 +16,8 @@ export interface Settings {
   language: 'auto' | 'en' | 'fr' | 'es' | 'de' | 'it' | 'pt';
   name: string;
   sound: SoundSetting;
+  /** what it was before it was set to 'voice' */
+  soundBefore: 'auto' | 'pure';
   echo: EchoSetting;
   /** which echo canceller in pure sound: the music-safe one (linear, never ducks, may leave some echo), the
    * browser's (robust; ducks what is played here while the others play), or the one that suits this device
@@ -52,8 +54,10 @@ export interface Settings {
   micId: string;
   camId: string;
   speakerId: string;
-  /** start with the camera off */
+  /** the camera was off when it was last turned on or off: it starts so the next time */
   camOff: boolean;
+  /** the camera always starts off, however it was left */
+  startCamOff: boolean;
   /** front or back camera (phones and tablets) */
   facing: 'user' | 'environment';
   mirror: boolean;
@@ -90,6 +94,7 @@ export const DEFAULTS: Settings = {
   language: 'auto',
   name: '',
   sound: 'auto',
+  soundBefore: 'auto',
   echo: 'auto',
   canceller: 'auto',
   autoLevel: true,
@@ -109,6 +114,7 @@ export const DEFAULTS: Settings = {
   camId: '',
   speakerId: '',
   camOff: false,
+  startCamOff: false,
   facing: 'user',
   mirror: true,
   lockRooms: true,
@@ -168,7 +174,16 @@ effect(() => {
 });
 
 export function update(patch: Partial<Settings>): void {
-  settings.value = { ...settings.peek(), ...patch };
+  const now = settings.peek();
+  const before = patch.sound === 'voice' && now.sound !== 'voice' ? { soundBefore: now.sound } : {};
+  settings.value = { ...now, ...before, ...patch };
+}
+
+/** "Instrument and voice" again, after "voice only" for a while: as it was, with or without the voice alone while the
+ * piano plays through MIDI. */
+export function instrumentAgain(): 'auto' | 'pure' {
+  const { sound, soundBefore } = settings.peek();
+  return sound === 'voice' ? soundBefore : sound;
 }
 
 export function updateMidi(patch: Partial<Settings['midi']>): void {

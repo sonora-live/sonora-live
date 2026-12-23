@@ -63,7 +63,7 @@ import { LessonTimer } from './Timer.tsx';
 import { YouTubeView, videoShown } from './Video.tsx';
 import { ShortcutsSheet, useShortcuts } from './Shortcuts.tsx';
 import { PhoneCamSheet } from './PhoneCam.tsx';
-import { problemText } from './devices.ts';
+import { problemText, turnCamera, useCameraTrouble } from './devices.ts';
 
 /** MediaRecorder and a canvas's stream: every current browser (not some embedded web views) */
 const canRecord =
@@ -98,6 +98,7 @@ export function Room() {
   useLayoutEffect(() => closeSheetOfOthers(peers.map((p) => p.id)), [peers]);
   useEffect(() => closeAll, []);
   useShortcuts();
+  useCameraTrouble();
 
   return (
     <div class="room" data-chat={!!panel.value} data-testid="room">
@@ -434,6 +435,8 @@ function ControlBar() {
     return () => window.removeEventListener('pointerdown', close);
   }, [open]);
 
+  const shareOrStop = () => (sharing ? media.stopExtra() : void media.shareScreen());
+
   const soundMenu = (
     <div class="menu sound-menu" role="menu" data-testid="sound-menu">
       {soundChoices().map((o) => (
@@ -491,10 +494,7 @@ function ControlBar() {
           </button>
           <button
             class={`ctl ${cam ? '' : 'off'}`}
-            onClick={() => {
-              update({ camOff: cam });
-              void media.setCamOn(!cam);
-            }}
+            onClick={() => turnCamera(!cam)}
             aria-pressed={!cam}
             aria-label={cam ? t('Turn camera off') : t('Turn camera on')}
             data-testid="btn-cam"
@@ -544,16 +544,12 @@ function ControlBar() {
             <span>{t('Music')}</span>
           </button>
           {media.canShareScreen ? (
-            <button
-              class={`ctl hide-sm ${sharing ? 'active' : ''}`}
-              onClick={() => (sharing ? media.stopExtra() : void media.shareScreen())}
-              aria-pressed={sharing}
-            >
+            <button class={`ctl hide-sm ${sharing ? 'active' : ''}`} onClick={shareOrStop} aria-pressed={sharing}>
               {sharing ? <MonitorX /> : <MonitorUp />}
               <span>{sharing ? t('Stop') : t('Share')}</span>
             </button>
           ) : isMobile ? (
-            <button class="ctl hide-sm" onClick={() => void media.flipCamera()}>
+            <button class="ctl hide-sm" onClick={() => session.flipCamera()}>
               <SwitchCamera />
               <span>{t('Flip')}</span>
             </button>
@@ -654,6 +650,22 @@ function ControlBar() {
                     </span>
                   </button>
                 )}
+                {media.canShareScreen && (
+                  <button
+                    class="menu-item"
+                    onClick={() => {
+                      menu.value = null;
+                      shareOrStop();
+                    }}
+                    data-testid="more-share"
+                  >
+                    {sharing ? <MonitorX /> : <MonitorUp />}
+                    <span>
+                      <b>{sharing ? t('Stop sharing the screen') : t('Share a screen')}</b>
+                      <small>{t('A window, a tab with its sound, or everything')}</small>
+                    </span>
+                  </button>
+                )}
                 {!isMobile && (
                   <button
                     class="menu-item"
@@ -674,7 +686,7 @@ function ControlBar() {
                   <button
                     class="menu-item"
                     onClick={() => {
-                      void media.flipCamera();
+                      session.flipCamera();
                       menu.value = null;
                     }}
                   >

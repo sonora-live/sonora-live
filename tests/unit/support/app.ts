@@ -185,10 +185,19 @@ export class App extends World<Visitor> {
   }
 
   /** `owner` points a phone at the code on their screen: it is in the lesson as their second camera. */
-  async phone(name: string, owner: Visitor): Promise<Visitor> {
-    const { selfId } = owner.session;
-    const tab = new Tab(`https://lesson.test/?relay=public&cam=${selfId}&of=${owner.name}#${owner.code}`);
-    const v = new Visitor(this, name, tab);
+  phone(name: string, owner: Visitor): Promise<Visitor> {
+    return this.follow(name, `cam=${owner.session.selfId}&of=${owner.name}`, owner.code);
+  }
+
+  /** Someone with the link to watch only: in the lesson as an observer. */
+  async observer(name: string, code: string): Promise<Visitor> {
+    const v = await this.follow(name, 'watch', code);
+    void v.do((s) => s.enter());
+    return v;
+  }
+
+  private async follow(name: string, how: string, code: string): Promise<Visitor> {
+    const v = new Visitor(this, name, new Tab(`https://lesson.test/?relay=public&${how}#${code}`));
     this.people.set(name, v);
     await v.load();
     return v;

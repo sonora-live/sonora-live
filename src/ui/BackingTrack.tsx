@@ -40,10 +40,8 @@ export function BackingPlayer() {
   const pos = b.position.value;
   const peers = session.peers.value;
   const vol = settings.value.backingVolume;
-  // (read here so the panel follows the host taking or giving back the controls)
-  const held = session.controlsHeld.value;
   const videoOn = !!session.video.shared.value.id;
-  const can = b.canControl && !held;
+  const can = session.mayChange.value;
   const self = session.selfId;
   const file = useRef<HTMLInputElement>(null);
   const active = !!tr && s.id === tr.id;
@@ -77,7 +75,7 @@ export function BackingPlayer() {
       {/* a shared video's controls first; the field to share one opens under its button */}
       {videoOn && <VideoControls />}
       {can && !tr && !incoming && !s.id && <Recent kind="track" onOpen={(f) => void b.load(f)} />}
-      <div class="track-row">
+      <div class={`track-row ${tr || incoming || s.id || videoOn ? '' : 'none-yet'}`}>
         <FileMusic class="track-ico" />
         <div class="track-name" title={tr?.name}>
           {tr ? (

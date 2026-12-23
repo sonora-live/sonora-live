@@ -268,6 +268,39 @@ test('the menus opened from More stay on the screen of a narrow phone', async ({
   }
 });
 
+test('a window beside a score editor: the screen is shared, and no longer, from More', async ({ browser }) => {
+  const p = await inLesson(browser, 'Clara', { width: 620 });
+  await p.evaluate(() => {
+    const screen = async () => document.createElement('canvas').captureStream(1);
+    navigator.mediaDevices.getDisplayMedia = screen;
+  });
+  const extra = () =>
+    p.evaluate(
+      () =>
+        (window as unknown as { sonora: { media: { extra: { value: { is: string } } } } }).sonora.media.extra.value.is,
+    );
+  for (const is of ['screen', 'off']) {
+    await p.getByTestId('btn-more').click();
+    await p.getByTestId('more-share').click();
+    await expect.poll(extra).toBe(is);
+    await expect(p.locator('.menu')).toHaveCount(0);
+  }
+});
+
+test('on a narrow phone, in every language, the empty Track panel says in full what it is for', async ({ browser }) => {
+  for (const language of ['en', 'fr', 'es', 'de', 'it', 'pt']) {
+    const p = await inLesson(browser, 'Clara', { width: 360, height: 740, touch: true, language });
+    await openTool(p, 'track');
+    const cut = await p.locator('.track .track-name').evaluate((el) => {
+      const text = el.firstElementChild as HTMLElement;
+      return [text.offsetWidth > el.clientWidth, el.scrollHeight > el.clientHeight + 1, el.clientWidth < 200];
+    });
+    expect(cut, language).toEqual([false, false, false]);
+    expect(await past(p, '.track-row'), language).toBe(0);
+    await p.context().close();
+  }
+});
+
 /** the notes held on this side's on-screen keys */
 const held = (page: Page) =>
   page.evaluate(() =>

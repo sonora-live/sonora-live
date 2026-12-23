@@ -206,8 +206,7 @@ function MetronomePanel() {
   const m = session.metronome;
   const s = m.shared.value;
   const lit = m.lit.value;
-  const held = session.controlsHeld.value;
-  const can = m.canControl && !held;
+  const can = session.mayChange.value;
   const self = session.selfId;
   const peers = session.peers.value;
   const vol = settings.value.metronome.volume;

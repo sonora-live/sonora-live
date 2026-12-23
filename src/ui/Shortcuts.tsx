@@ -5,9 +5,10 @@
 import { useEffect } from 'preact/hooks';
 import { Keyboard } from 'lucide-preact';
 import { session } from '../app/session.ts';
-import { settings, update } from '../app/settings.ts';
+import { settings } from '../app/settings.ts';
 import { t } from '../app/i18n.ts';
 import { Sheet } from './common.tsx';
+import { turnCamera } from './devices.ts';
 import { menu, sheet, toggleChat } from './state.ts';
 import { shown, toggleMusic } from './Music.tsx';
 import { letterOf, pressedIn, pressedWithSpace, typesText, usesArrows } from './keys.ts';
@@ -103,9 +104,7 @@ export function handleKey(e: KeyboardEvent): boolean {
       media.setMicOn(!media.micLive.peek());
       return true;
     case 'v': {
-      const cam = media.camOn.peek();
-      update({ camOff: cam });
-      void media.setCamOn(!cam);
+      turnCamera(!media.camOn.peek());
       return true;
     }
     case 'c':
@@ -115,7 +114,7 @@ export function handleKey(e: KeyboardEvent): boolean {
       toggleMusic();
       return true;
     case 't':
-      if (!session.metronome.canControl || session.controlsHeld.peek()) return false;
+      if (!session.mayChange.peek()) return false;
       session.metronome.toggle();
       return true;
     case 'Space': {
@@ -123,7 +122,7 @@ export function handleKey(e: KeyboardEvent): boolean {
       if (pressedWithSpace(on)) return false;
       if ((on as HTMLElement | null)?.closest?.('button, a, [role=button], [role=switch]')) return false;
       const b = session.backing;
-      if (!b.track.peek() || !b.canControl || session.controlsHeld.peek()) return false;
+      if (!b.track.peek() || !session.mayChange.peek()) return false;
       if (b.shared.peek().playing) b.pause();
       else b.play();
       return true;

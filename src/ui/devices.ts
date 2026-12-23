@@ -1,6 +1,8 @@
 // What the screen says of the microphone and the camera when something is wrong with them, in the lobby and in the
-// room, and choosing a microphone.
+// room, and choosing one or the other.
 
+import { useSignalEffect } from '@preact/signals';
+import { useMemo } from 'preact/hooks';
 import { capital, t } from '../app/i18n.ts';
 import { toast } from '../app/notify.ts';
 import { browserName } from '../app/platform.ts';
@@ -49,4 +51,39 @@ export async function pickMicrophone(id: string): Promise<void> {
   if (!why || !media.audio.peek() || settings.peek().micId !== id) return;
   update({ micId: before });
   toast({ kind: 'info', title: problemText(why, 'microphone') });
+}
+
+/** the camera's trouble has been said (it is asked for again each time the page is looked at: nothing new) */
+let camSaid = false;
+
+/** Use this camera, from now on. */
+export async function pickCamera(id: string): Promise<void> {
+  const { media } = session;
+  camSaid = false;
+  update({ camId: id });
+  const why = await media.restartVideo(id);
+  // (another one is there instead; without any, the lobby's preview says why, or useCameraTrouble)
+  if (why && media.video.peek() && settings.peek().camId === id)
+    toast({ kind: 'info', title: problemText(why, 'camera') });
+}
+
+/** The camera's button: on or off, and so again next time. */
+export function turnCamera(on: boolean): void {
+  camSaid = false;
+  update({ camOff: !on });
+  void session.media.setCamOn(on);
+}
+
+/** In the lesson: a camera that cannot be had, or was lost, is said, once (one's own picture is small, or not there). */
+export function useCameraTrouble(): void {
+  const { cam } = session.media;
+  // (the lobby has said it)
+  useMemo(() => (camSaid = cam.peek().is === 'lost'), []);
+  useSignalEffect(() => {
+    const now = cam.value;
+    if (now.is === 'open') camSaid = false;
+    if (now.is !== 'lost' || camSaid) return;
+    camSaid = true;
+    toast({ kind: 'warn', title: problemText(now.why, 'camera') });
+  });
 }

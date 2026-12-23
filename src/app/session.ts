@@ -34,7 +34,16 @@ import { SharedVideo } from './youtube.ts';
 import { MAX_SCORE_BYTES, Score, type ScoreMeta } from './score.ts';
 import { NoSound, runSoundCheck, type CheckResult } from '../media/soundcheck.ts';
 import { bumpTitle, buzz, chime, setTitleRoom, systemNotify, toast, unlockChimes } from './notify.ts';
-import { settings, tabId, update, updateMidi, type EchoSetting, type Settings, type SoundSetting } from './settings.ts';
+import {
+  instrumentAgain,
+  settings,
+  tabId,
+  update,
+  updateMidi,
+  type EchoSetting,
+  type Settings,
+  type SoundSetting,
+} from './settings.ts';
 import type { PlayOn } from '../midi/hub.ts';
 
 /** what one musician may change of another's sound settings */
@@ -313,7 +322,7 @@ export class Session {
    */
   setListening(m: 'headphones' | 'speakers'): void {
     const s = settings.peek();
-    const sound = s.sound === 'voice' ? 'auto' : s.sound;
+    const sound = instrumentAgain();
     const label = this.media.outputLabel.peek();
     if (label) {
       // remembered for this output: plugging in or out switches by itself
@@ -969,6 +978,8 @@ export class Session {
     const p = this.policy.value;
     return p.controls && p.host !== this.id.value && this.peers.value.some((x) => x.id === p.host);
   });
+  /** May this side change the shared tools (the track, the score…)? For what is drawn: it follows the host. */
+  readonly mayChange = computed(() => !watching() && !this.controlsHeld.value);
   /** The host's name, while here. */
   readonly hostName = computed(() => {
     const p = this.policy.value;
@@ -1295,7 +1306,7 @@ export class Session {
       musicEcho: this.musicSafe.peek(),
       autoLevel: settings.peek().autoLevel,
       midiPlayOn: settings.peek().midi.playOn,
-      midiSend: settings.peek().midi.send,
+      midiSend: watching() ? this.observerPlays.peek() : settings.peek().midi.send,
       midi: {
         device: d.connected.peek() ? d.currentName.peek() : '',
         sending: d.connected.peek() && this.midi.sending.peek(),
@@ -1801,7 +1812,9 @@ export class Session {
       said.push(
         msg.echo === 'off'
           ? t('{name} turned off echo cancelling on your microphone', { name })
-          : t('{name} turned on echo cancelling on your microphone', { name }),
+          : msg.echo === 'on'
+            ? t('{name} turned on echo cancelling on your microphone', { name })
+            : t('{name} set echo cancelling on your microphone to automatic', { name }),
       );
     }
     if (typeof msg.musicEcho === 'boolean' && msg.musicEcho !== this.musicSafe.peek()) {
@@ -1829,7 +1842,9 @@ export class Session {
       said.push(
         msg.playOn === 'off'
           ? t('{name} turned off the others’ MIDI notes on your side', { name })
-          : t('{name} turned on the others’ MIDI notes on your side', { name }),
+          : cur.midi.playOn === 'off'
+            ? t('{name} turned on the others’ MIDI notes on your side', { name })
+            : t('{name} chose where the others’ MIDI notes sound on your side', { name }),
       );
     }
     if (typeof msg.send === 'boolean' && msg.send !== cur.midi.send) {
@@ -1845,6 +1860,15 @@ export class Session {
     if (Object.keys(midi).length) updateMidi(midi);
     toast({ kind: 'info', title: said.join(' · '), body: t('You can change it back in the Sound tab.') });
   }
+
+  /** Front / back camera on phones and tablets: from then on that side, not a camera chosen by its name before. */
+  flipCamera(): void {
+    if (!this.camOf.peek()) update({ camId: '' });
+    void this.media.flipCamera();
+  }
+
+  /** The preview is shown as in a mirror (not the back camera's: what it films would be the wrong way round). */
+  readonly mirrored = computed(() => settings.value.mirror && this.media.facing.value === 'user');
 
   /** The sound check's key for this output and microphone. */
   private deviceKey(): string {

@@ -73,7 +73,7 @@ export function pickScore(): void {
 
 /** The strip's score panel while no score is open: a file, or one used before. */
 export function ScorePicker() {
-  const can = score.canControl && !session.controlsHeld.value;
+  const can = session.mayChange.value;
   return (
     <div class="tool score-pick" data-testid="score-pick">
       <HeldNote />
@@ -168,7 +168,7 @@ export function ScoreView() {
   const doc = score.doc.value;
   const failed = score.failed.value;
   const incoming = score.incoming.value;
-  const can = score.canControl && !session.controlsHeld.value;
+  const can = session.mayChange.value;
   const pages = doc?.pages ?? 0;
   const page = pageShown();
   const wrap = useRef<HTMLDivElement>(null);

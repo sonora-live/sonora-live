@@ -301,7 +301,7 @@ export class LocalMedia {
       } catch {
         // a saved device that is gone, one kind missing or refused must not cost the other: each on its own
         if (wantMic) mic = await openMicrophone(asked, opts.micId);
-        if (wantCam) cam = await this.openCamera(opts.camId, true);
+        if (wantCam) cam = (await this.openCamera(opts.camId, true)).cam;
       }
       this.asking.value = false;
       // released or turned off while the browser was asking: closed again at once
@@ -707,7 +707,11 @@ export class LocalMedia {
 
   // =========================================================================================== camera
 
-  private async openCamera(id: string, orAny = false): Promise<MediaStreamTrack | MediaProblem> {
+  /** The camera `id` (or, `orAny`, another one), and why it is not the one asked for. */
+  private async openCamera(
+    id: string,
+    orAny = false,
+  ): Promise<{ cam: MediaStreamTrack | MediaProblem; why: MediaProblem | null }> {
     const get = async (deviceId: string) =>
       (
         await navigator.mediaDevices.getUserMedia({
@@ -715,17 +719,17 @@ export class LocalMedia {
         })
       ).getVideoTracks()[0];
     try {
-      return await get(id);
+      return { cam: await get(id), why: null };
     } catch (e) {
       const why = problemOf(e);
       if (orAny && id && why !== 'denied') {
         try {
-          return await get('');
+          return { cam: await get(''), why };
         } catch {
           // the first problem is the one to tell
         }
       }
-      return why;
+      return { cam: why, why };
     }
   }
 
@@ -748,53 +752,66 @@ export class LocalMedia {
       else void this.reopenCamera();
     });
     this.cam.value = { is: 'open', track: c };
-    this.lastCamId = c.getSettings().deviceId;
+    const { deviceId, facingMode } = c.getSettings();
+    this.lastCamId = deviceId;
+    // the front one or the back one, as the camera says (it may have been chosen by its name)
+    if (facingMode === 'user' || facingMode === 'environment') this.facing.value = facingMode;
+    else if (this.camId) this.facing.value = 'user';
     this.picture.watch(c);
     void this.emitVideo(c);
     if (old && old !== c) old.stop();
   }
 
-  /** Open the camera (again): another one, another quality. */
-  private reopenCamera(): Promise<void> {
+  /** Open the camera (again): another one, another quality. Resolves to why the one asked for is not in use, if so. */
+  private reopenCamera(): Promise<MediaProblem | null> {
     const ask = ++this.camAsk;
     return this.run(async () => {
-      if (ask !== this.camAsk) return;
+      if (ask !== this.camAsk) return null;
       // release the current camera first: phones cannot open two at once
       const old = this.video.peek();
       old?.stop();
       this.cam.value = { is: 'opening', was: old };
-      const next = await this.openCamera(this.camId, true);
+      const { cam, why } = await this.openCamera(this.camId, true);
+      if (ask === this.camAsk) {
+        this.setCam(cam);
+        return why;
+      }
       // turned off, or another one asked for, while it opened
-      if (ask === this.camAsk) this.setCam(next);
-      else if (typeof next !== 'string') next.stop();
+      if (typeof cam !== 'string') cam.stop();
+      return null;
     });
   }
 
-  /** Use this camera, or this quality (at the next start, while the camera is off). */
-  restartVideo(camId = this.camId, quality = this.quality): Promise<void> {
+  /** Use this camera, or this quality (at the next start, while the camera is off). Resolves to why the camera asked
+   * for is not in use, if so. */
+  restartVideo(camId = this.camId, quality = this.quality): Promise<MediaProblem | null> {
+    // (the one chosen is the one shown, also before it has been opened)
+    if (camId && camId !== this.lastCamId) this.lastCamId = undefined;
     this.camId = camId;
     this.quality = quality;
-    return this.camOn.peek() ? this.reopenCamera() : Promise.resolve();
+    // (one that could not be had is asked for again: it may be the other one that is free)
+    return this.cam.peek().is === 'off' ? Promise.resolve(null) : this.reopenCamera();
   }
 
   /** Camera off releases the camera (its light goes off) at once; on opens it again. */
-  setCamOn(on: boolean): Promise<void> {
-    if (on === this.camOn.peek()) return Promise.resolve();
+  async setCamOn(on: boolean): Promise<void> {
+    if (on === this.camOn.peek()) return;
     if (on) {
       this.cam.value = { is: 'opening', was: null };
-      return this.reopenCamera();
+      await this.reopenCamera();
+      return;
     }
     this.camAsk++;
     this.video.peek()?.stop();
     this.cam.value = { is: 'off' };
     this.picture.stop();
-    return this.emitVideo(null);
+    await this.emitVideo(null);
   }
 
   /** Front / back camera on phones and tablets. */
-  flipCamera(): Promise<void> {
+  async flipCamera(): Promise<void> {
     this.facing.value = this.facing.peek() === 'user' ? 'environment' : 'user';
-    return this.restartVideo('');
+    await this.restartVideo('');
   }
 
   get canShareScreen(): boolean {
@@ -858,25 +875,28 @@ export class LocalMedia {
       this.screenPlay.src.disconnect();
       this.screenPlay = null;
     }
+    if (a) this.playScreen(a);
+    // (after that: a recording takes it from the engine or from here, not from both)
     this.screenAudio.value = a;
     this.onTrack('screenAudio', a);
     if (old && old !== a) old.stop();
-    if (!a) return;
-    a.addEventListener('ended', () => {
+    a?.addEventListener('ended', () => {
       if (this.screenAudio.peek() === a) this.setScreenAudio(null);
     });
-    // a tab whose own playback the browser silenced: heard here through the engine (and known to the echo
-    // canceller, and in a recording); a whole screen's sound is already heard as it is
+  }
+
+  /** A tab whose own playback the browser silenced is heard here through the engine (and known to the echo canceller,
+   * and in a recording); a whole screen's sound is already heard as it is. */
+  private playScreen(a: MediaStreamTrack): void {
     const st = a.getSettings() as MediaTrackSettings & {
       suppressLocalAudioPlayback?: boolean;
       displaySurface?: string;
     };
     const ctx = engine.ensure();
-    if (st.suppressLocalAudioPlayback && ctx && engine.trackBus) {
-      const src = ctx.createMediaStreamSource(new MediaStream([a]));
-      src.connect(engine.trackBus);
-      this.screenPlay = { src };
-    }
+    if (!st.suppressLocalAudioPlayback || !ctx || !engine.trackBus) return;
+    const src = ctx.createMediaStreamSource(new MediaStream([a]));
+    src.connect(engine.trackBus);
+    this.screenPlay = { src };
   }
 
   private blurWanted = false;
@@ -951,21 +971,21 @@ export class LocalMedia {
     return this.cam.peek().is === 'open';
   }
 
-  /** A second camera (e.g. a webcam above the keyboard) on the extra video slot. */
-  async addCamera(deviceId: string): Promise<boolean> {
+  /** A second camera (e.g. a webcam above the keyboard) on the extra video slot. Resolves to why not, if so. */
+  async addCamera(deviceId: string): Promise<MediaProblem | null> {
     const era = this.era;
     try {
       const s = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(this.quality, deviceId) });
       const t = s.getVideoTracks()[0];
       if (era !== this.era) {
         t.stop();
-        return false;
+        return null;
       }
       t.contentHint = 'motion';
       this.setExtra({ is: 'camera', track: t });
-      return true;
-    } catch {
-      return false;
+      return null;
+    } catch (e) {
+      return problemOf(e);
     }
   }
 

@@ -18,15 +18,15 @@ import {
 } from 'lucide-preact';
 import { browserLang, LANGUAGES, t, type LanguageSetting } from '../app/i18n.ts';
 import { session } from '../app/session.ts';
-import { settings, update, type EchoSetting } from '../app/settings.ts';
-import { askNotifications, chime, notifyPermission, unlockChimes } from '../app/notify.ts';
+import { instrumentAgain, settings, update, type EchoSetting } from '../app/settings.ts';
+import { askNotifications, chime, notifyPermission, toast, unlockChimes } from '../app/notify.ts';
 import { installable, promptInstall } from '../app/pwa.ts';
 import { REPO_URL, isMobile } from '../app/platform.ts';
 import { AUDIO_QUALITY, VIDEO_QUALITY, type AudioQuality, type VideoQuality } from '../media/constraints.ts';
 import { canPickSpeaker, listDevices, type DeviceLists } from '../media/local.ts';
 import { hasBuiltInTurn } from '../net/ice.ts';
 import { LevelBars, Rich, Seg, Sheet, ToggleRow } from './common.tsx';
-import { pickMicrophone } from './devices.ts';
+import { pickCamera, pickMicrophone, problemText } from './devices.ts';
 import { SoundCheck } from './SoundCheck.tsx';
 import { SoundCheckButton } from './Check.tsx';
 import { midiSyncTip } from './SoundPanel.tsx';
@@ -127,7 +127,7 @@ function AudioTab({ devices }: { devices: DeviceLists }) {
         <Seg<'pure' | 'voice'>
           label={t('Your microphone')}
           value={s.sound === 'voice' ? 'voice' : 'pure'}
-          onChange={(v) => update({ sound: v === 'voice' ? 'voice' : 'auto' })}
+          onChange={(v) => update({ sound: v === 'voice' ? 'voice' : instrumentAgain() })}
           options={[
             {
               value: 'pure',
@@ -382,6 +382,10 @@ function VideoTab({ devices }: { devices: DeviceLists }) {
   const media = session.media;
   const extra = media.extra.value.is;
   const [second, setSecond] = useState('');
+  const addSecond = async () => {
+    const why = await media.addCamera(second);
+    if (why) toast({ kind: 'warn', title: problemText(why, 'camera') });
+  };
   return (
     <>
       <div class="section">
@@ -390,9 +394,7 @@ function VideoTab({ devices }: { devices: DeviceLists }) {
           class="select"
           value={media.cameraId}
           onChange={(e) => {
-            const id = (e.currentTarget as HTMLSelectElement).value;
-            update({ camId: id });
-            void media.restartVideo(id);
+            void pickCamera((e.currentTarget as HTMLSelectElement).value);
           }}
           aria-label={t('Camera')}
         >
@@ -453,7 +455,7 @@ function VideoTab({ devices }: { devices: DeviceLists }) {
                       <option value={d.deviceId}>{d.label || t('Camera {n}', { n: i + 1 })}</option>
                     ))}
                 </select>
-                <button class="btn" disabled={!second} onClick={() => void media.addCamera(second)}>
+                <button class="btn" disabled={!second} onClick={() => void addSecond()}>
                   <Video /> {t('Add')}
                 </button>
               </div>
@@ -479,7 +481,12 @@ function VideoTab({ devices }: { devices: DeviceLists }) {
           checked={s.mirror}
           onChange={(v) => update({ mirror: v })}
         />
-        <ToggleRow title={t('Start with the camera off')} checked={s.camOff} onChange={(v) => update({ camOff: v })} />
+        <ToggleRow
+          title={t('Start with the camera off')}
+          sub={t('Otherwise it starts as you left it.')}
+          checked={s.startCamOff}
+          onChange={(v) => update({ startCamOff: v })}
+        />
       </div>
     </>
   );

@@ -380,7 +380,62 @@ describe('back after a crash', () => {
   });
 });
 
+describe('the settings of someone’s sound', () => {
+  it('voice only for a while, then headphones: the piano’s sound is sent as before, also beside its MIDI', async () => {
+    const ana = await new App().enter('Ana', '', { sound: 'pure' });
+    const { update } = await ana.page.run(() => import('../../src/app/settings.ts'));
+    for (const listening of ['headphones', 'speakers'] as const) {
+      ana.do(() => update({ sound: 'voice' }));
+      ana.do((s) => s.setListening(listening));
+      expect(ana.settings.peek().sound).toBe('pure');
+    }
+  });
+
+  it('changed by the teacher: what is said is what happened', async () => {
+    const app = new App();
+    const { ana, ben } = await pair(app);
+    await pass(8000);
+    const said = async (change: Parameters<Visitor['session']['setTheirSound']>[1]) => {
+      ana.do((s) => s.setTheirSound(ben.session.selfId, change));
+      await pass(1000);
+      return ben.toasts.at(-1);
+    };
+    expect(await said({ echo: 'on' })).toBe('Ana turned on echo cancelling on your microphone');
+    expect(await said({ echo: 'auto' })).toBe('Ana set echo cancelling on your microphone to automatic');
+    expect(await said({ playOn: 'piano' })).toBe('Ana chose where the others’ MIDI notes sound on your side');
+    expect(await said({ playOn: 'off' })).toBe('Ana turned off the others’ MIDI notes on your side');
+    expect(await said({ playOn: 'auto' })).toBe('Ana turned on the others’ MIDI notes on your side');
+  });
+
+  it('an observer’s: the others see that they send no MIDI, until they do', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    const mum = await app.observer('Ben’s mother', ana.code);
+    const sends = () => ana.session.peers.peek()[0]?.remote?.midiSend;
+    await app.until(() => sends() !== undefined, 20_000);
+    expect(sends()).toBe(false);
+    mum.do((s) => void (s.observerPlays.value = true));
+    await pass(2000);
+    expect(sends()).toBe(true);
+  });
+});
+
 describe('what everyone shares stays the same for everyone', () => {
+  it('and whoever watches the tools sees them free again, once the host gives them back or leaves', async () => {
+    for (const how of ['gives back', 'leaves']) {
+      const app = new App();
+      const { ana, ben } = await pair(app);
+      const seen: boolean[] = [];
+      ben.do((s) => s.mayChange.subscribe((x) => void seen.push(x)));
+      ana.do((s) => s.setPolicy({ ...s.policy.peek(), controls: true }));
+      await pass(1000);
+      ana.do((s) => (how === 'leaves' ? s.leave() : s.setPolicy({ ...s.policy.peek(), controls: false })));
+      await pass(5000);
+      expect(seen, how).toEqual([true, false, true]);
+      App.over();
+    }
+  });
+
   const metronome = (v: Visitor) => {
     const { running, bpm } = v.session.metronome.shared.peek();
     return { running, bpm };

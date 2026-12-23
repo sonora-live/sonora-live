@@ -8,7 +8,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { t } from '../app/i18n.ts';
 import { session, watching, type PeerView, type TheirSettings } from '../app/session.ts';
-import { settings, update, updateMidi, type EchoSetting, type SoundSetting } from '../app/settings.ts';
+import { instrumentAgain, settings, update, updateMidi, type EchoSetting, type SoundSetting } from '../app/settings.ts';
 import type { PlayOn } from '../midi/hub.ts';
 import { initials } from './icons.tsx';
 import { panel, showPanel, type PanelTab } from './state.ts';
@@ -202,7 +202,7 @@ function Card({ peer }: { peer: PeerView | null }) {
         wide
         value={v.sound ? (v.sound === 'voice' ? 'voice' : 'pure') : undefined}
         disabled={locked}
-        onChange={(x) => set({ sound: x === 'voice' ? 'voice' : 'auto' })}
+        onChange={(x) => set({ sound: x === 'voice' ? 'voice' : me ? instrumentAgain() : 'auto' })}
         options={[
           {
             value: 'pure',

@@ -119,7 +119,7 @@ export class Chat {
   heard(): void {
     const all = this.messages.peek();
     if (all.some((m) => isWaiting(m) || m.waiting))
-      this.messages.value = all.map((m) => ({ ...m, lesson: m.lesson || this.lesson, waiting: false }));
+      this.messages.value = all.map((m) => ({ ...m, lesson: (!m.waiting && m.lesson) || this.lesson, waiting: false }));
   }
 
   /** What was written in this lesson, or some of it, in parts of a size that every browser takes as one message.

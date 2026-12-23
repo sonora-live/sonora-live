@@ -1321,7 +1321,7 @@ test('the host (who opened the room) can hold the shared controls; a reload keep
   await expect(a.getByTestId('host-section').getByRole('switch')).toBeChecked();
   await a.keyboard.press('Escape');
   await expect(a.locator('.scrim')).toHaveCount(0);
-  await expect(b.locator('.toast.info')).toContainText('Clara holds the shared controls');
+  await expect(b.locator('.toast.info', { hasText: 'Clara holds the shared controls' })).toBeVisible();
 
   // he cannot start the metronome, record or change her sound; she can
   await openTool(b, 'metronome');

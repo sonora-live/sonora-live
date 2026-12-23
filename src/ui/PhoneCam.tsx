@@ -102,7 +102,7 @@ export function CameraMode() {
                 <span>{t('Try again')}</span>
               </button>
             ) : (
-              <button class="ctl" onClick={() => void session.media.flipCamera()} aria-label={t('Switch camera')}>
+              <button class="ctl" onClick={() => session.flipCamera()} aria-label={t('Switch camera')}>
                 <RefreshCw />
                 <span>{t('Flip')}</span>
               </button>

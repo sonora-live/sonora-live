@@ -159,6 +159,12 @@ export class Tab {
   cameraTaken = false;
   /** the microphones; `busy`: another app has it */
   mics: { deviceId: string; label: string; busy?: boolean }[] = [{ deviceId: 'default', label: 'audio' }];
+  /** the cameras, the first one unless another is asked for; `facing`: which side of a phone (it says so) */
+  cams: { deviceId: string; label: string; busy?: boolean; facing?: 'user' | 'environment' }[] = [
+    { deviceId: 'camera', label: 'video' },
+  ];
+  /** how often the page asked for a camera */
+  camAsked = 0;
   outputs: { deviceId: string; label: string }[] = [{ deviceId: 'default', label: 'Speakers' }];
   /** may the page choose where an element plays? And how often it asked */
   moves: 'yes' | 'refused' | 'never' = 'yes';
@@ -213,6 +219,16 @@ export class Tab {
     return new Track('audio', mic.label, { deviceId: mic.deviceId, echoCancellation }, this);
   }
 
+  private camera(want: MediaTrackConstraints): Track {
+    this.camAsked++;
+    const id = (want.deviceId as { exact?: string } | undefined)?.exact;
+    const side = (want.facingMode as { ideal?: string } | undefined)?.ideal;
+    const cam = this.cams.find((c) => (id ? c.deviceId === id : c.facing === side)) ?? (id ? undefined : this.cams[0]);
+    if (!cam) throw new DOMException('no such camera', id ? 'OverconstrainedError' : 'NotFoundError');
+    if (this.cameraTaken || cam.busy) throw new DOMException('Could not start video source', 'NotReadableError');
+    return new Track('video', cam.label, { deviceId: cam.deviceId, facingMode: cam.facing }, this);
+  }
+
   /** The globals of a page loaded in this tab. */
   load(): Record<string, unknown> {
     const tab = this;
@@ -221,16 +237,28 @@ export class Tab {
     const media = Object.assign(new EventTarget(), {
       enumerateDevices: async () => [
         ...tab.mics.map((d) => ({ kind: 'audioinput', ...d })),
+        ...tab.cams.map((d) => ({ kind: 'videoinput', ...d })),
         ...tab.outputs.map((d) => ({ kind: 'audiooutput', ...d })),
       ],
       getUserMedia: async (want: MediaStreamConstraints) => {
         await new Promise((r) => setTimeout(r, tab.mediaMs));
-        if (want.video && tab.cameraTaken) throw new DOMException('Could not start video source', 'NotReadableError');
         const given: Track[] = [];
-        if (want.audio) given.push(tab.microphone(want.audio as MediaTrackConstraints));
-        if (want.video) given.push(new Track('video', 'video', {}, tab));
+        try {
+          if (want.audio) given.push(tab.microphone(want.audio as MediaTrackConstraints));
+          if (want.video) given.push(tab.camera(want.video as MediaTrackConstraints));
+        } catch (e) {
+          // (one of the two cannot be had: neither is given)
+          for (const t of given) t.stop();
+          throw e;
+        }
         return new Stream(given);
       },
+      // (a tab with its sound, which the browser no longer plays itself)
+      getDisplayMedia: async () =>
+        new Stream([
+          new Track('video', 'screen', {}, tab),
+          new Track('audio', 'screen', { suppressLocalAudioPlayback: true } as MediaTrackSettings, tab),
+        ]),
     });
     this.media = media;
     const wakeLock = {

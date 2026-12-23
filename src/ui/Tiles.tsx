@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { AudioWaveform, Copy, MicOff, MonitorUp, Piano, QrCode, Share2, Smartphone, SwitchCamera } from 'lucide-preact';
 import { session, roleLabel, watching, type PeerView } from '../app/session.ts';
-import { settings } from '../app/settings.ts';
 import { isMobile } from '../app/platform.ts';
 import { prettyCode } from '../net/code.ts';
 import { LevelBars, Qr, SignalBars, VideoView } from './common.tsx';
@@ -163,7 +162,6 @@ export function SelfPip() {
   const media = session.media;
   const track = media.sentVideo.value ?? media.video.value;
   const stream = useMemo(() => (track ? new MediaStream([track]) : null), [track]);
-  const s = settings.value;
   const me = session.self.value;
   const [corner, setCorner] = useState<Corner>('br');
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
@@ -228,7 +226,7 @@ export function SelfPip() {
       {stream && media.camOn.value ? (
         <VideoView
           stream={stream}
-          class={s.mirror && media.facing.value === 'user' ? 'mirror' : ''}
+          class={session.mirrored.value ? 'mirror' : ''}
           onResize={(w, h) => w && h && setShape({ w, h })}
         />
       ) : (
@@ -251,7 +249,7 @@ export function SelfPip() {
           class="pip-flip"
           aria-label={t('Switch camera')}
           onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => void media.flipCamera()}
+          onClick={() => session.flipCamera()}
         >
           <SwitchCamera />
         </button>

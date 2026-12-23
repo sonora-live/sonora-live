@@ -3174,6 +3174,16 @@ emoji-picker {
   min-width: 0;
 }
 
+/* (what the panel is for, in full: on a phone above its buttons) */
+.track-row.none-yet {
+  flex-wrap: wrap;
+}
+
+.none-yet .track-name {
+  flex: 1 1 220px;
+  white-space: normal;
+}
+
 .track-opts {
   flex-wrap: wrap;
   gap: 6px 16px;
