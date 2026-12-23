@@ -137,7 +137,8 @@ export class PeerLink {
   /** a first offer/answer exchange completed on this link */
   private negotiated = false;
   private pendingCandidates: RTCIceCandidateInit[] = [];
-  private queue: string[] = [];
+  /** what cannot wait for the introductions once it opens */
+  private first: string[] = [];
   private restartTimer: ReturnType<typeof setTimeout> | null = null;
   private lostTimer: ReturnType<typeof setTimeout> | null = null;
   private connectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -239,7 +240,7 @@ export class PeerLink {
       this.everConnected = true;
       if (this.connectTimer) clearTimeout(this.connectTimer);
       this.connectTimer = null;
-      for (const m of this.queue.splice(0)) this.ctl.send(m);
+      for (const m of this.first.splice(0)) this.ctl.send(m);
       this.setState('connected');
     };
     this.midi.onopen = () => this.onMidiOpen();
@@ -430,17 +431,20 @@ export class PeerLink {
 
   // ------------------------------------------------------------------------------------------- data
 
-  sendControl(msg: Record<string, unknown>): void {
+  /**
+   * Say something to them. Not while the connection is still being made: whatever holds once it opens is said then, all
+   * of it, and what is said now would arrive before that, out of date (the metronome's beat of seven seconds ago).
+   * `evenThen`: it waits, and is the first thing they hear.
+   */
+  sendControl(msg: Record<string, unknown>, evenThen = false): void {
     const text = JSON.stringify(msg);
     if (this.ctl.readyState === 'open') {
       try {
         this.ctl.send(text);
-        return;
       } catch {
-        // fall through to the queue
+        // it is closing, or full: after either, whatever holds is said again
       }
-    }
-    if (this.queue.length < 500) this.queue.push(text);
+    } else if (evenThen && this.ctl.readyState === 'connecting') this.first.push(text);
   }
 
   sendMidi(data: Uint8Array): void {

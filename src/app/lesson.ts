@@ -25,6 +25,9 @@
 // device they are not, whatever name they give (two students called Emma may follow each other): the clock goes on for
 // them, but they are not handed the chat.
 //
+// Whoever is out of reach just then, as the one before is who shut the laptop a moment ago, does not keep ours `on`: should
+// they come back, it is the same one still, unless somebody else came meanwhile.
+//
 // Phones lent as cameras are in no lesson; the caller leaves them out. No browser API here: tests/unit/lesson.test.ts,
 // and in the whole app tests/unit/next-lesson.test.ts.
 
@@ -72,6 +75,8 @@ export function validWord(x: unknown): LessonWord | null {
 export interface LessonHost<L> {
   /** our own id in the room */
   self(): string;
+  /** the name we gave ourselves, if any */
+  name(): string;
   /** a random one for a lesson */
   newId(): string;
   now(): number;
@@ -79,6 +84,8 @@ export interface LessonHost<L> {
   links(): L[];
   /** they are in the room, or about to be back (their connection is being repaired, they reload the page) */
   present(id: string): boolean;
+  /** and nothing is wrong with their connection */
+  inReach(id: string): boolean;
   /** say it to them */
   say(to: L, word: LessonWord): void;
   /** another lesson begins for us, with `from`: `name`, the same for everyone in it. `clock`: they were in the one
@@ -96,7 +103,7 @@ export class Lesson<L extends { readonly id: string }> {
   private names = new Set<string>();
   /** the lesson each person was in when they last said so, and when they were last heard. (`old`: a page of before
    * December 2026 does not speak of lessons: it is in ours, and comes along into the next) */
-  private said = new Map<string, { id: string; at: number; on: L; old?: boolean }>();
+  private said = new Map<string, { id: string; at: number; on: L; old?: boolean; name?: string }>();
   /** what we last said of ours, on each connection */
   private told = new WeakMap<L, string>();
   /** the connections on which we have introduced ourselves, and the lesson we handed over there ('': none yet) */
@@ -122,10 +129,21 @@ export class Lesson<L extends { readonly id: string }> {
     return this.shared ? this.current : undefined;
   }
 
-  /** What our lesson is now. */
+  /**
+   * What our lesson is now. Two do not keep it going: someone out of reach (their connection may be repaired; but whoever
+   * shut the laptop at the end looks the same for a minute, and the next student is at the door), and somebody with our
+   * own name (the teacher's tablet, or a second tab, which stay in the room all afternoon as we do).
+   */
   is(): LessonState {
-    for (const id of this.said.keys()) if (this.has(id)) return 'on';
+    const me = this.host.name();
+    for (const [id, s] of this.said) if (this.has(id) && this.host.inReach(id) && !(me && s.name === me)) return 'on';
     return this.shared ? 'over' : 'new';
+  }
+
+  /** Is anybody in it with us? Also someone out of reach, or our own tablet: what is written now is for them. */
+  get company(): boolean {
+    for (const id of this.said.keys()) if (this.has(id)) return true;
+    return false;
   }
 
   /** Is this person in our lesson, and here? */
@@ -173,7 +191,7 @@ export class Lesson<L extends { readonly id: string }> {
 
   /** What they say of theirs. */
   hear(from: L, theirs: LessonWord): void {
-    this.said.set(from.id, { id: theirs.id, at: this.host.now(), on: from });
+    this.said.set(from.id, { id: theirs.id, at: this.host.now(), on: from, name: theirs.name });
     this.meet(from, theirs);
   }
 

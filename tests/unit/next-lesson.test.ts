@@ -26,6 +26,9 @@ async function lesson(app: App, minutes = 5): Promise<[Visitor, Visitor]> {
   return [ana, ben];
 }
 
+const connected = (v: Visitor, name: string) =>
+  v.session.peers.peek().some((p) => p.info.name === name && p.link === 'connected');
+
 async function next(app: App, name: string, ana: Visitor): Promise<Visitor> {
   const v = await app.enter(name, ana.code);
   await app.until(() => v.session.peers.peek().some((p) => p.info.name === 'Ana' && p.link === 'connected'), 60_000);
@@ -86,6 +89,67 @@ describe('the next student', () => {
     // (the line is above it)
     expect(ana.chat.indexOf(LINE)).toBe(ana.chat.findIndex((x) => x.includes('coffee')) - 1);
   });
+
+  it('nor when the one before has only just shut the laptop, and the teacher lets the next one in at the door', async () => {
+    for (const later of [6, 20, 45]) {
+      const app = new App();
+      const ana = await app.enter('Ana');
+      const ben = await app.enter('Ben', ana.code);
+      await app.until(() => connected(ana, 'Ben') && connected(ben, 'Ana'));
+      says(ana, SECRET);
+      await pass(20 * 60_000);
+      const cleo = await app.open('Cleo', ana.code);
+      void cleo.do((s) => s.enter());
+      await app.until(() => ana.session.knocks.peek().length > 0, 30_000);
+      ben.hide();
+      ben.page.sleep();
+      await pass(later * 1000);
+      expect(ana.screen).toBe('room, in: Ben reconnecting');
+      ana.do((s) => s.letIn(s.knocks.peek()[0]));
+      await app.until(() => connected(cleo, 'Ana'), 60_000);
+      await pass(5000);
+      expect.soft(cleo.chat.join(), `${later} s after`).not.toContain('March');
+      expect.soft(clock(ana), `${later} s after`).toBeLessThan(1);
+      App.over();
+    }
+  });
+
+  it('nor a brother or sister, on the same laptop', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    const ben = await app.enter('Ben', ana.code);
+    await app.until(() => connected(ben, 'Ana'));
+    says(ana, SECRET);
+    await pass(30 * 60_000);
+    ben.do((s) => s.leave());
+    await pass(60_000);
+    ben.page.run(() => (ben.settings.value = { ...ben.settings.peek(), name: 'Leo' }));
+    ben.comeBack();
+    await app.until(() => connected(ben, 'Ana') && connected(ana, 'Leo'), 60_000);
+    await pass(10_000);
+    expect.soft(ben.chat.join()).not.toContain('March');
+    expect.soft(clock(ana)).toBeLessThan(1);
+  });
+
+  for (const where of ['in a second tab', 'on a tablet'] as const)
+    it(`nor while the teacher has the room open ${where} as well`, async () => {
+      const app = new App();
+      const ana = await app.enter('Ana', '', { roomLimit: 4 });
+      const browser = where === 'on a tablet' ? {} : { localStorage: ana.tab.localStorage };
+      const again = await app.enter('Ana again', ana.code, { name: 'Ana', roomLimit: 4 }, browser);
+      const ben = await app.enter('Ben', ana.code);
+      await app.until(() => connected(ben, 'Ana') && connected(again, 'Ben'));
+      says(ana, SECRET);
+      await pass(30 * 60_000);
+      ben.do((s) => s.leave());
+      app.people.delete('Ben');
+      await pass(10 * 60_000);
+      const cleo = await app.enter('Cleo', ana.code);
+      await app.until(() => connected(cleo, 'Ana'), 60_000);
+      await pass(10_000);
+      expect.soft(cleo.chat.join()).not.toContain('March');
+      expect.soft(clock(ana)).toBeLessThan(1);
+    });
 
   it('nor from the phone that films the teacher’s hands', async () => {
     const app = new App();
@@ -293,5 +357,57 @@ describe('the same lesson', () => {
     expect(dan.chat).toEqual(expect.arrayContaining([`Ana: ${SECRET}`, 'Ana: Here I am again']));
     expect(clock(ana)).toBeGreaterThan(5);
     expect(clock(ben)).toBeGreaterThan(5);
+  });
+});
+
+describe('what is said while the connection is still being made', () => {
+  const links = (v: Visitor) => v.session['parts'].links().length;
+
+  it('a message is part of the lesson: no line cuts it off, and it is there after a reload', async () => {
+    for (let seed = 1; seed <= 6; seed++)
+      for (const who of ['Ana', 'Cleo'] as const) {
+        const app = new App(seed);
+        const ana = await app.enter('Ana');
+        const cleo = await app.open('Cleo', ana.code);
+        void cleo.do((s) => s.enter());
+        const [writer, reader] = who === 'Ana' ? [ana, cleo] : [cleo, ana];
+        // (written as the first sign of them is there)
+        for (let i = 0; i < 20_000 && !links(writer); i++) await pass(1);
+        says(writer, 'Good morning!');
+        await app.until(() => connected(cleo, 'Ana') && connected(ana, 'Cleo'), 60_000);
+        await pass(3000);
+        expect.soft(reader.chat, `${who} writes, seed ${seed}`).not.toContain(LINE);
+        await writer.reload();
+        await app.until(() => connected(cleo, 'Ana') && connected(ana, 'Cleo'), 60_000);
+        await pass(5000);
+        expect.soft(writer.chat, `${who} reloads, seed ${seed}`).toContain(`${who}: Good morning!`);
+        App.over();
+      }
+  });
+
+  it('the metronome is in time for whoever comes, however long the connection took', async () => {
+    const beat = (v: Visitor) =>
+      v.page.run(() => {
+        const s = v.session.metronome.shared.peek();
+        return s.beat + ((performance.now() - s.anchor) * s.bpm) / 60_000;
+      });
+    const app = new App();
+    const ana = await app.enter('Ana', '', { roomLimit: 4 });
+    const ben = await app.enter('Ben', ana.code);
+    await app.until(() => connected(ben, 'Ana'));
+    ana.do((s) => {
+      s.metronome.setBpm(60);
+      s.metronome.start();
+    });
+    await pass(3000);
+    ana.do((s) => s.leave());
+    await pass(20_000);
+    app.paths.blocked = true;
+    const cleo = await app.enter('Cleo', ana.code);
+    await pass(7000);
+    app.paths.blocked = false;
+    await app.until(() => connected(cleo, 'Ben'), 60_000);
+    await pass(20_000);
+    expect(Math.abs(beat(ben) - beat(cleo))).toBeLessThan(0.1);
   });
 });

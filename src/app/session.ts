@@ -340,7 +340,9 @@ export class Session {
     newId: newPeerId,
     now: () => Date.now(),
     links: () => this.parts.links().filter((l) => !this.isPhone(l.id)),
+    name: () => settings.peek().name.trim().slice(0, 40),
     present: (id) => this.peers.peek().some((p) => p.id === id),
+    inReach: (id) => this.parts.state(id) !== 'reconnecting',
     say: (to, word) => to.sendControl({ t: 'lesson', ...word, name: settings.peek().name.trim() }),
     begins: (name, from, clock) => {
       const line = t('What was written above is not shown to those who join now.');
@@ -630,14 +632,20 @@ export class Session {
   private noteLesson(): void {
     if (this.camOf.peek()) return; // (a phone lent as a camera: always muted, whatever its owner does in a lesson)
     try {
-      const v = { code: this.code.peek(), micOff: !this.media.micOn.peek(), at: Date.now(), lesson: this.lesson.kept };
+      const v = {
+        code: this.code.peek(),
+        micOff: !this.media.micOn.peek(),
+        at: Date.now(),
+        lesson: this.lesson.kept,
+        name: settings.peek().name.trim(),
+      };
       localStorage.setItem(LAST_KEY, JSON.stringify(v));
     } catch {
       // private mode
     }
   }
 
-  /** The lesson left last in this browser, in this room, a few hours ago at most. */
+  /** The lesson left last in this browser, in this room, a few hours ago at most (`lesson`: by the same person). */
   private lastLesson(): { micOff: boolean; lesson?: string } | null {
     try {
       const v = JSON.parse(localStorage.getItem(LAST_KEY) ?? 'null') as {
@@ -645,9 +653,12 @@ export class Session {
         micOff?: boolean;
         at?: number;
         lesson?: unknown;
+        name?: unknown;
       } | null;
       if (!v || v.code !== this.code.peek() || Date.now() - (v.at ?? 0) >= SAME_LESSON_MS) return null;
-      return { micOff: v.micOff === true, lesson: validWord({ id: v.lesson, is: 'over' })?.id };
+      // (a brother or sister on the family's laptop is somebody else)
+      const same = v.name === settings.peek().name.trim();
+      return { micOff: v.micOff === true, lesson: same ? validWord({ id: v.lesson, is: 'over' })?.id : undefined };
     } catch {
       return null;
     }
@@ -1179,7 +1190,7 @@ export class Session {
   stopPhoneCam(id: string): void {
     const p = this.peers.peek().find((x) => x.id === id);
     if (p?.info.of !== this.selfId) return;
-    this.parts.link(id)?.sendControl({ t: 'cam-stop' });
+    this.parts.link(id)?.sendControl({ t: 'cam-stop' }, true);
   }
 
   /** Sound again, wherever it stopped: the voices, the engine, the meter. From any tap, and back on the page. */
@@ -1676,6 +1687,8 @@ export class Session {
       case 'history': {
         // (yesterday's page on a phone lent as a camera still keeps the chat, of everyone)
         if (this.isPhone(id)) return;
+        // (such a page says this before the rest: which lesson it is about comes first)
+        if (!this.speaksOfLessons.has(link) && !this.camOf.peek()) this.lesson.hearOld(link);
         const news = this.chat.merge(msg.messages, this.selfId, msg.now, this.visit?.enteredAt || Infinity);
         if (news.length) this.onIncomingChat(news.at(-1)!);
         break;
@@ -1935,7 +1948,7 @@ export class Session {
       text: t,
       mine: true,
     };
-    this.chat.add(this.lesson.is() === 'on' ? m : { ...m, lesson: '' });
+    this.chat.add(this.lesson.company ? m : { ...m, lesson: '' });
     for (const l of this.parts.links())
       if (!this.isPhone(l.id)) l.sendControl({ t: 'chat', id: m.id, text: t, ts: m.ts });
     this.typingSentAt = 0;

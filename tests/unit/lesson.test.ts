@@ -88,6 +88,8 @@ class Person {
   handed: string[] = [];
   id: string;
   name?: string;
+  /** those whose connection is being repaired, as seen from here */
+  shaky = new Set<string>();
 
   constructor(room: Room, id: string, lesson?: string) {
     this.id = id;
@@ -96,7 +98,9 @@ class Person {
       newId: room.newId,
       now: () => room.now,
       links: () => [...this.links.values()],
+      name: () => this.name ?? '',
       present: (who) => this.links.has(who),
+      inReach: (who) => !this.shaky.has(who),
       say: (to, word) => to.queue.push({ at: room.said++, word: { ...word, name: this.name } }),
       begins: (next, _from, clock) => this.begun.push([next, clock]),
       handOver: (to) => this.handed.push(to.id),
@@ -268,6 +272,31 @@ describe('people who meet', () => {
     expect(ana.lesson.kept).not.toBe(first);
   });
 
+  it('nor does someone out of reach keep it going, nor our own tablet; what is written now is for them all the same', () => {
+    const room = new Room(seeded(7));
+    const [ana, ben, tablet] = [room.add('ana'), room.add('ben'), room.add('tablet')];
+    [ana.name, ben.name, tablet.name] = ['Ana', 'Ben', 'Ana'];
+    room.connect(ana, ben);
+    room.connect(ana, tablet);
+    room.connect(ben, tablet);
+    room.settle();
+    together(ana, ben, tablet);
+    const first = ana.lesson.kept;
+    ana.shaky.add('ben');
+    expect([ana.lesson.is(), ana.lesson.company]).toEqual(['over', true]);
+    // it was the network: the same lesson
+    ana.shaky.clear();
+    room.wait(30_000);
+    expect([ana.lesson.is(), ana.lesson.kept]).toEqual(['on', first]);
+    for (const p of [ana, tablet]) room.part(p, ben);
+    expect([ana.lesson.is(), tablet.lesson.is()]).toEqual(['over', 'over']);
+    const cleo = room.add('cleo');
+    for (const p of [ana, tablet]) room.connect(p, cleo);
+    room.settle();
+    together(ana, cleo, tablet);
+    expect(ana.lesson.kept).not.toBe(first);
+  });
+
   it('a page that does not speak of lessons is in the one it was last seen in', () => {
     const room = new Room(seeded(6));
     const ana = room.add('ana');
@@ -316,6 +345,8 @@ describe('people who meet', () => {
         const p = room.people.get(id);
         if (!p) {
           const come = room.add(id, upTo(2) ? kept.get(id) : undefined);
+          // (sometimes the same person on two devices, or two of the same name)
+          if (!upTo(3)) come.name = 'Ana';
           for (const other of room.people.values()) if (other !== come) room.connect(come, other);
         } else if (upTo(3) === 0) {
           kept.set(id, p.lesson.kept);
@@ -325,9 +356,14 @@ describe('people who meet', () => {
           // the connection of two of them is replaced
           const other = [...room.people.values()][upTo(room.people.size)];
           if (other !== p) room.connect(p, other);
+        } else if (upTo(2)) {
+          // one of two connected people sees that the other is out of reach, or is back
+          const other = names[upTo(names.length)];
+          if (!p.shaky.delete(other)) p.shaky.add(other);
         } else room.now += upTo(2 * ALONE_MS);
         for (let n = upTo(12); n > 0; n--) room.arrive();
       }
+      for (const p of room.people.values()) p.shaky.clear();
       room.settle();
       room.wait(60_000);
       const here = [...room.people.values()];
