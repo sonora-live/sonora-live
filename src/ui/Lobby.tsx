@@ -32,7 +32,7 @@ import { GitHubIcon, initials, Logo, RoleIcon, Wordmark } from './icons.tsx';
 import { installable, promptInstall } from '../app/pwa.ts';
 import { canShare, copyLink, roomLink, shareLink } from './share.ts';
 import { lang, LANGUAGES, t, type Lang } from '../app/i18n.ts';
-import { pickCamera, pickMicrophone, problemText, turnCamera } from './devices.ts';
+import { cameraTroubleSeen, pickCamera, pickMicrophone, problemText, turnCamera } from './devices.ts';
 
 /** Why the camera shows no real picture, and what to do (see src/media/picture.ts). */
 function pictureHelp(p: Picture): string {
@@ -87,14 +87,14 @@ export function Lobby() {
     const resume = session.wasInLesson();
     // muted when this lesson was left muted (a new lesson starts unmuted)
     session.restoreMute();
-    // (after a reload the camera is as it was a moment ago; otherwise as it was left last, or always off when so chosen)
-    const { camOff, startCamOff } = settings.peek();
-    if (!media.audio.peek() && !media.video.peek())
-      void startMedia(!camOff && (resume || !startCamOff)).then(() => {
+    if (!media.audio.peek() && !media.video.peek()) {
+      // the camera as it was left last, also a moment ago (a reload); off when it is always to start so
+      if (settings.peek().startCamOff && !resume) update({ camOff: true });
+      void startMedia(!settings.peek().camOff).then(() => {
         refresh();
-        if (resume && alive) void enter();
+        if (resume && alive) void enter(false);
       });
-    else refresh();
+    } else refresh();
     navigator.mediaDevices?.addEventListener?.('devicechange', refresh);
     // allowed afterwards from the address bar: start at once, no reload needed
     const watched: PermissionStatus[] = [];
@@ -124,7 +124,8 @@ export function Lobby() {
     };
   }, []);
 
-  const enter = async () => {
+  /** `seen`: the lobby was there to be looked at (not passed through after a reload) */
+  const enter = async (seen = true) => {
     // a code typed above the button is the room meant, "Use" pressed or not
     if (typed.peek().trim()) {
       if (!typedCode.peek())
@@ -134,6 +135,7 @@ export function Lobby() {
         });
       join();
     }
+    if (seen) cameraTroubleSeen();
     setBusy(true);
     // whoever opens a new room waits for the others: the moment to offer a notification when they arrive
     if (session.fresh.peek() && settings.peek().notifyJoin && notifyPermission.peek() === 'default')

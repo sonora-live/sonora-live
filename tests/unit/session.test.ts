@@ -391,6 +391,24 @@ describe('the settings of someone’s sound', () => {
     }
   });
 
+  it('“voice only” and back, pressed by the teacher: as the student had it', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    const ben = await app.enter('Ben', ana.code, { sound: 'pure' });
+    await app.until(() => app.whole());
+    for (const [sound, becomes] of [
+      ['voice', 'voice'],
+      ['auto', 'pure'],
+      // (the switch of its own, "voice only while I play through MIDI")
+      ['auto', 'auto'],
+    ] as const) {
+      ana.do((s) => s.setTheirSound(ben.session.selfId, { sound }));
+      await pass(1000);
+      expect(ben.settings.peek().sound).toBe(becomes);
+    }
+    expect(ben.toasts).toContain('Ana set your microphone to instrument and voice');
+  });
+
   it('changed by the teacher: what is said is what happened', async () => {
     const app = new App();
     const { ana, ben } = await pair(app);

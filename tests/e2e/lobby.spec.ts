@@ -52,12 +52,51 @@ test('“Start with the camera off” stays so, though the camera was on in a le
     const next = await lesson(hash);
     expect(await cam(next)).toBe('off');
     await enter(next);
+    // (a reload in the middle of the lesson: still off)
+    await next.reload();
+    await expect(next.getByTestId('room')).toBeVisible();
+    await expect(next.getByTestId('btn-cam')).toHaveAttribute('aria-pressed', 'true');
+    expect(await cam(next)).toBe('off');
     await next.getByTestId('btn-cam').click();
     await expect.poll(() => cam(next)).toBe('open');
-    // (a reload in the middle of the lesson: on, as it was)
+    // (and now on, as it was)
     await next.reload();
     await expect(next.getByTestId('room')).toBeVisible();
     await expect.poll(() => cam(next)).toBe('open');
     await next.close();
   }
+});
+
+test('another app takes the camera while its window is in front of the lesson: that is said once one is back', async ({
+  browser,
+}) => {
+  const p = await person(browser, 'Clara', 'teacher');
+  await enter(p);
+  await expect.poll(() => cam(p)).toBe('open');
+  await p.evaluate(() => {
+    const w = window as unknown as { away: boolean; sonora: { media: { video: { value: MediaStreamTrack } } } };
+    w.away = true;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => w.away });
+    navigator.mediaDevices.getUserMedia = async () => {
+      throw new DOMException('in use', 'NotReadableError');
+    };
+    const track = w.sonora.media.video.value;
+    track.stop();
+    track.dispatchEvent(new Event('ended'));
+  });
+  await expect.poll(() => cam(p)).toBe('lost');
+  const said = p.locator('.toast', { hasText: 'The camera is used by another app' });
+  await expect(said).toHaveCount(0);
+  const back = () =>
+    p.evaluate(() => {
+      (window as unknown as { away: boolean }).away = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  await back();
+  await expect(said).toBeVisible();
+  await expect(said).toHaveCount(0, { timeout: 20_000 });
+  // (looked at again: tried again, and nothing new to say)
+  await back();
+  await p.waitForTimeout(1500);
+  await expect(said).toHaveCount(0);
 });

@@ -2,7 +2,6 @@
 // room, and choosing one or the other.
 
 import { useSignalEffect } from '@preact/signals';
-import { useMemo } from 'preact/hooks';
 import { capital, t } from '../app/i18n.ts';
 import { toast } from '../app/notify.ts';
 import { browserName } from '../app/platform.ts';
@@ -56,6 +55,11 @@ export async function pickMicrophone(id: string): Promise<void> {
 /** the camera's trouble has been said (it is asked for again each time the page is looked at: nothing new) */
 let camSaid = false;
 
+/** The lobby's preview has said it. */
+export function cameraTroubleSeen(): void {
+  camSaid = session.media.cam.peek().is === 'lost';
+}
+
 /** Use this camera, from now on. */
 export async function pickCamera(id: string): Promise<void> {
   const { media } = session;
@@ -77,12 +81,12 @@ export function turnCamera(on: boolean): void {
 /** In the lesson: a camera that cannot be had, or was lost, is said, once (one's own picture is small, or not there). */
 export function useCameraTrouble(): void {
   const { cam } = session.media;
-  // (the lobby has said it)
-  useMemo(() => (camSaid = cam.peek().is === 'lost'), []);
   useSignalEffect(() => {
     const now = cam.value;
     if (now.is === 'open') camSaid = false;
-    if (now.is !== 'lost' || camSaid) return;
+    // (nobody is looking, most often because of the very app that took it: said when they are back, and it is asked for
+    // again)
+    if (now.is !== 'lost' || camSaid || document.hidden) return;
     camSaid = true;
     toast({ kind: 'warn', title: problemText(now.why, 'camera') });
   });

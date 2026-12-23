@@ -272,7 +272,11 @@ export class Session {
   /** the same, as it shows it: live once connected to its owner */
   readonly camState = computed<Exclude<CameraPhase, 'opening' | 'joined'> | 'connecting' | 'live'>(() => {
     const st = this.cam.value;
-    if (st === 'failed' && this.media.cam.value.is === 'opening') return 'connecting';
+    const camera = this.media.cam.value;
+    if (st === 'failed' && camera.is === 'opening') return 'connecting';
+    // (taken by another app in the middle of the lesson, or asked for again since; not one camera after the other)
+    if (st === 'joined' && camera.is === 'lost') return 'failed';
+    if (st === 'joined' && camera.is === 'opening' && !camera.was) return 'connecting';
     if (st !== 'opening' && st !== 'joined') return st;
     const owner = this.camOf.value?.owner;
     const up = st === 'joined' && this.peers.value.some((p) => p.id === owner && p.link === 'connected');
@@ -1798,11 +1802,13 @@ export class Session {
     const said: string[] = [];
     const patch: Partial<typeof cur> = {};
     if ((msg.sound === 'auto' || msg.sound === 'pure' || msg.sound === 'voice') && msg.sound !== cur.sound) {
-      patch.sound = msg.sound;
+      // (from "voice only" there is one way back, "instrument and voice": to what it was before)
+      const sound = msg.sound === 'auto' && cur.sound === 'voice' ? instrumentAgain() : msg.sound;
+      patch.sound = sound;
       said.push(
-        msg.sound === 'voice'
+        sound === 'voice'
           ? t('{name} set your microphone to voice only', { name })
-          : msg.sound === 'auto'
+          : sound === 'auto'
             ? t('{name} set your microphone to voice only while your piano plays through MIDI', { name })
             : t('{name} set your microphone to instrument and voice', { name }),
       );

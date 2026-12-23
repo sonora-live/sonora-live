@@ -79,6 +79,26 @@ for (const how of ['tries again', 'comes back to the page once the other app is 
     ).toHaveLength(1);
   });
 
+it('taken by another app in the middle of the lesson: the phone does not say “Live”, and films again once it can', async () => {
+  const app = new App();
+  const ana = await app.enter('Ana');
+  const phone = await filming(app, ana);
+  const said: string[] = [];
+  phone.do((s) => s.camState.subscribe((x) => void said.push(x)));
+  // (front and back: one camera after the other)
+  phone.do((s) => s.flipCamera());
+  await pass(3000);
+  expect(said).toEqual(['live']);
+  phone.tab.cameraTaken = true;
+  phone.page.run(() => phone.tab.tracks.findLast((t) => t.kind === 'video')!.end());
+  await pass(3000);
+  expect(said.at(-1)).toBe('failed');
+  phone.tab.cameraTaken = false;
+  phone.do((s) => void s.media.setCamOn(true));
+  await pass(3000);
+  expect(said.slice(1)).toEqual(['failed', 'connecting', 'live']);
+});
+
 it('stopped while the camera is being tried again: it stays stopped', async () => {
   const app = new App();
   const ana = await app.enter('Ana');
