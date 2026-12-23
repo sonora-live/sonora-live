@@ -5076,8 +5076,9 @@ button.chip-btn:hover {
     border-radius: var(--r-lg);
   }
 
-  /* the open tool lies over the lower part of the picture or the score instead of pressing them flat */
-  .music {
+  /* the open tool lies over the lower part of the picture or the score instead of pressing them flat (not over a video
+     from YouTube, which nothing may cover) */
+  .room:not(:has(.yt)) > .music {
     grid-area: stage;
     align-self: end;
     z-index: 20;
