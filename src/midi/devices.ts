@@ -195,6 +195,7 @@ export class MidiDevices {
 
   /** The only place where the instrument in use changes: the old one is let go of, the new one wired. */
   private use(next: InstrumentState): void {
+    this.bleFailed.value = null;
     const prev = this.selected.peek();
     const was = prev.kind === 'port' ? prev : { input: null, output: null };
     const is = next.kind === 'port' ? next : { input: null, output: null };
@@ -240,7 +241,8 @@ export class MidiDevices {
       await ble.connect();
       ble.onMessage = (m) => this.onMessage(m);
       ble.onStatus = (on) => {
-        if (!on) this.onGone();
+        if (on) this.bleFailed.value = null;
+        else this.onGone();
         this.onPresence(on, ble.name);
       };
       this.use({ kind: 'bluetooth', key: `ble:${ble.name}`, name: ble.name, ble });

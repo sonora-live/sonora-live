@@ -224,6 +224,8 @@ function Composer({ files, onSend }: { files: (fl: FileList | null | undefined) 
   const text = draft.value;
   const [emoji, setEmoji] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
+  /** a key was pressed in here (not only held on) */
+  const pressed = useRef(false);
   const file = useRef<HTMLInputElement>(null);
 
   const autosize = () => {
@@ -309,6 +311,9 @@ function Composer({ files, onSend }: { files: (fl: FileList | null | undefined) 
             session.typing();
           }}
           onKeyDown={(e) => {
+            // (the key that opened the chat, held a little long)
+            if (!e.repeat) pressed.current = true;
+            else if (!pressed.current) return e.preventDefault();
             if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
               e.preventDefault();
               send();

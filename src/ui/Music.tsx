@@ -4,7 +4,7 @@
 
 import { HeldNote } from './Host.tsx';
 import { computed, effect, signal } from '@preact/signals';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
   FileText,
   Gauge,
@@ -30,7 +30,7 @@ import { ScorePicker, scoreHidden, scoreShown } from './Score.tsx';
 const scorePickOpen = signal(false);
 import { noteName, PianoKeys } from './Keyboard.tsx';
 import { InTimeHere } from './Nudge.tsx';
-import { keyboardOpen, metroOpen, musicOpen, trackOpen, tunerOpen } from './state.ts';
+import { keyboardOpen, lowScreen, metroOpen, musicOpen, trackOpen, tunerOpen } from './state.ts';
 
 /** an instrument or someone's notes are in play (true from the first note: not one change per note) */
 export const midiActive = computed(
@@ -55,7 +55,8 @@ export const shown = computed(() => {
   const track = trackOpen.value;
   const metro = metroOpen.value;
   return {
-    keys: keyboardOpen.value || (s.midi.keyboard && midiActive.value),
+    // (by themselves they are not worth the picture of whoever plays)
+    keys: keyboardOpen.value || (s.midi.keyboard && midiActive.value && !lowScreen.value),
     track: trackInPlay.value ? track !== false : track === true,
     metronome: session.metronome.shared.value.running ? metro !== false : metro === true,
     tuner: tunerOpen.value,
@@ -103,6 +104,18 @@ export function setKeys(on: boolean): void {
 }
 
 export function MusicStrip() {
+  const strip = useRef<HTMLElement>(null);
+  // how high it is, for what lies under it on a low screen (styles.css)
+  useLayoutEffect(() => {
+    const el = strip.current!;
+    const room = el.parentElement!;
+    const ro = new ResizeObserver(() => room.style.setProperty('--music-h', `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      room.style.removeProperty('--music-h');
+    };
+  }, []);
   const s = shown.value;
   const running = session.metronome.shared.value.running;
   const bt = session.backing.shared.value;
@@ -155,7 +168,7 @@ export function MusicStrip() {
     },
   ];
   return (
-    <section class="music" aria-label={t('Music tools')} data-testid="music">
+    <section class="music" ref={strip} aria-label={t('Music tools')} data-testid="music">
       <div class="music-head" role="toolbar" aria-label={t('Music tools')}>
         {chips.map((c) => (
           <button

@@ -9,7 +9,9 @@ const text = (chat: Chat, id: string, words: string, ts = Date.now()) =>
 
 describe('a long text', () => {
   it('goes as several messages, none cut in the middle of a word or an emoji, and nothing is missing', () => {
-    const words = Array.from({ length: 9000 }, (_, i) => `bar${i}${i % 40 ? '' : '\n'}`).join(' ');
+    const words = Array.from({ length: 9000 }, (_, i) => `bar${i}${i % 40 ? ' ' : '\n'}`)
+      .join('')
+      .trim();
     for (const long of [words, '🎹'.repeat(9000), `${'x'.repeat(MAX_TEXT - 1)}${'🎹'.repeat(10)}`]) {
       const parts = inMessages(long);
       expect(Math.max(...parts.map((p) => p.length))).toBeLessThanOrEqual(MAX_TEXT);
@@ -19,6 +21,9 @@ describe('a long text', () => {
     expect(inMessages(words).every((p) => /^bar\d/.test(p) && words.includes(`${p.split(/\s/).at(-1)} `.trim()))).toBe(
       true,
     );
+    // (each line of a tablature keeps its place, also where the text is cut)
+    const tab = Array.from({ length: 600 }, () => '    e|--0--3--5--|').join('\n');
+    expect(inMessages(`x\n${tab}`).join('\n')).toBe(`x\n${tab}`);
     expect(inMessages('  Bar 12, please \n')).toEqual(['Bar 12, please']);
     expect(inMessages(' \n ')).toEqual([]);
   });

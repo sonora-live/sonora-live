@@ -226,6 +226,17 @@ describe('a Bluetooth instrument', () => {
     expect(d.bleFailed.value).toBe(null);
   });
 
+  it('one that did not connect and then comes back by itself: nothing is said to be wrong any more', async () => {
+    const { d } = lesson();
+    await d.connectBluetooth();
+    chosen.drop();
+    expect(await d.connectBluetooth()).toBe(false);
+    expect(d.bleFailed.value).toBe('FP-30X');
+    chosen.near = true;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect([d.connected.value, d.bleFailed.value]).toEqual([true, null]);
+  });
+
   it('picked again while it is connected, it stays connected', async () => {
     const { d, told } = lesson();
     await d.connectBluetooth();

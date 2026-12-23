@@ -395,3 +395,35 @@ test('a message that comes while the Sound tab shows is counted, and what was be
   await expect(a.locator('.badge')).toHaveCount(0);
   await expect(a.getByPlaceholder('Message')).toHaveValue('Next week we');
 });
+
+test('small screens and long languages: the chat can be closed, and the top of an open menu can be reached', async ({
+  browser,
+}) => {
+  for (const [width, height, language] of [
+    [320, 568, 'fr'],
+    [320, 454, 'fr'],
+    [1024, 700, 'fr'],
+    [568, 320, 'de'],
+    [911, 433, 'en'],
+  ] as const) {
+    const at = `${width} × ${height}, ${language}`;
+    const p = await inLesson(browser, 'Clara', { width, height, language, touch: width < 900 });
+    if (!(await p.getByTestId('chat').count())) await p.getByTestId('btn-chat').click();
+    const more = p.locator('.more-wrap > button');
+    if (width === 911) {
+      await more.click();
+      expect(await p.locator('.menu').evaluate((m) => m.getBoundingClientRect().top), at).toBeGreaterThanOrEqual(0);
+      await p.keyboard.press('Escape');
+    }
+    expect(await past(p, '.chat-head'), at).toBe(0);
+    await p.locator('.chat-head > .icon-btn').click({ timeout: 3000 });
+    await expect(p.getByTestId('chat'), at).toHaveCount(0);
+    if (width < 900) {
+      await more.click();
+      expect(await p.locator('.menu').evaluate((m) => m.getBoundingClientRect().top), at).toBeGreaterThanOrEqual(0);
+      await p.locator('.menu').getByRole('button').last().scrollIntoViewIfNeeded();
+      await expect(p.locator('.menu').getByRole('button').last(), at).toBeInViewport();
+    }
+    await p.context().close();
+  }
+});

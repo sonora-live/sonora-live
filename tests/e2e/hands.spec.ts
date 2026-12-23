@@ -64,6 +64,15 @@ async function fingers(p: Page) {
   };
 }
 
+/** what the tests take from the page */
+interface Page_ {
+  sonora: {
+    metronome: { start(): void; stop(): void };
+    midi: { lastLocal: { value: number } };
+    peers: { value: { id: string }[] };
+  };
+}
+
 const view = (p: Page) =>
   p.evaluate(() => ({ scale: visualViewport!.scale, x: visualViewport!.offsetLeft, y: visualViewport!.offsetTop }));
 const ink = (p: Page) =>
@@ -103,6 +112,51 @@ test('a phone held sideways shows the score, not mostly its tools', async ({ bro
   const box = (sel: string) => p.evaluate((sel) => document.querySelector(sel)!.getBoundingClientRect().height, sel);
   expect(await box('.score-bar')).toBeLessThan(50);
   expect(await box('.score-scroll')).toBeGreaterThan(130);
+  // a tool lies over it: the last line can still be scrolled to, above the tool
+  await p.evaluate(() => (window as unknown as Page_).sonora.metronome.start());
+  await expect(p.getByTestId('metronome')).toBeVisible();
+  const under = () =>
+    p.evaluate(() => {
+      const el = document.querySelector('.score-scroll')!;
+      el.scrollTop = el.scrollHeight;
+      const at = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+      return at('.score-page-box').bottom - at('.music').top;
+    });
+  await expect.poll(under).toBeLessThanOrEqual(0);
+  // (and someone's MIDI piano does not bring up the keys over the whole picture)
+  await p.getByRole('button', { name: 'Hide the music tools' }).click();
+  await p.evaluate(() => {
+    const { midi, metronome } = (window as unknown as Page_).sonora;
+    metronome.stop();
+    midi.lastLocal.value = 1;
+  });
+  await p.waitForTimeout(300);
+  await expect(p.getByTestId('keyboard')).toHaveCount(0);
+});
+
+test('in a group with a score open, nobody’s picture lies over another’s name', async ({ browser }) => {
+  const a = await person(browser, 'Clara', 'teacher');
+  await a.setViewportSize({ width: 1366, height: 650 });
+  await enter(a);
+  await enter(await person(browser, 'Leo', 'student', await codeOf(a)));
+  await connected(a, 1);
+  await a.getByTestId('btn-music').click();
+  await a.getByTestId('chip-score').click();
+  const chooser = a.waitForEvent('filechooser');
+  await a.getByTestId('score-open').click();
+  await (await chooser).setFiles({ name: 'Scan.pdf', mimeType: 'application/pdf', buffer: scans });
+  await expect(a.getByTestId('score-page')).toHaveText('1 of 3', { timeout: 20_000 });
+  // (four more like Leo: as many real pages are more than a test machine takes)
+  const gaps = await a.evaluate(async () => {
+    const { peers } = (window as unknown as Page_).sonora;
+    const [leo] = peers.value;
+    peers.value = [leo, ...['b', 'c', 'd', 'e'].map((id) => ({ ...leo, id }))];
+    await new Promise((r) => setTimeout(r, 100));
+    const tiles = [...document.querySelectorAll('.tiles .tile')].map((t) => t.getBoundingClientRect());
+    return tiles.slice(1).map((t, i) => t.top - tiles[i].bottom);
+  });
+  expect(gaps.length).toBeGreaterThanOrEqual(4);
+  expect(Math.min(...gaps)).toBeGreaterThan(0);
 });
 
 test('the chat is opened and one types at once: a message, and no shortcuts', async ({ browser }) => {
@@ -125,6 +179,17 @@ test('the chat is opened and one types at once: a message, and no shortcuts', as
     await expect(p.getByTestId('btn-mic')).toHaveAccessibleName('Unmute microphone');
     await p.keyboard.press('m');
   }
+  // the key held a little long writes nothing
+  await p.getByTestId('btn-chat').click();
+  for (let i = 0; i < 6; i++) await p.keyboard.down('c');
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue('');
+  await p.keyboard.up('c');
+  await p.keyboard.type('coda');
+  await expect(box).toHaveValue('coda');
+  // closed with its button: Tab goes on from there, not from the top of the page
+  await p.getByTestId('chat').getByRole('button', { name: 'Close' }).click();
+  await expect(p.getByTestId('btn-chat')).toBeFocused();
 });
 
 test('a file dropped anywhere on the lesson is shared, and the lesson stays; words pasted with their picture are words', async ({
@@ -135,18 +200,25 @@ test('a file dropped anywhere on the lesson is shared, and the lesson stays; wor
   const b = await person(browser, 'Leo', 'student', await codeOf(a));
   await enter(b);
   await connected(a, 1);
-  /** what the page did not leave to the browser (which would open the file) */
-  const dropped = (on: string) =>
-    a.evaluate((on) => {
-      const data = new DataTransfer();
-      data.items.add(new File(['%PDF-1.4'], 'etude.pdf', { type: 'application/pdf' }));
-      const el = document.querySelector(on)!;
-      return ['dragover', 'drop'].map((type) => {
-        const e = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data });
-        el.dispatchEvent(e);
-        return e.defaultPrevented;
-      });
-    }, on);
+  /** what the page did not leave to the browser (which would open the file); `from`: dragged from there in the page */
+  const dropped = (on: string, name = 'etude.pdf', from = '') =>
+    a.evaluate(
+      ([on, name, from]) => {
+        const data = new DataTransfer();
+        data.items.add(new File(['%PDF-1.4'], name, { type: 'application/pdf' }));
+        const el = document.querySelector(on)!;
+        const say = (type: string, at: Element) => {
+          const e = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data });
+          at.dispatchEvent(e);
+          return e.defaultPrevented;
+        };
+        if (from) say('dragstart', document.querySelector(from)!);
+        const taken = ['dragover', 'drop'].map((type) => say(type, el));
+        if (from) say('dragend', document.querySelector(from)!);
+        return taken;
+      },
+      [on, name, from],
+    );
   await a.getByTestId('tab-sound').click();
   expect(await dropped('.topbar')).toEqual([true, true]);
   await expect(a.getByTestId('chat')).toContainText('etude.pdf');
@@ -170,6 +242,17 @@ test('a file dropped anywhere on the lesson is shared, and the lesson stays; wor
   await expect(a.getByTestId('chat')).not.toContainText('image.png');
   expect(await paste('')).toBe(true);
   await expect(a.getByTestId('chat')).toContainText('image.png');
+  // a click on something in the chat that slips a little: the browser calls the picture a file, and it is not shared again
+  expect(await dropped('.stage', 'again.pdf', '.chat-list .msg')).toEqual([true, true]);
+  await a.waitForTimeout(500);
+  await expect(a.getByTestId('chat')).not.toContainText('again.pdf');
+  // a folder is said to be one
+  await a.evaluate(() => {
+    DataTransferItem.prototype.webkitGetAsEntry = () => ({ isDirectory: true }) as FileSystemEntry;
+  });
+  await dropped('.stage', 'Bach');
+  await expect(a.getByText('A folder cannot be shared')).toBeVisible();
+  await expect(a.getByTestId('chat')).not.toContainText('Bach');
 });
 
 test('someone leaves the lesson: their phone, a camera until then, films for nobody any more', async ({ browser }) => {

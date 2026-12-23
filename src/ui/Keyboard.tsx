@@ -184,6 +184,7 @@ export function PianoKeys({ onClose }: { onClose: () => void }) {
     return { note: Number(n), vel: Math.round(48 + depth * 70) };
   };
 
+  const percent = Math.round((loaded / total) * 100);
   return (
     <section class="keys" aria-label={t('Piano keyboard')} data-testid="keyboard">
       <div class="keys-head">
@@ -209,8 +210,13 @@ export function PianoKeys({ onClose }: { onClose: () => void }) {
         )}
         <span style="flex:1" />
         {loading && (
-          <span class="keys-loading" role="status">
-            {t('Loading the grand piano · {pct}%', { pct: Math.round((loaded / total) * 100) })}
+          <span
+            class="keys-loading"
+            role="progressbar"
+            aria-valuenow={percent}
+            aria-label={t('Loading the grand piano · {pct}%', { pct: percent })}
+          >
+            {t('Loading the grand piano · {pct}%', { pct: percent })}
           </span>
         )}
         {!isTouch && (

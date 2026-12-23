@@ -74,6 +74,9 @@ function bell(c: AudioContext, freq: number, at: number, gain: number, len = 1.2
 
 export type Chime = 'join' | 'leave' | 'message' | 'knock';
 
+/** when the bell for a message rang last (performance.now()) */
+let rang = -Infinity;
+
 export function chime(kind: Chime): void {
   const c = audio();
   if (!c || c.state !== 'running') return;
@@ -85,6 +88,9 @@ export function chime(kind: Chime): void {
     bell(c, 987.77, t, 0.08);
     bell(c, 659.25, t + 0.13, 0.08);
   } else if (kind === 'message') {
+    // (a long text comes as several messages: at once, they would be one loud bell)
+    if (performance.now() - rang < 500) return;
+    rang = performance.now();
     bell(c, 1318.5, t, 0.05, 0.5);
   } else {
     // two soft knocks

@@ -106,6 +106,7 @@ const STATS_EVERY_MS = 1000;
 /** the key of someone's screen sound among the voices (theirs is their id) */
 const SCREEN = ':screen';
 
+/** The rules of a room that `selfId` finds empty ('': it is a phone lent as a camera, which opens none). */
 function initialPolicy(selfId: string): Policy {
   const s = settings.peek();
   return {
@@ -268,7 +269,17 @@ export class Session {
   /** an observer chose to send its playing too (MIDI sheet) */
   readonly observerPlays = signal(false);
   /** this page is a phone used as someone's camera: whose */
-  readonly camOf = signal(cameraOf());
+  readonly camOf = computed(() => (this.lentBy ? { ...this.lentBy, owner: this.ownerId.value! } : null));
+  /** who showed the code this phone's page was opened from */
+  private readonly lentBy = cameraOf();
+  /** whose camera it is: theirs; or, when they are not here and someone of their name is, that person's. (A closed tab
+   * opened anew, or the lesson taken up on the tablet: to the room they are somebody else.) */
+  private readonly ownerId = computed(() => {
+    const lent = this.lentBy;
+    const here = this.peers.value;
+    if (!lent || here.some((p) => p.id === lent.owner)) return lent?.owner;
+    return here.find((p) => !p.info.of && p.info.name === lent.name && p.link === 'connected')?.id ?? lent.owner;
+  });
   /** what this phone does as a camera */
   private readonly cam = signal<CameraPhase>('opening');
   /** its picture is sent: whose camera it is, is in the lesson (always so for whoever is no such phone) */
@@ -500,6 +511,8 @@ export class Session {
     window.addEventListener('hashchange', () => {
       const c = normalizeRoomCode(location.hash.slice(1));
       if (c === this.code.peek()) return;
+      // (the code of another lesson, scanned with a phone that is a camera already)
+      if (c && this.lentBy) return location.reload();
       if (this.phase.peek() !== 'room') {
         if (!c) return;
         this.code.value = c;
@@ -748,7 +761,7 @@ export class Session {
     if (over()) return;
     this.since = this.hostSince = Date.now();
     this.room.setSelf(this.self.peek());
-    this.policy.value = before?.policy ?? initialPolicy(this.selfId);
+    this.policy.value = before?.policy ?? initialPolicy(this.camOf.peek() ? '' : this.selfId);
     // a code made here is new, unless it was shared already: then someone may be waiting inside
     const fresh = this.fresh.peek();
     this.at.value = 'room';
@@ -921,7 +934,8 @@ export class Session {
     this.heard();
     const mine = this.policy.peek();
     const isHost = mine.host === this.selfId;
-    if (!mine.opened || (!isHost && mine.host !== policy.host)) this.policy.value = policy;
+    if (!policy.host) log('only a phone was there');
+    else if (!mine.opened || (!isHost && mine.host !== policy.host)) this.policy.value = policy;
     else {
       const theirs = policy.host !== this.selfId && members.some((m) => m.id === policy.host);
       const next = agree(mine, policy, { mine: isHost, theirs });
@@ -1244,9 +1258,10 @@ export class Session {
    * shut), its picture is sent to nobody, until they are back; after the time a lesson is kept, the camera is off.
    */
   private followOwner(): void {
-    const owner = this.camOf.peek()?.owner;
-    if (!owner) return;
-    const here = computed(() => this.cam.value !== 'joined' || this.peers.value.some((p) => p.id === owner));
+    if (!this.lentBy) return;
+    const here = computed(
+      () => this.cam.value !== 'joined' || this.peers.value.some((p) => p.id === this.ownerId.value),
+    );
     let timer: ReturnType<typeof setTimeout> | undefined;
     const set = (films: boolean) => {
       if (this.films.peek() === films) return;
@@ -1255,7 +1270,7 @@ export class Session {
     };
     const look = () => {
       // (it is only we who do not reach them)
-      if (this.parts.vouchedFor(owner)) return void (timer = setTimeout(look, OWNER_BACK_MS));
+      if (this.parts.vouchedFor(this.ownerId.peek()!)) return void (timer = setTimeout(look, OWNER_BACK_MS));
       set(false);
       timer = setTimeout(() => this.leaveCamera(), LESSON_KEPT_MS);
     };

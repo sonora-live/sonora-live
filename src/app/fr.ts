@@ -149,6 +149,8 @@ export const FR: Record<string, string> = spaced({
   'Sent {file}': 'A envoyé {file}',
   'File too large': 'Fichier trop volumineux',
   'Files up to 50 MB can be shared in the chat.': 'La discussion permet de partager des fichiers jusqu’à 50 Mo.',
+  'A folder cannot be shared': 'Un dossier ne peut pas être partagé',
+  'Open it, and drop the files that are in it.': 'Ouvrez-le et déposez les fichiers qu’il contient.',
   'No camera found. You can join with sound only.': 'Aucune caméra trouvée. Vous pouvez entrer avec le son seulement.',
   'No microphone found.': 'Aucun micro trouvé.',
   'The camera is used by another app. Close it (Zoom, Teams, another tab), then try again.':

@@ -62,15 +62,16 @@ export const MAX_TEXT = 4000;
 export function inMessages(text: string): string[] {
   const out: string[] = [];
   let rest = text.trim();
+  // (only the space or line end where it is cut goes: a table or a tablature keeps its columns)
   while (rest.length > MAX_TEXT) {
     const most = rest.slice(0, MAX_TEXT + 1);
     const at = [most.lastIndexOf('\n'), most.lastIndexOf(' ')].find((i) => i > MAX_TEXT / 2);
     // (no space for that long: not through the middle of an emoji, which is two of these)
     const end = at ?? (/[\uD800-\uDBFF]/.test(rest[MAX_TEXT - 1]) ? MAX_TEXT - 1 : MAX_TEXT);
     out.push(rest.slice(0, end).trimEnd());
-    rest = rest.slice(end).trimStart();
+    rest = rest.slice(at === undefined ? end : end + 1);
   }
-  return rest ? [...out, rest] : out;
+  return [...out, rest].filter((t) => t.trim());
 }
 
 /** (a message over 64 KB is more than some browsers take, over 256 KB more than any) */

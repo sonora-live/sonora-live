@@ -138,6 +138,8 @@ export const IT: Record<string, string> = {
   'Sent {file}': 'Ha inviato {file}',
   'File too large': 'File troppo grande',
   'Files up to 50 MB can be shared in the chat.': 'Nella chat puoi condividere file fino a 50 MB.',
+  'A folder cannot be shared': 'Non si può condividere una cartella',
+  'Open it, and drop the files that are in it.': 'Aprila e trascina qui i file che contiene.',
   'No camera found. You can join with sound only.': 'Nessuna fotocamera trovata. Puoi entrare solo con l’audio.',
   'No microphone found.': 'Nessun microfono trovato.',
   'The camera is used by another app. Close it (Zoom, Teams, another tab), then try again.':

@@ -80,6 +80,11 @@ export function closeAll(): void {
   draft.value = '';
 }
 
+/** The screen is low (a phone held sideways; the same height as in styles.css): an open tool lies over the picture. */
+const low = typeof window === 'undefined' ? null : window.matchMedia('(max-height: 480px)');
+export const lowScreen = signal(!!low?.matches);
+low?.addEventListener('change', () => (lowScreen.value = low.matches));
+
 /** the on-screen keys, opened by hand (kept for next time) */
 export const keyboardOpen = signal(settings.peek().midi.keysOpen);
 effect(() => {

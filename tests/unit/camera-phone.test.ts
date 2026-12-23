@@ -1,7 +1,7 @@
 // A phone lent as a camera lies beside the instrument: it films, and makes no sound of its own. (That it is seen by
 // everyone, and takes no place in the room: session.test.ts.)
 
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { Settings } from '../../src/app/settings.ts';
 import { App, type Visitor } from './support/app.ts';
 import { audioGlobals, FakeContext } from './support/audio.ts';
@@ -160,4 +160,59 @@ it('its owner’s page is gone without a word: no picture until they are back, a
   ben.close();
   await pass(22 * 60_000);
   expect([phone.session.camState.peek(), picture(app, ana, phone)]).toEqual(['stopped', 'nothing']);
+});
+
+it('its owner’s page was closed, and they are back in a new one: the phone is theirs again, seen and taken away by them', async () => {
+  const app = new App();
+  const ana = await app.enter('Ana', '', { roomLimit: 4 });
+  const ben = await app.enter('Ben', ana.code);
+  const phone = await filming(app, ben);
+  ben.close();
+  await pass(5000);
+  const again = await app.enter('Ben ', ana.code);
+  await pass(90_000);
+  expect([picture(app, ana, phone), phone.session.camState.peek()]).toEqual(['filmed', 'live']);
+  const theirs = (v: Visitor) => v.session.peers.peek().find((p) => p.id === phone.session.selfId)?.info.of;
+  expect([theirs(ana), theirs(again)]).toEqual([again.session.selfId, again.session.selfId]);
+  await pass(25 * 60_000);
+  expect(picture(app, ana, phone)).toBe('filmed');
+  again.do((s) => s.stopPhoneCam(phone.session.selfId));
+  await pass(1000);
+  expect(phone.session.camState.peek()).toBe('taken');
+});
+
+describe('the phone is there first, before the next lesson', () => {
+  /** The lesson is over, and the phone, stopped with it, is started again (its page is loaded anew). */
+  const over = async (app: App, ana: Visitor, ...others: Visitor[]) => {
+    const phone = await filming(app, ana);
+    for (const v of [ana, ...others]) v.do((s) => s.leave());
+    await pass(60_000);
+    expect(phone.session.camState.peek()).toBe('stopped');
+    await phone.reload();
+    await pass(10_000);
+    ana.comeBack();
+    await pass(10_000);
+    return phone;
+  };
+
+  it('the teacher who holds the shared controls still does', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana', '', { holdControls: true });
+    const ben = await app.enter('Ben', ana.code);
+    await over(app, ana, ben);
+    ben.comeBack();
+    await pass(20_000);
+    expect([ana.session.isHost.peek(), ana.session.hostName.peek()]).toEqual([true, 'Ana']);
+    expect(ben.session.controlsHeld.peek()).toBe(true);
+  });
+
+  it('a trio is still one: the third is let in', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana', '', { roomLimit: 3 });
+    await over(app, ana);
+    const ben = await app.enter('Ben', ana.code);
+    const cleo = await app.enter('Cleo', ana.code);
+    await app.until(() => ben.sees('Cleo', 'Ana', 'Ana') && cleo.sees('Ben', 'Ana', 'Ana'), 30_000);
+    expect(ana.session.policy.peek().limit).toBe(3);
+  });
 });

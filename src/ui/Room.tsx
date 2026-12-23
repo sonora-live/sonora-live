@@ -67,6 +67,7 @@ import { ShortcutsSheet, useShortcuts } from './Shortcuts.tsx';
 import { PhoneCamSheet } from './PhoneCam.tsx';
 import { problemText, turnCamera, useCameraTrouble } from './devices.ts';
 import { dragging, useFilesDropped } from './drop.ts';
+import { focusOn } from './focus.ts';
 
 /** MediaRecorder and a canvas's stream: every current browser (not some embedded web views) */
 const canRecord =
@@ -106,7 +107,7 @@ export function Room() {
   useFilesDropped(
     inside
       ? (files) => {
-          for (const f of Array.from(files)) session.sendFile(f);
+          for (const f of files) session.sendFile(f);
           showPanel('chat');
         }
       : null,
@@ -588,6 +589,7 @@ function ControlBar() {
             class={`ctl ${panel.value === 'chat' ? 'active' : ''}`}
             onClick={toggleChat}
             aria-pressed={panel.value === 'chat'}
+            data-opens="chat"
             data-testid="btn-chat"
           >
             <MessageSquare />
@@ -749,6 +751,7 @@ function ControlBar() {
             onClick={() => (asksToLeave.peek() ? toggleMenu('leave') : session.leave())}
             aria-haspopup={asksToLeave.value ? 'menu' : undefined}
             aria-expanded={open === 'leave'}
+            data-opens="leave"
             data-testid="btn-leave"
           >
             <LogOut />
@@ -772,7 +775,13 @@ function ControlBar() {
                   <small>{t('Camera and microphone turn off.')}</small>
                 </span>
               </button>
-              <button class="menu-item" onClick={() => (menu.value = null)}>
+              <button
+                class="menu-item"
+                onClick={() => {
+                  menu.value = null;
+                  focusOn('leave');
+                }}
+              >
                 <X />
                 <span>
                   <b>{t('Stay')}</b>

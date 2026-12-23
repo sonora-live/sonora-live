@@ -10,6 +10,7 @@ import { t } from '../app/i18n.ts';
 import { session, watching, type PeerView, type TheirSettings } from '../app/session.ts';
 import { instrumentAgain, settings, update, updateMidi, type EchoSetting, type SoundSetting } from '../app/settings.ts';
 import type { PlayOn } from '../midi/hub.ts';
+import { focusOn } from './focus.ts';
 import { initials } from './icons.tsx';
 import { panel, showPanel, type PanelTab } from './state.ts';
 
@@ -41,8 +42,15 @@ export function SideHead({ extra }: { extra?: ComponentChildren }) {
           <SlidersHorizontal size={16} /> {t('Sound')}
         </button>
       </div>
-      {extra}
-      <button class="icon-btn" aria-label={t('Close')} onClick={() => showPanel(null)}>
+      <div class="chat-extra">{extra}</div>
+      <button
+        class="icon-btn"
+        aria-label={t('Close')}
+        onClick={() => {
+          showPanel(null);
+          focusOn('chat');
+        }}
+      >
         <X />
       </button>
     </header>

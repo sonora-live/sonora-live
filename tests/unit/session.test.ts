@@ -5,6 +5,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { PUBLIC_BROKERS } from '../../src/net/relay.ts';
 import { App, type Visitor } from './support/app.ts';
+import { audioGlobals, FakeContext } from './support/audio.ts';
+import type { Tab } from './support/browser.ts';
 import { pass, seeded } from './support/pages.ts';
 
 afterEach(() => App.over());
@@ -161,6 +163,25 @@ describe('a lesson', () => {
         .map((m) => m.text)
         .join('\n'),
     ).toBe(plan);
+  });
+
+  it('… and rings once', async () => {
+    audioGlobals();
+    const app = new App();
+    const sound = { AudioContext: FakeContext as unknown as Tab['AudioContext'] };
+    const ana = await app.enter('Ana', '', {}, sound);
+    const ben = await app.enter('Ben', ana.code, {}, sound);
+    await pass(6000);
+    const rings = async (text: string) => {
+      const before = FakeContext.nodes.length;
+      ana.do((s) => s.sendChat(text));
+      await pass(3000);
+      return FakeContext.nodes.length - before;
+    };
+    const one = await rings('Bar 12');
+    expect(one).toBeGreaterThan(0);
+    expect(await rings('scales '.repeat(5000))).toBe(one);
+    expect(ben.session.chat.messages.peek().filter((m) => m.kind === 'text').length).toBeGreaterThan(5);
   });
 
   it('the link of another room, opened in the page of this one', async () => {

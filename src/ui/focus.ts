@@ -1,5 +1,11 @@
+// Where the keyboard goes. What is closed gives it back to the button that opened it: with nothing focused, Tab would
+// start again from the top of the page.
+//
 // Tab inside an open sheet: from its last button to its first, and back. Everything between is the browser's own
 // (its order, radio groups, date fields): only the step that would leave the sheet is taken over.
+
+/** To the button that opens `what` (its `data-opens`). */
+export const focusOn = (what: string): void => document.querySelector<HTMLElement>(`[data-opens="${what}"]`)?.focus();
 
 /**
  * Where Tab must be led, among `n` things one can Tab to; null: the browser's own step stays inside. `at` is where
