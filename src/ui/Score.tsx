@@ -56,6 +56,9 @@ function myColor(): string {
   return INK_COLORS[h % (INK_COLORS.length - 1)];
 }
 
+/** (of INK_COLORS, in their order) */
+const inkNames = () => [t('Red'), t('Blue'), t('Green'), t('Orange'), t('Purple'), t('Black')];
+
 /** names by id, for the live pen's label */
 function nameOf(id: string): string {
   if (id === session.selfId) return session.self.peek().name;
@@ -376,7 +379,7 @@ export function ScoreView() {
   /** as it is at this moment (another one may be on its way to the screen) */
   const sheet = () => {
     const page = score.doc.peek() ? pageShown() : 0;
-    return { score: score.shared.peek().id, page, aspect: score.doc.peek()?.aspect(page) ?? aspect };
+    return { score: score.shared.peek().id, page, aspect: score.doc.peek()?.aspect(page) ?? aspect, width };
   };
   // the page is turned, or the score replaced, under the hand; or it is hidden here
   useEffect(() => hand.look(sheet()), [s.id, page]);
@@ -477,11 +480,12 @@ export function ScoreView() {
             </button>
             {paletteOpen && (
               <span class="score-colors" role="radiogroup" aria-label={t('Ink colour')}>
-                {INK_COLORS.map((c) => (
+                {INK_COLORS.map((c, i) => (
                   <button
                     role="radio"
                     aria-checked={myColor() === c}
-                    aria-label={c}
+                    aria-label={inkNames()[i]}
+                    title={inkNames()[i]}
                     class="swatch"
                     style={`--c:${c}`}
                     onClick={() => {

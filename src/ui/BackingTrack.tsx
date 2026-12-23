@@ -25,7 +25,7 @@ import { clockOf, MIN_LOOP_S, stepRate } from '../media/backing-core.ts';
 import { trackOpen } from './state.ts';
 import { HeldNote } from './Host.tsx';
 import { Recent } from './Library.tsx';
-import { InTimeHere } from './Nudge.tsx';
+import { InTimeWith } from './Nudge.tsx';
 import { SeekBar } from './SeekBar.tsx';
 import { VideoControls, ytFormOpen } from './Video.tsx';
 
@@ -38,7 +38,6 @@ export function BackingPlayer() {
   const incoming = b.incoming.value;
   const dur = b.duration.value;
   const pos = b.position.value;
-  const peers = session.peers.value;
   const vol = settings.value.backingVolume;
   const videoOn = !!session.video.shared.value.id;
   const can = session.mayChange.value;
@@ -46,14 +45,7 @@ export function BackingPlayer() {
   const file = useRef<HTMLInputElement>(null);
   const active = !!tr && s.id === tr.id;
   const loop = active ? s.loop : null;
-  const musicians = [
-    { id: self, name: t('Me') },
-    ...peers
-      .filter((p) => p.link === 'connected' && p.info.role === 'player')
-      .map((p) => ({ id: p.id, name: p.info.name })),
-  ];
   const ref = s.ref || self;
-  const refGone = active && !musicians.some((m) => m.id === ref);
   const pick = () => file.current?.click();
   const pct = (x: number) => (dur > 0 ? `${(Math.max(0, Math.min(dur, x)) / dur) * 100}%` : '0%');
   const headphones = session.media.headphones.value;
@@ -257,27 +249,17 @@ export function BackingPlayer() {
               />
               <span>{t('Count-in')}</span>
             </label>
-            {musicians.length > 1 && (
-              <label
-                class="track-ctl"
-                title={t(
-                  'Who plays or sings along hears the track on time; the others hear it a little later, in time with them. Whoever presses Play is chosen; change it here.',
-                )}
-              >
-                <span class="lbl">{t('In time with')}</span>
-                <select
-                  value={refGone ? '' : ref}
-                  disabled={!can}
-                  onChange={(e) => b.setReference((e.currentTarget as HTMLSelectElement).value)}
-                >
-                  {refGone && <option value="">{t('Someone who left')}</option>}
-                  {musicians.map((m) => (
-                    <option value={m.id}>{m.name}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {musicians.length > 1 && ref !== self && !refGone && <InTimeHere delay={b.delay.value} refId={ref} />}
+            <InTimeWith
+              refId={ref}
+              active={active}
+              delay={b.delay.value}
+              disabled={!can}
+              kind="track"
+              title={t(
+                'Who plays or sings along hears the track on time; the others hear it a little later, in time with them. Whoever presses Play is chosen; change it here.',
+              )}
+              onPick={(id) => b.setReference(id)}
+            />
             <span class="track-ctl track-vol">
               <span class="lbl">{t('My volume')}</span>
               <input

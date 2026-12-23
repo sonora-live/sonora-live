@@ -32,6 +32,8 @@ export interface Sheet {
   page: number;
   /** its height over its width */
   aspect: number;
+  /** how wide it is (px) */
+  width: number;
 }
 
 export interface Point {
@@ -185,7 +187,7 @@ export class InkGesture {
     if (g.at !== 'erasing') return;
     const before = g.taken.size;
     for (const k of this.host.ink())
-      if (k.page === g.sheet.page && !g.taken.has(k.id) && under(k, p, g.sheet.aspect)) g.taken.add(k.id);
+      if (k.page === g.sheet.page && !g.taken.has(k.id) && under(k, p, g.sheet)) g.taken.add(k.id);
     if (g.taken.size > before) this.host.paint('ink');
   }
 }
@@ -193,5 +195,7 @@ export class InkGesture {
 const finished = (s: Stroke): Stroke => ({ ...s, pts: quantize(simplify(s.pts)) });
 
 /** The eraser is on it. */
-const under = (k: Ink, p: Point, aspect: number): boolean =>
-  k.kind === 'text' ? onText(k as TextNote, p.x, p.y, ERASER, aspect) : touches(k as Stroke, p.x, p.y, ERASER, aspect);
+const under = (k: Ink, p: Point, { aspect, width }: Sheet): boolean =>
+  k.kind === 'text'
+    ? onText(k as TextNote, p.x, p.y, ERASER, aspect, width)
+    : touches(k as Stroke, p.x, p.y, ERASER, aspect);

@@ -11,6 +11,7 @@ import { chime, toast } from '../app/notify.ts';
 import { clock, t } from '../app/i18n.ts';
 import { Seg } from './common.tsx';
 import { menu, toggleMenu } from './state.ts';
+import { chimeDue } from './timer-core.ts';
 
 export const LENGTHS = [0, 30, 45, 60, 90] as const;
 export type LessonLength = (typeof LENGTHS)[number];
@@ -34,40 +35,29 @@ export function LessonTimer() {
   const start = session.startedAt.value;
   const [now, setNow] = useState(Date.now());
   const open = menu.value === 'timer';
+  // its seconds, and its chimes: five minutes before the end, and at the end (once each). By the clock: a timer set for
+  // the end of the lesson stands still while a laptop sleeps
   useEffect(() => {
     if (!cfg.on || !start) return;
-    const id = setInterval(() => setNow(Date.now()), 1000);
+    let was = Date.now();
+    const id = setInterval(() => {
+      const is = Date.now();
+      setNow(is);
+      const due = chimeDue(start, cfg.minutes, was, is);
+      was = is;
+      if (!due) return;
+      chime(due === 'soon' ? 'join' : 'leave');
+      toast(
+        due === 'soon'
+          ? {
+              kind: 'info',
+              title: t('Five minutes left'),
+              body: t('The lesson ends at {time}.', { time: clock(start + cfg.minutes * 60_000) }),
+            }
+          : { kind: 'info', title: t('Time is up'), body: t('{n} minutes: the lesson’s length.', { n: cfg.minutes }) },
+      );
+    }, 1000);
     return () => clearInterval(id);
-  }, [cfg.on, start]);
-  // the chimes: five minutes before the end, and at the end (once each)
-  useEffect(() => {
-    if (!cfg.on || !start || !cfg.minutes) return;
-    const end = start + cfg.minutes * 60_000;
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    const soon = end - 5 * 60_000 - Date.now();
-    if (soon > 0)
-      timers.push(
-        setTimeout(() => {
-          chime('join');
-          toast({
-            kind: 'info',
-            title: t('Five minutes left'),
-            body: t('The lesson ends at {time}.', { time: clock(end) }),
-          });
-        }, soon),
-      );
-    if (end > Date.now())
-      timers.push(
-        setTimeout(() => {
-          chime('leave');
-          toast({
-            kind: 'info',
-            title: t('Time is up'),
-            body: t('{n} minutes: the lesson’s length.', { n: cfg.minutes }),
-          });
-        }, end - Date.now()),
-      );
-    return () => timers.forEach(clearTimeout);
   }, [cfg.on, cfg.minutes, start]);
   if (!cfg.on || !start) return null;
   // (the clock was last looked at when nobody was here yet)

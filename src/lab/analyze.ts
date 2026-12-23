@@ -1,10 +1,9 @@
 // Sound lab measurements (src/lab/Lab.tsx): levels, echo removed and near-end kept, from aligned recordings of the
-// same moments through the different microphone processings.
-
-export const SR = 48_000;
+// same moments through the different microphone processings. `sr`: the rate they were recorded at, which is the sound
+// output's own (44.1, 48, 96 kHz).
 
 /** Power (mean square) of x between seconds a and b. */
-export function power(x: Float32Array, a: number, b: number, sr = SR): number {
+export function power(x: Float32Array, a: number, b: number, sr: number): number {
   const i0 = Math.max(0, Math.round(a * sr));
   const i1 = Math.min(x.length, Math.round(b * sr));
   let s = 0;
@@ -12,7 +11,7 @@ export function power(x: Float32Array, a: number, b: number, sr = SR): number {
   return i1 > i0 ? s / (i1 - i0) : 0;
 }
 
-export function peak(x: Float32Array, a: number, b: number, sr = SR): number {
+export function peak(x: Float32Array, a: number, b: number, sr: number): number {
   const i0 = Math.max(0, Math.round(a * sr));
   const i1 = Math.min(x.length, Math.round(b * sr));
   let p = 0;
@@ -47,46 +46,6 @@ export interface Report {
   nearKeptWhileOthersPlay: Record<string, number> | null;
 }
 
-/**
- * The report from the recordings: `raw` the microphone untouched, `others` the processed ones (same moments).
- * Echo removed: how much quieter than raw each is while only the speakers play. Near-end kept: during "both",
- * the power each keeps above its own echo, against what the raw microphone had of the near end then.
- */
-export function analyze(raw: Float32Array, others: Record<string, Float32Array>, seg: Segments): Report {
-  const all: Record<string, Float32Array> = { raw, ...others };
-  const map = (f: (x: Float32Array, k: string) => number) =>
-    Object.fromEntries(Object.entries(all).map(([k, x]) => [k, r1(f(x, k))]));
-  const report: Report = {
-    noise: map((x) => db(power(x, ...seg.noise))),
-    echoRemovedPiano: map((x) => db(power(raw, ...seg.echoPiano) / Math.max(1e-12, power(x, ...seg.echoPiano)))),
-    echoRemovedVoice: map((x) => db(power(raw, ...seg.echoVoice) / Math.max(1e-12, power(x, ...seg.echoVoice)))),
-    echoLeftPiano: map((x) => db(power(x, ...seg.echoPiano))),
-    nearRms: null,
-    nearPeak: null,
-    nearKeptWhileOthersPlay: null,
-  };
-  if (seg.near) {
-    const near = seg.near;
-    report.nearRms = map((x) => db(power(x, ...near)));
-    report.nearPeak = map((x) => dbAmp(peak(x, ...near)));
-  }
-  if (seg.near && seg.both) {
-    const near = seg.near;
-    const both = seg.both;
-    const rawNear = power(raw, ...near);
-    // the raw microphone's near end while both play: its total less the echo (the same program as the echo test)
-    const rawEcho = power(raw, ...seg.echoPiano);
-    const rawNearInBoth = Math.max(1e-12, power(raw, ...both) - rawEcho);
-    report.nearKeptWhileOthersPlay = map((x) => {
-      const gainAlone = power(x, ...near) / Math.max(1e-12, rawNear);
-      const xEcho = power(x, ...seg.echoPiano);
-      const gainBoth = Math.max(1e-12, power(x, ...both) - xEcho) / rawNearInBoth;
-      return db(gainBoth / Math.max(1e-12, gainAlone));
-    });
-  }
-  return report;
-}
-
 export interface PassReport {
   /** room noise (dBFS RMS) */
   noise: number;
@@ -102,8 +61,8 @@ export interface PassReport {
 }
 
 /** One processing, measured on its own (the browser gives one processing per microphone at a time). */
-export function analyzePass(mic: Float32Array, seg: Segments): PassReport {
-  const p = (s: [number, number]) => power(mic, ...s);
+export function analyzePass(mic: Float32Array, seg: Segments, sr: number): PassReport {
+  const p = (s: [number, number]) => power(mic, ...s, sr);
   const out: PassReport = {
     noise: r1(db(p(seg.noise))),
     echoPiano: r1(db(p(seg.echoPiano))),
@@ -114,14 +73,14 @@ export function analyzePass(mic: Float32Array, seg: Segments): PassReport {
   };
   if (seg.near) {
     out.nearRms = r1(db(p(seg.near)));
-    out.nearPeak = r1(dbAmp(peak(mic, ...seg.near)));
+    out.nearPeak = r1(dbAmp(peak(mic, ...seg.near, sr)));
     if (seg.both) out.nearKept = r1(db(Math.max(1e-12, p(seg.both) - p(seg.echoPiano)) / Math.max(1e-12, p(seg.near))));
   }
   return out;
 }
 
 /** A WAV file (16-bit PCM) from planar channels of the same length. */
-export function wav(channels: Float32Array[], sr = SR): Blob {
+export function wav(channels: Float32Array[], sr: number): Blob {
   const n = channels[0]?.length ?? 0;
   const c = channels.length;
   const buf = new ArrayBuffer(44 + n * c * 2);

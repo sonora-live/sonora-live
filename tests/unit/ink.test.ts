@@ -134,11 +134,15 @@ describe('a note on the page', () => {
     });
     const [ar, r] = [1.414, 0.012];
     const two = note('erste Zeile\nzweite Zeile', 0.2);
-    expect(onText(two, 0.22, 0.51, r, ar)).toBe(true);
-    expect(onText(two, 0.22, 0.53, r, ar)).toBe(true);
-    expect(onText(two, 0.22, 0.58, r, ar)).toBe(false);
+    expect(onText(two, 0.22, 0.51, r, ar, 1000)).toBe(true);
+    expect(onText(two, 0.22, 0.53, r, ar, 1000)).toBe(true);
+    expect(onText(two, 0.22, 0.58, r, ar, 1000)).toBe(false);
     const moved = note('ritardando', 0.98);
-    expect(onText(moved, 0.9, 0.51, r, ar)).toBe(true);
-    expect(onText(moved, 0.7, 0.51, r, ar)).toBe(false);
+    expect(onText(moved, 0.9, 0.51, r, ar, 1000)).toBe(true);
+    expect(onText(moved, 0.7, 0.51, r, ar, 1000)).toBe(false);
+    // on a phone its letters are larger beside the page: its end is further to the right
+    const word = note('left hand alone', 0.1);
+    expect(onText(word, 0.33, 0.51, r, ar, 1000)).toBe(false);
+    expect(onText(word, 0.33, 0.51, r, ar, 336)).toBe(true);
   });
 });

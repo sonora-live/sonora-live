@@ -20,7 +20,7 @@ import { session } from '../app/session.ts';
 import { trackEvent } from '../app/analytics.ts';
 import { audioConstraints } from '../media/constraints.ts';
 import { engine } from '../media/engine.ts';
-import { analyzePass, power, SR, wav, type PassReport, type Report, type Segments } from './analyze.ts';
+import { analyzePass, power, wav, type PassReport, type Report, type Segments } from './analyze.ts';
 import { orStop, sleep, Stopped } from './stop.ts';
 import recWorkletUrl from './rec.worklet.ts?worker&url';
 
@@ -353,11 +353,12 @@ export function Lab() {
       const vo = await measurePass(stop, ctx, 'voice', 3, midiOut);
       setPrompt('Measuring…');
 
+      const sr = ctx.sampleRate;
       const passes: Record<Kind, PassReport> = {
-        raw: analyzePass(raw.pcm[1], raw.seg),
-        browserEcho: analyzePass(be.pcm[1], be.seg),
-        voice: analyzePass(vo.pcm[1], vo.seg),
-        musicSafe: analyzePass(raw.pcm[2], raw.seg),
+        raw: analyzePass(raw.pcm[1], raw.seg, sr),
+        browserEcho: analyzePass(be.pcm[1], be.seg, sr),
+        voice: analyzePass(vo.pcm[1], vo.seg, sr),
+        musicSafe: analyzePass(raw.pcm[2], raw.seg, sr),
       };
       // echo removed: the same program at the same volume, against the raw pass
       const removed = (k: Kind, key: 'echoPiano' | 'echoVoice') =>
@@ -373,7 +374,8 @@ export function Lab() {
           passes.raw.nearKept != null ? Object.fromEntries(KINDS.map((k) => [k, passes[k].nearKept!])) : null,
       };
       const c = ctx as AudioContext & { outputLatency?: number };
-      const refLevel = Math.round(10 * Math.log10(Math.max(1e-12, power(raw.pcm[0], ...raw.seg.echoPiano))) * 10) / 10;
+      const refLevel =
+        Math.round(10 * Math.log10(Math.max(1e-12, power(raw.pcm[0], ...raw.seg.echoPiano, sr))) * 10) / 10;
       const summary = {
         lab: 2,
         at: new Date().toISOString(),
@@ -396,11 +398,11 @@ export function Lab() {
         }
         return outPcm;
       };
-      const recording = wav([cat(0), cat(1), cat(2)]);
+      const recording = wav([cat(0), cat(1), cat(2)], sr);
       (summary as Record<string, unknown>).passStarts = [
         0,
-        raw.pcm[0].length / SR,
-        (raw.pcm[0].length + be.pcm[0].length) / SR,
+        raw.pcm[0].length / sr,
+        (raw.pcm[0].length + be.pcm[0].length) / sr,
       ];
       (window as unknown as { __labResult: unknown }).__labResult = summary;
       setPrompt('');
@@ -416,7 +418,7 @@ export function Lab() {
     const text = JSON.stringify(result.summary);
     try {
       await navigator.clipboard.writeText(text);
-      setPrompt('Summary copied: paste it in the chat with Claude.');
+      setPrompt('Summary copied. Paste it into your message.');
     } catch {
       setPrompt('Could not copy: select the summary below and copy it.');
     }

@@ -9,7 +9,8 @@
 //        └──── receive(): any one ─────► theirs            receive(): older, or not theirs to change: ignored
 //
 // clear() goes back to nothing (leaving the lesson); settle() writes down what follows from the state by itself (a
-// track reaching its end), which everyone works out alone: same version, nobody is told.
+// track reaching its end), which everyone works out alone: same version, nobody is told. (Only someone whose laptop slept
+// through that end learns it from what the others say again: aloneHere().)
 //
 // A state reaches someone in two ways: as a change, from whoever made it (`by` is the sender), or passed on to
 // someone who joined, reloaded or reconnected, by anyone who has it (`by` is someone else). A page that reloads knows
@@ -122,6 +123,14 @@ export class SharedState<T extends object> {
     return cur;
   }
 
+  /** What someone has of the very change that holds here (null: of another one). What followed from it by itself may be
+   * different there. */
+  theirs(from: string, msg: Record<string, unknown>): T | null {
+    const { ver, by, run } = this.now.peek();
+    const same = !!by && Number(msg.ver) === ver && msg.by === by && (Number(msg.run) || 0) === (run ?? 0);
+    return same ? this.kind.read(msg, from) : null;
+  }
+
   clear(): void {
     this.highest = 0;
     this.run = 0;
@@ -153,6 +162,16 @@ export class SharedState<T extends object> {
   nameOf(id: string): string {
     return this.host.peers().find((p) => p.id === id)?.info.name ?? '';
   }
+}
+
+/** Each side ends a track by itself, a moment sooner or later. With more than this left here (s), it is not that. */
+const ALONE_S = 10;
+
+/** It plays here, and has come to its end for someone else: this side slept meanwhile, and would play on alone. (Its
+ * real end, as this side knows it: a player may be wrong about its length.) */
+export function aloneHere(here: Timeline, there: { playing: boolean; pos: number } | null): boolean {
+  if (!here.playing || !there || there.playing || !(here.duration > 0) || there.pos < here.duration - 1) return false;
+  return (here.duration - timelinePos(here, performance.now())) / here.rate > ALONE_S;
 }
 
 /** A start may be this far ahead: the longest count-in there is (12 beats at 20 a minute), and its lead. */

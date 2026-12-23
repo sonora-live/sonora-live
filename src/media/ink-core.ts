@@ -203,15 +203,20 @@ function wrapped(line: string, room: number, width: (letters: string) => number)
   return out;
 }
 
-/** The eraser at (x, y), in parts of the page, is on this note. (How wide its letters are is not known here: about.) */
-export function onText(n: TextNote, x: number, y: number, r: number, ar: number): boolean {
-  const at = placeText(n, 1, ar, TEXT_SIZE, (letters) => letters.length * TEXT_SIZE * 0.55);
-  const [px, py] = [x - at.left, y * ar - at.top];
-  return px >= -r && px <= at.across + r && py >= -r && py <= at.down + r;
+/** How large the letters are on a page this wide: never too small to read. */
+const letters = (w: number) => Math.max(10, w * TEXT_SIZE);
+
+/** The eraser at (x, y), in parts of a page shown `w` wide, is on this note. (How wide its letters are is not known here:
+ * about.) */
+export function onText(n: TextNote, x: number, y: number, r: number, ar: number, w: number): boolean {
+  const size = letters(w);
+  const at = placeText(n, w, w * ar, size, (said) => said.length * size * 0.55);
+  const [px, py, near] = [x * w - at.left, y * w * ar - at.top, r * w];
+  return px >= -near && px <= at.across + near && py >= -near && py <= at.down + near;
 }
 
 export function drawText(g: CanvasRenderingContext2D, n: TextNote, w: number, h: number): void {
-  const size = Math.max(10, w * TEXT_SIZE);
+  const size = letters(w);
   g.save();
   g.font = `600 ${size}px "Instrument Sans", system-ui, sans-serif`;
   g.textBaseline = 'top';
@@ -220,7 +225,7 @@ export function drawText(g: CanvasRenderingContext2D, n: TextNote, w: number, h:
   g.strokeStyle = 'rgba(255,255,255,0.9)';
   g.lineJoin = 'round';
   g.fillStyle = n.color;
-  const { lines, left, top } = placeText(n, w, h, size, (letters) => g.measureText(letters).width);
+  const { lines, left, top } = placeText(n, w, h, size, (said) => g.measureText(said).width);
   lines.forEach((line, i) => {
     const y = top + i * size * LINE;
     g.strokeText(line, left, y);

@@ -9,7 +9,7 @@ let done: string[];
 let sent: Stroke[];
 let hand: InkGesture;
 let n: number;
-const page = (page: number, score = 'etude'): Sheet => ({ score, page, aspect: 1.4 });
+const page = (page: number, score = 'etude'): Sheet => ({ score, page, aspect: 1.4, width: 700 });
 const at = (x: number, y: number) => ({ x, y });
 const line = (id: string, page: number, y: number): Ink => ({
   id,

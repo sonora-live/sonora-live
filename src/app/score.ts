@@ -10,7 +10,7 @@ import { isImage, isPdf, openScore, type ScoreDoc } from '../media/pdf.ts';
 import { annotatedName, exportAnnotated } from '../media/pdf-export.ts';
 import { keep } from '../media/library.ts';
 import { newId } from './chat.ts';
-import { toast } from './notify.ts';
+import { dismiss, toast } from './notify.ts';
 import { t } from './i18n.ts';
 import { log } from './log.ts';
 import { SharedState } from './shared-state.ts';
@@ -172,7 +172,7 @@ export class Score {
   /** One tap closes it, and takes everyone's writing with it: whoever did it can take it back for a moment. */
   private offerBack({ score, file, ink }: Written): void {
     const instead = this.shared.peek().id;
-    toast({
+    const offer = toast({
       kind: 'info',
       title: t('The score was closed, with what was written on it'),
       timeout: UNDO_CLOSE_MS,
@@ -180,7 +180,7 @@ export class Score {
         label: t('Undo'),
         run: () => {
           // something else was opened (or closed) since: that stays
-          if (this.shared.peek().id !== instead || !this.canControl) return;
+          if (this.offer !== offer || this.shared.peek().id !== instead || !this.canControl) return;
           // (the one it was closed for may be written on too, by now)
           const before = this.written();
           this.resetInk();
@@ -193,7 +193,10 @@ export class Score {
         },
       },
     });
+    this.offer = offer;
   }
+  /** the offer to take a closed score back, on the screen: of this lesson only (what one student wrote is not for the next) */
+  private offer: number | null = null;
 
   setPage(page: number): void {
     const s = this.shared.peek();
@@ -538,5 +541,7 @@ export class Score {
     this.resetInk();
     this.ahead = [];
     this.state.clear();
+    if (this.offer !== null) dismiss(this.offer);
+    this.offer = null;
   }
 }

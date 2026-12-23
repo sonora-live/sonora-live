@@ -122,7 +122,13 @@ vi.mock('../../src/media/pdf-export.ts', () => ({
     throw new Error('no memory for the page');
   },
 }));
-vi.mock('../../src/app/notify.ts', () => ({ toast: (x: (typeof h.toasts)[0]) => void h.toasts.push(x) }));
+vi.mock('../../src/app/notify.ts', () => {
+  const ids: ((typeof h.toasts)[0] | null)[] = [];
+  return {
+    toast: (x: (typeof h.toasts)[0]) => (h.toasts.push(x), ids.push(x) - 1),
+    dismiss: (id: number) => h.toasts.splice(0, h.toasts.length, ...h.toasts.filter((x) => x !== ids[id])),
+  };
+});
 
 const { BackingTrack } = await import('../../src/app/backing.ts');
 const { Score } = await import('../../src/app/score.ts');
@@ -321,6 +327,13 @@ const pdf = (name = 'etude') => new File([`${name}|${'x'.repeat(500)}`], `${name
 const stroke = (id: string, by: string, page = 0, pts = [0.1, 0.1, 0.2, 0.2]) =>
   ({ id, by, page, tool: 'pen', color: '#111111', width: 0.003, pts }) as const;
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+/** The lid of their laptop is closed, and their clock stands still: what plays there goes on, once opened, from where it
+ * was. */
+const asleep = (p: Person, tool: 'backing' | 'video') => {
+  const shared = p[tool].shared as { value: { anchor: number } };
+  const [was, since] = [shared.value, performance.now()];
+  return () => (shared.value = { ...was, anchor: was.anchor + performance.now() - since });
+};
 const metronome = (patch: object) => {
   settings.value = { ...settings.value, metronome: { ...settings.value.metronome, ...patch } };
 };
@@ -685,6 +698,45 @@ describe('in time', () => {
       for (const p of [ana, ben]) expect(trackAt(p), `${p.id}, ${i / 2} s after`).toBeLessThan(90);
   });
 
+  for (const who of ['teacher', 'student'])
+    it(`the ${who}’s laptop is closed during the track, and opened after its end: it does not play on alone`, async () => {
+      const both = [w.join('teacher'), w.join('student')];
+      await both[0].backing.load(track());
+      await wait(1000);
+      both[0].backing.play();
+      await wait(60_000);
+      const wake = asleep(w.people.get(who)!, 'backing');
+      await wait(200_000);
+      expect(both.map((p) => p.backing.sounding.value)).toEqual([false, false]);
+      wake();
+      await wait(1000);
+      expect(w.people.get(who)!.backing.sounding.value).toBe(true);
+      await w.sayAgain(2);
+      expect(both.map((p) => p.backing.sounding.value)).toEqual([false, false]);
+      // and Play starts it again, for both
+      both[1].backing.play();
+      await wait(3000);
+      for (const p of both) expect(trackAt(p)).toBeLessThan(4);
+      expect(both.map((p) => p.backing.sounding.value)).toEqual([true, true]);
+    });
+
+  it('a track that ends a few seconds later here than there is heard to its end', async () => {
+    const both = [w.join('teacher'), w.join('student')];
+    await both[0].backing.load(track());
+    await wait(1000);
+    both[0].backing.play();
+    await wait(236_000);
+    const wake = asleep(both[1], 'backing');
+    await wait(5000);
+    wake();
+    await wait(500);
+    both[0].backing.tell();
+    await wait(1000);
+    expect(both.map((p) => p.backing.sounding.value)).toEqual([false, true]);
+    await wait(4000);
+    expect(both.map((p) => p.backing.sounding.value)).toEqual([false, false]);
+  });
+
   it('a video follows the one who pressed Play as their clocks drift', async () => {
     const t = w.join('teacher');
     const s = w.join('student');
@@ -958,6 +1010,37 @@ describe('the video', () => {
       expect(p.state).toBe(1);
       expect(p.now()).toBeLessThan(4);
     });
+
+  for (const who of ['teacher', 'student'])
+    it(`the ${who}’s laptop is closed during the video, and opened after its end: it does not play on alone`, async () => {
+      const both = [w.join('teacher'), w.join('student')];
+      const players = [player(240), player(240)];
+      both[0].video.open('dQw4w9WgXcQ');
+      await wait(50);
+      both.forEach((p, i) => p.video.attach(players[i]));
+      both[0].video.play();
+      await wait(60_000);
+      const wake = asleep(w.people.get(who)!, 'video');
+      await wait(200_000);
+      wake();
+      await w.sayAgain(2);
+      expect(both.map((p) => p.video.shared.value.playing)).toEqual([false, false]);
+      expect(players.map((p) => p.state)).not.toContain(1);
+    });
+
+  it('a player that is wrong about its length for a moment (during an ad) stops it for nobody else', async () => {
+    const both = [w.join('teacher'), w.join('student')];
+    const [good, wrong] = [player(240), player(15)];
+    both[0].video.open('dQw4w9WgXcQ');
+    await wait(50);
+    both[0].video.attach(good);
+    both[1].video.attach(wrong);
+    both[0].video.play();
+    await wait(20_000);
+    await w.sayAgain(3);
+    expect(both[0].video.shared.value.playing).toBe(true);
+    expect(good.state).toBe(1);
+  });
 
   it('another video starts from its own beginning, with its own length', async () => {
     const t = w.join('teacher');
@@ -1524,6 +1607,22 @@ describe('the score', () => {
       expect(there(p)).toEqual(['other.pdf', 'second']);
       expect(p.score.shared.value.page).toBe(2);
     }
+  });
+
+  it('closed, and the lesson left: what a student wrote is not brought back into the next lesson', async () => {
+    const { t, s } = await opened();
+    s.score.add(stroke('k', 'student'));
+    await wait(50);
+    t.score.close();
+    const undo = h.toasts.at(-1)!.action!;
+    w.leave('teacher');
+    // nothing is offered on the goodbye page; and pressed as it goes, it does nothing
+    expect(h.toasts.filter((x) => x.action)).toEqual([]);
+    undo.run();
+    await wait(500);
+    expect(t.score.shared.value.id).toBeNull();
+    expect(t.score.file.value).toBeNull();
+    expect(t.score.ink.value).toEqual([]);
   });
 
   it('undo goes back step by step, through an erase too', async () => {

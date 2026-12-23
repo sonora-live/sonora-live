@@ -39,7 +39,7 @@ import { oneWay, SoundDelay, wayFrom } from './sync.ts';
 import { toast } from './notify.ts';
 import { settings, update } from './settings.ts';
 import { t } from './i18n.ts';
-import { arriving, leaving, SharedState, type Stamp } from './shared-state.ts';
+import { aloneHere, arriving, leaving, SharedState, type Stamp } from './shared-state.ts';
 import { SharedFile, type FileHost, type FileMeta, type HeldFile } from './shared-file.ts';
 
 /** larger than chat files: a few minutes of WAV */
@@ -345,7 +345,10 @@ export class BackingTrack {
       this.files.want(s.id);
     }
     this.files.told(from, typeof msg.id === 'string' ? msg.id : null, msg.has === true);
-    if (was) this.reconcile();
+    if (was) return this.reconcile();
+    if (!aloneHere(this.timeline(s), this.state.theirs(from, msg))) return;
+    this.state.settle({ playing: false, pos: this.duration.peek(), anchor: performance.now() });
+    this.reconcile();
   }
 
   /** The reference says where its track is: the timeline follows it (its track is the one in time). */

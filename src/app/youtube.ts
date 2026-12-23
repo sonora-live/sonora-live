@@ -12,7 +12,7 @@
 import { signal } from '@preact/signals';
 import { localTarget, timelinePos, type Timeline } from '../media/backing-core.ts';
 import { oneWay, SoundDelay } from './sync.ts';
-import { arriving, leaving, SharedState, type Stamp, type ToolHost } from './shared-state.ts';
+import { aloneHere, arriving, leaving, SharedState, type Stamp, type ToolHost } from './shared-state.ts';
 import { t } from './i18n.ts';
 
 /** The part of YouTube's IFrame player this uses (src: www.youtube.com/iframe_api). */
@@ -260,6 +260,9 @@ export class SharedVideo {
     const len = Number(msg.len);
     if (this.player.peek().is !== 'ready' && msg.id === this.shared.peek().id && len > 0 && len < MAX_LENGTH_S)
       this.duration.value = len;
+    if (was || !aloneHere(this.timeline(this.shared.peek()), this.state.theirs(from, msg))) return;
+    this.state.settle({ playing: false, pos: this.duration.peek(), anchor: performance.now() });
+    this.reconcile();
   }
 
   /** Someone changed what plays. */

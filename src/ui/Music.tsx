@@ -30,7 +30,7 @@ import { ScorePicker, scoreHidden, scoreShown } from './Score.tsx';
 const scorePickOpen = signal(false);
 import { noteName, PianoKeys } from './Keyboard.tsx';
 import { typesText } from './keys.ts';
-import { InTimeHere } from './Nudge.tsx';
+import { InTimeWith } from './Nudge.tsx';
 import {
   keyboardOpen,
   lowScreen,
@@ -250,18 +250,10 @@ function MetronomePanel() {
   const lit = m.lit.value;
   const can = session.mayChange.value;
   const self = session.selfId;
-  const peers = session.peers.value;
   const vol = settings.value.metronome.volume;
   const taps = useRef<number[]>([]);
   const [draft, setDraft] = useState<string | null>(null);
-  const musicians = [
-    { id: self, name: t('Me') },
-    ...peers
-      .filter((p) => p.link === 'connected' && p.info.role === 'player')
-      .map((p) => ({ id: p.id, name: p.info.name })),
-  ];
   const ref = s.ref || self;
-  const refGone = s.running && !musicians.some((x) => x.id === ref);
   const tap = () => {
     const now = performance.now();
     taps.current = [...taps.current, now].slice(-6);
@@ -379,29 +371,17 @@ function MetronomePanel() {
           />
           <span>{t('Accent')}</span>
         </label>
-        {musicians.length > 1 && (
-          <label
-            class="tool-ctl"
-            title={t(
-              'Who plays along hears it on time; the others hear it a little later, in time with them. Whoever starts it is chosen; change it here.',
-            )}
-          >
-            <span class="lbl">{t('In time with')}</span>
-            <select
-              value={refGone ? '' : ref}
-              disabled={!can}
-              onChange={(e) => m.setReference((e.currentTarget as HTMLSelectElement).value)}
-            >
-              {refGone && <option value="">{t('Someone who left')}</option>}
-              {musicians.map((x) => (
-                <option value={x.id}>{x.name}</option>
-              ))}
-            </select>
-          </label>
-        )}
-        {musicians.length > 1 && s.running && ref !== self && !refGone && (
-          <InTimeHere delay={m.delay.value} refId={ref} />
-        )}
+        <InTimeWith
+          refId={ref}
+          active={s.running}
+          delay={m.delay.value}
+          disabled={!can}
+          kind="tool"
+          title={t(
+            'Who plays along hears it on time; the others hear it a little later, in time with them. Whoever starts it is chosen; change it here.',
+          )}
+          onPick={(id) => m.setReference(id)}
+        />
         <span class="tool-ctl tool-vol">
           <span class="lbl">{t('My volume')}</span>
           <input
