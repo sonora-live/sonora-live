@@ -62,6 +62,22 @@ describe('the student plays what the teacher plays, or while they do', () => {
       expect(removed(22.5, 24.5)).toBeGreaterThan(8);
     });
 
+  it('they play along with a loud phone, rest, and play along again: they keep their piano the second time too', () => {
+    // (each time counted on from the one before: from the second on it was over at once, as if nobody played)
+    for (const who of [2_477_053, 7_415_321]) {
+      play(who);
+      const far = piece(27);
+      const [first, second] = [
+        { from: 9, to: 14 },
+        { from: 18, to: 26 },
+      ].map((when) => piece(27, { late: 0.02, gain: 0.12, ...when }));
+      const near = sum(first, second);
+      const { out } = together(far, near, echoOf(far, 50, 0.45));
+      expect.soft(keeps(out, near, 9.5, 13.5), `performance ${who}`).toBeGreaterThan(-3);
+      expect.soft(keeps(out, near, 18.5, 25.5), `performance ${who}, again`).toBeGreaterThan(-3);
+    }
+  });
+
   it('a slow piece in unison, both pianos in tune: the student keeps their piano, the echo is not made louder', () => {
     // (a chord held for two seconds was taken for eight proofs that the volume had changed)
     for (const who of [9, 15]) {

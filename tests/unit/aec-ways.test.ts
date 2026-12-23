@@ -98,6 +98,18 @@ describe('the echo comes by another way', () => {
     }
   });
 
+  it('the phone is moved a hand’s breadth while the teacher plays: they hear themselves for a moment, not for ten seconds', () => {
+    // (the low notes still fitted, and what was left of the others was taken for the student: nothing was learned)
+    for (const beat of [0.6, 1.2])
+      for (const who of [7919, 1_242_486, 2_477_053]) {
+        play(who);
+        const far = piece(18, { beat });
+        const echo = echoOf(far, (t) => (t < 12.05 ? 50 : 50.4), 0.3);
+        const { removed } = together(far, nothing(far), echo);
+        expect.soft(removed(15, 18), `beat ${beat}, performance ${who}`).toBeGreaterThan(8);
+      }
+  });
+
   it('the metronome on speakers: its clicks are taken out of the microphone', () => {
     // (they are over before their echo is heard, and it learned only while they sounded: nothing, for a minute)
     for (const [bpm, ms] of [

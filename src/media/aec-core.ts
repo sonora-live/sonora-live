@@ -32,8 +32,12 @@
 // filter leaves of the echo as a rule, which is learned as well, for each band the source has played in. This is a faint
 // hold (`faint`): a rattling speaker or a hand that moves looks the same for a moment. So it needs the known echo to be
 // there still (it is not, when it went another way), and it is over as soon as the free filter takes out as much as it
-// always did: with someone playing here it could not. Then nobody does, and what it learned meanwhile is kept; so it is
-// when the known echo was not there after all while it lasted.
+// always did: with someone playing here it could not. Then nobody does, and what it learned meanwhile is kept.
+//
+// A phone that is moved a hand's breadth is the hard case: the low notes still fit the filter in use, and what it leaves
+// of the others looks like someone playing. Two things tell (`fits`). In the first moment of a note, which has all its
+// high tones, the filter in use finds little of its echo. And while the note goes on, a copy of the free filter, a
+// quarter of a second old, takes out what is left; of a piano that is played here it takes out much less.
 //
 // But the way itself may change while they play: the volume, another speaker. Speex has a second filter, which goes on
 // learning and is heard by nobody. How much it takes out of what it learns from says nothing (of a student's piano, when
@@ -114,6 +118,8 @@ const CLEAN = 0.03;
 const NEVER = 0.4;
 const NEARLY = 0.7;
 const MORE = 2;
+/** or when the filter in use fits less than this (`fits`), after three parts at least, and the sooner the less */
+const UNFIT = 0.3;
 /** the microphone's own hiss, and the room's noise: what it hears at its quietest. They may become louder by so much in
  * each part (0.16 dB a second: a fan was switched on) */
 const NOISIER = 1.0095;
@@ -243,9 +249,6 @@ class Listener {
   /** the echo as the filter in use has it: times the microphone, and squared */
   private likeness = 0;
   private expected = 0;
-  /** the same since the hold began */
-  private heldLikeness = 0;
-  private heldExpected = 0;
   /** what the filter in use leaves of the loudest echo there can be, by band (1: not known yet); and in this part, or
    * since the hold began */
   private readonly leaves = new Float32Array(BANDS).fill(1);
@@ -254,6 +257,14 @@ class Listener {
   private usual = 0;
   /** held, but nothing was louder than the echo can be: only louder than what is left of it as a rule */
   private faint = false;
+  /** parts since this hold began */
+  private lasts = 0;
+  /** in a faint hold: the filter in use, in the parts in which the source began a note (the echo times the microphone, and
+   * squared); and in the others what it left, and what a copy of the free filter did that was made just before each */
+  private newBoth = 0;
+  private newEcho = 0;
+  private oldLeft = 0;
+  private oldTried = 0;
   /** a faint hold has just ended because nobody plays here after all */
   mistaken = false;
   /** the microphone at its quietest: in this part, and so far; and as it is used, once it was heard for 3 s */
@@ -361,8 +372,6 @@ class Listener {
     this.rest = s * this.rest + (1 - s) * h[at + 2];
     this.likeness = this.slow * this.likeness + h[at + 3];
     this.expected = this.slow * this.expected + h[at + 4];
-    this.heldLikeness += h[at + 3];
-    this.heldExpected += h[at + 4];
 
     // (what is left is louder than the microphone when the filter is wrong: that is nobody playing)
     // (nor is it the microphone's own hiss, when the echo has died away between two notes)
@@ -375,14 +384,15 @@ class Listener {
     if (this.state !== 'new' && loud > LOUDER * (there ? ahead * left + this.noise : most)) {
       if (this.state !== 'held') {
         this.faint = true;
-        this.heldLikeness = this.heldExpected = 0;
+        this.lasts = this.newBoth = this.newEcho = this.oldLeft = this.oldTried = 0;
       }
       if (loud > LOUDER * most) this.faint = false;
       this.state = 'held';
       this.left = this.hold;
     } else if (this.state === 'held' && playing && --this.left <= 0) {
-      // (the echo it knows was not there meanwhile: it comes another way by now, and that was all there was to hear)
-      this.mistaken = this.faint && this.heldLikeness < HALF * this.heldExpected;
+      // (it comes another way by now, and that was all there was to hear)
+      this.mistaken = this.faint && this.fits < UNFIT;
+      if (this.mistaken) this.leaves.fill(1);
       if (this.moved) this.forget();
       else {
         this.state = 'known';
@@ -451,8 +461,10 @@ class Listener {
     if (knows && this.state === 'known') {
       this.leave(LEAST, FALLS, RISES);
       this.usual += (this.usual ? 0.1 : 1) * (1 / this.takes(PARTS) - this.usual);
-    } else if (this.state === 'held' && this.faint && !this.moved && this.nobody()) {
-      this.leave(0, 1, MORE);
+    } else if (this.state === 'held' && this.faint && !this.moved && (this.unfit() || this.nobody())) {
+      // (what is left of the echo as a rule was found out about another way)
+      if (this.unfit()) this.leaves.fill(1);
+      else this.leave(0, 1, MORE);
       this.state = 'known';
       this.mistaken = true;
       this.parts = 0;
@@ -481,16 +493,30 @@ class Listener {
     }
   }
 
+  /** A faint hold: how well does the filter in use fit what is heard? 1: it finds its echo in every new note, and the
+   * free one knows no better about those that go on. Near 0: the echo comes another way. */
+  private get fits(): number {
+    const found = this.newEcho ? Math.max(0.05, this.newBoth / this.newEcho) : 1;
+    const better = this.oldLeft ? Math.max(0.05, this.oldTried / this.oldLeft) : 1;
+    return found * Math.sqrt(better);
+  }
+
+  private unfit(): boolean {
+    return this.lasts > 2 && this.fits < UNFIT * (1 - 2 / this.lasts);
+  }
+
   /** A faint hold, and the free filter takes out as much as it does when nobody plays here. */
   private nobody(): boolean {
     const most = Math.min(NEVER, Math.max(CLEAN, USUAL * this.usual));
-    return this.heldParts >= ALONE && this.takes(ALONE) * most > 1 && this.takes(2) * most > NEARLY;
+    return this.lasts >= ALONE && this.takes(ALONE) * most > 1 && this.takes(2) * most > NEARLY;
   }
 
   /** The end of a part of a hold: is the filter in use still the right one? */
   private holding(): void {
     const begins = this.begins();
     this.age = begins ? 0 : this.age + 1;
+    if (this.faint) this.compare(begins);
+    this.lasts++;
     const mic = this.mics.sum(1);
     this.heldMic.add(mic);
     this.heldBoth.add(this.both);
@@ -525,10 +551,23 @@ class Listener {
     } else if (this.trial) this.trial++;
     this.inUse = this.tried = 0;
     // (the first copy once a whole note was heard: before, there is nothing it could have learned)
-    if (!this.trial && this.heard > 1) {
+    if (!this.trial && this.heard > 1 && !this.faint) {
       this.filters.try();
       this.start(0);
     }
+  }
+
+  /** The end of a part of a faint hold: what `fits` is made of. (No long trial then: the copy is a new one each time.) */
+  private compare(begins: boolean): void {
+    if (begins) {
+      this.newBoth += this.both;
+      this.newEcho += this.echo;
+    } else if (this.lasts) {
+      this.oldLeft += this.inUse;
+      this.oldTried += this.tried;
+    }
+    this.inUse = this.tried = 0;
+    this.filters.try();
   }
 
   /** Does the source play something new? */
