@@ -22,7 +22,9 @@ export async function copyLink(code: string, watch = false): Promise<void> {
       ? {
           kind: 'success',
           title: t('Link copied'),
-          body: t('Send it to your teacher or student. They open it and they are in.'),
+          body: watch
+            ? t('With this link they watch and listen, without being asked to play.')
+            : t('Send it to your teacher or student. They open it and they are in.'),
         }
       : { kind: 'warn', title: t('Could not copy'), body: roomLink(code, watch) },
   );

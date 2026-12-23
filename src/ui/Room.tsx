@@ -217,19 +217,22 @@ function TopBar() {
           <Share2 />
         </span>
       </button>
-      <button
-        class="lock-chip"
-        onClick={() => (sheet.value = 'lock')}
-        title={policy.locked ? t('Limited to {n} people', { n: policy.limit }) : t('Anyone with the link can join')}
-        data-testid="lock-chip"
-      >
-        {policy.locked ? <Lock /> : <LockOpen />}
-        <span>
-          {count}
-          {policy.locked ? `/${policy.limit}` : ''}
-        </span>
-        <span class="txt">{policy.locked ? t('locked') : t('open')}</span>
-      </button>
+      {/* (at the door one does not know who is inside, and has no say in it) */}
+      {!session.denied.value && (
+        <button
+          class="lock-chip"
+          onClick={() => (sheet.value = 'lock')}
+          title={policy.locked ? t('Limited to {n} people', { n: policy.limit }) : t('Anyone with the link can join')}
+          data-testid="lock-chip"
+        >
+          {policy.locked ? <Lock /> : <LockOpen />}
+          <span>
+            {count}
+            {policy.locked ? `/${policy.limit}` : ''}
+          </span>
+          <span class="txt">{policy.locked ? t('locked') : t('open')}</span>
+        </button>
+      )}
       <RecChip />
       <span class="spacer" />
       <LessonTimer />

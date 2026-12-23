@@ -21,13 +21,17 @@ async function withScore(browser: Browser, width: number, height: number): Promi
   const p = await ctx.newPage();
   await p.goto(`/${Q}`);
   await enter(p);
+  await openScore(p);
+  return p;
+}
+
+async function openScore(p: Page): Promise<void> {
   await p.getByTestId('btn-music').click();
   await p.getByTestId('chip-score').click();
   const chooser = p.waitForEvent('filechooser');
   await p.getByTestId('score-open').click();
   await (await chooser).setFiles({ name: 'Scan.pdf', mimeType: 'application/pdf', buffer: scans });
   await expect(p.getByTestId('score-page')).toHaveText('1 of 3', { timeout: 20_000 });
-  return p;
 }
 
 /** Fingers on the glass (places as on the screen, whatever part of the page it shows). */
@@ -169,34 +173,133 @@ test('a small phone held sideways: the score has the height, not a row of pictur
   await expect(p.getByTestId('music')).toBeVisible();
 });
 
-test('a phone upright with a score open, and the other one starts the metronome: another tempo can be typed', async ({
+test('a tablet held sideways with a score open, and the other one starts the metronome: another tempo can be typed', async ({
   browser,
   browserName,
 }) => {
   test.skip(browserName !== 'chromium', 'phones are only to be had in Chromium');
-  const p = await withScore(browser, 360, 670);
+  const p = await withScore(browser, 1024, 640);
   await p.getByRole('button', { name: 'Hide the music tools' }).click();
   await p.evaluate(() => (window as unknown as Page_).sonora.metronome.start());
   const tempo = p.getByRole('spinbutton', { name: 'Tempo' });
   await tempo.tap();
   // (the keyboard comes out: the page is as low as that of a phone held sideways)
-  await p.setViewportSize({ width: 360, height: 400 });
+  await p.setViewportSize({ width: 1024, height: 340 });
   await p.waitForTimeout(300);
   await expect(tempo).toBeFocused();
   await p.keyboard.press('Control+A');
   await p.keyboard.type('96');
   await p.keyboard.press('Enter');
-  await p.setViewportSize({ width: 360, height: 670 });
+  await p.setViewportSize({ width: 1024, height: 640 });
   await expect(tempo).toHaveValue('96');
   expect(await p.evaluate(() => (window as unknown as Page_).sonora.metronome.shared.value.bpm)).toBe(96);
-  // a small one: the metronome is started, and the notes keep their place
+});
+
+test('a phone upright with a score open: whatever the other one starts, the notes keep their place', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'phones are only to be had in Chromium');
+  const p = await withScore(browser, 390, 664);
   await p.getByRole('button', { name: 'Hide the music tools' }).click();
-  await p.evaluate(() => (window as unknown as Page_).sonora.metronome.stop());
-  await p.setViewportSize({ width: 375, height: 553 });
+  const notes = () => p.evaluate(() => document.querySelector('.score-scroll')!.getBoundingClientRect().height);
+  for (const [width, height, least] of [
+    [375, 553, 250],
+    [360, 640, 330],
+    [390, 664, 350],
+    [430, 739, 430],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await p.evaluate(() => (window as unknown as Page_).sonora.metronome.start());
+    await p.waitForTimeout(300);
+    await expect(p.getByTestId('music')).toHaveCount(0);
+    expect(await notes()).toBeGreaterThan(least);
+    // opened by hand, it lies over them
+    await p.getByTestId('btn-music').click();
+    await p.getByTestId('chip-metronome').click();
+    await expect(p.getByTestId('metronome')).toBeVisible();
+    expect(await notes()).toBeGreaterThan(least);
+    await p.getByRole('button', { name: 'Hide the music tools' }).click();
+    await p.evaluate(() => (window as unknown as Page_).sonora.metronome.stop());
+  }
+});
+
+test('a long press on a word in the sound panel explains it on the screen, not below it', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'phones are only to be had in Chromium');
+  const ctx = await browser.newContext({
+    permissions: media(),
+    viewport: { width: 390, height: 664 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const p = await ctx.newPage();
+  await p.goto(`/${Q}`);
+  await enter(p);
+  await p.getByTestId('btn-chat').tap();
+  await p.getByTestId('tab-sound').tap();
+  const cdp = await ctx.newCDPSession(p);
+  const words = await p.locator('.sound-panel [data-tip]').all();
+  let low = 0;
+  for (const word of words) {
+    const at = (await word.boundingBox())!;
+    if (at.y + at.height > 664) continue;
+    low = Math.max(low, at.y);
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: at.x + 10, y: at.y + at.height / 2 }],
+    });
+    const tip = p.locator('.sp-tip');
+    await expect(tip).toBeVisible();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const box = (await tip.boundingBox())!;
+    expect([box.y >= 0, box.y + box.height <= 664], await word.innerText()).toEqual([true, true]);
+    // (beside the word, not on it)
+    expect(box.y >= at.y + at.height || box.y + box.height <= at.y).toBe(true);
+    await p.touchscreen.tap(200, 30);
+  }
+  expect(low).toBeGreaterThan(400);
+});
+
+test('a score made larger on a laptop keeps its size, and the line one reads, when a tool opens below it', async ({
+  browser,
+}) => {
+  const p = await person(browser, 'Clara', 'teacher');
+  await p.setViewportSize({ width: 1366, height: 650 });
+  await enter(p);
+  await openScore(p);
+  await p.getByRole('button', { name: 'Hide the music tools' }).click();
+  const page = () =>
+    p.evaluate(() => {
+      const el = document.querySelector<HTMLElement>('.score-scroll')!;
+      const { offsetWidth: width } = document.querySelector<HTMLElement>('.score-page-box')!;
+      return { width, line: Math.round((100 * el.scrollTop) / width) };
+    });
+  // (wide enough to read, from the start)
+  await expect.poll(async () => (await page()).width).toBeGreaterThan(500);
+  await p.locator('.score-scroll').evaluate((el) => (el.scrollTop = 300));
+  await p.waitForTimeout(100);
+  const { line } = await page();
+  for (let i = 0; i < 2; i++) await p.getByRole('button', { name: 'Zoom in' }).click();
+  const larger = await page();
+  expect(larger.width).toBeGreaterThan(900);
+  expect(Math.abs(larger.line - line)).toBeLessThanOrEqual(1);
   await p.evaluate(() => (window as unknown as Page_).sonora.metronome.start());
-  await p.waitForTimeout(300);
-  await expect(p.getByTestId('music')).toHaveCount(0);
-  expect(await p.evaluate(() => document.querySelector('.score-scroll')!.clientHeight)).toBeGreaterThan(250);
+  await expect(p.getByTestId('metronome')).toBeVisible();
+  await p.waitForTimeout(200);
+  expect(await page()).toEqual(larger);
+  // and all of it at a glance
+  await p.getByRole('button', { name: 'The whole page' }).click();
+  await expect
+    .poll(() =>
+      p.evaluate(() => {
+        const el = document.querySelector('.score-scroll')!;
+        return el.scrollHeight - el.clientHeight;
+      }),
+    )
+    .toBeLessThanOrEqual(1);
 });
 
 test('the link of another lesson, opened where one was left: that lesson’s first page', async ({ browser }) => {

@@ -169,7 +169,7 @@ test('the lesson timer’s menu: on the screen, closed by Escape and by a tap el
 }) => {
   // (no `touch`: Playwright's Firefox, playing a phone, clicks without a pointerdown, which no finger does)
   const a = await inLesson(browser, 'Clara', { width: 320, height: 640, language: 'de', timer: true });
-  await inLesson(browser, 'Leo', { width: 1360 }, await codeOf(a));
+  const b = await inLesson(browser, 'Leo', { width: 1360 }, await codeOf(a));
   const chip = a.getByTestId('lesson-timer');
   const menu = a.locator('.timer-menu');
   for (const width of [700, 390, 360, 320]) {
@@ -194,6 +194,14 @@ test('the lesson timer’s menu: on the screen, closed by Escape and by a tap el
   await a.getByTestId('timer-on').click();
   await expect(chip).toBeVisible();
   await expect(menu).toHaveCount(0);
+  // what is told meanwhile (someone leaves, the time is up) does not lie on it
+  await a.keyboard.press('Escape');
+  await chip.click();
+  await b.evaluate(() => (window as unknown as { sonora: { leave(): void } }).sonora.leave());
+  const told = a.locator('.toast');
+  await expect(told.first()).toBeVisible();
+  const [m, w] = [(await menu.boundingBox())!, (await told.first().boundingBox())!];
+  expect(w.y).toBeGreaterThan(m.y + m.height);
 });
 
 test('one’s own picture does not follow the mouse once the button is up, when a menu took the release', async ({

@@ -90,7 +90,14 @@ export function LibrarySection() {
                   class="icon-btn"
                   title={t('Delete')}
                   aria-label={t('Delete')}
-                  onClick={() => void forget(it.id)}
+                  onClick={(e) => {
+                    const row = (e.currentTarget as HTMLElement).closest('li')!;
+                    const byKeys = (e.currentTarget as HTMLElement).matches(':focus-visible');
+                    const next = row.nextElementSibling ?? row.previousElementSibling;
+                    // (the next one: not back to the top of the page)
+                    if (byKeys) next?.querySelector('button')?.focus();
+                    void forget(it.id);
+                  }}
                 >
                   <Trash2 />
                 </button>

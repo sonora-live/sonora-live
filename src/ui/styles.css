@@ -2395,6 +2395,12 @@ a:hover {
   pointer-events: none;
 }
 
+/* not over what one has just opened to press something in it */
+.toasts.top {
+  top: calc(64px + var(--safe-t));
+  bottom: auto;
+}
+
 .toast {
   pointer-events: auto;
   display: flex;
@@ -2848,6 +2854,9 @@ emoji-picker {
   --input-border-radius: 12px;
   --num-columns: 8;
   --emoji-size: 1.45rem;
+  /* (nine of them, beside one another) */
+  --category-emoji-size: 1.25rem;
+  --category-emoji-padding: 0.35rem;
   width: min(340px, calc(100vw - 32px));
   height: min(360px, calc(100dvh - 170px));
 }
@@ -4012,6 +4021,10 @@ emoji-picker {
   font-weight: 500;
 }
 
+.recent-chip svg {
+  flex: none;
+}
+
 .recent-chip span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4440,6 +4453,11 @@ kbd {
       'bar';
   }
 
+  /* (someone at the door is let in from there too) */
+  .banner-stack {
+    z-index: 55;
+  }
+
   .chat {
     position: fixed;
     inset: 0;
@@ -4530,6 +4548,12 @@ kbd {
     right: 12px;
     left: 12px;
     width: auto;
+  }
+
+  .toasts.bottom,
+  body:has(.banner-stack > *) .toasts:not(.top) {
+    top: auto;
+    bottom: calc(96px + var(--safe-b));
   }
 
   .emoji-row button {
@@ -5074,6 +5098,13 @@ button.chip-btn:hover {
   }
 }
 
+/* the same on a small laptop with the chat open: one's own picture lies beside the invitation's foot, not on it */
+@media (min-width: 641px) and (max-height: 700px) {
+  .room[data-chat='true'] .waiting {
+    align-self: start;
+  }
+}
+
 /* what does not fit beside its name goes below it */
 @media (max-width: 375px) {
   .sp-row {
@@ -5104,6 +5135,31 @@ button.chip-btn:hover {
   select,
   textarea {
     font-size: 16px !important;
+  }
+}
+
+/* ------------------------------------------------------------------------------------- a score on a phone */
+
+/* (the same words are in state.ts: `phoneScreen`) */
+@media (max-height: 480px), (max-width: 640px) {
+  /* the open tool lies over the lower part of the score instead of pressing it flat (not over a video from YouTube,
+     which nothing may cover) */
+  .room:has(.with-score):not(:has(.yt)) > .music {
+    grid-area: stage;
+    align-self: end;
+    z-index: 20;
+    max-height: calc(100% - 8px);
+    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.5);
+  }
+
+  /* (and what scrolls under it scrolls far enough to be seen above it: Music.tsx says how high it is) */
+  .room:not(:has(.yt)) > .stage.with-score .score-scroll {
+    padding-bottom: var(--music-h, 0);
+  }
+
+  /* (not over what is being written on the score: with the keyboard out, there is nowhere else for it) */
+  .room:has(.score-text) > .music {
+    display: none;
   }
 }
 
@@ -5139,26 +5195,6 @@ button.chip-btn:hover {
     gap: 5px;
     padding: 5px;
     border-radius: var(--r-lg);
-  }
-
-  /* the open tool lies over the lower part of the score instead of pressing it flat (not over a video from YouTube,
-     which nothing may cover) */
-  .room:has(.with-score):not(:has(.yt)) > .music {
-    grid-area: stage;
-    align-self: end;
-    z-index: 20;
-    max-height: calc(100% - 8px);
-    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.5);
-  }
-
-  /* (and what scrolls under it scrolls far enough to be seen above it: Music.tsx says how high it is) */
-  .room:not(:has(.yt)) > .stage.with-score .score-scroll {
-    padding-bottom: var(--music-h, 0);
-  }
-
-  /* (not over what is being written on the score: with the keyboard out, there is nowhere else for it) */
-  .room:has(.score-text) > .music {
-    display: none;
   }
 
   /* over the chat's head too, for a few rows to choose from */

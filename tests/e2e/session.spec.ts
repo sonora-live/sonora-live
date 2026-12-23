@@ -116,6 +116,9 @@ test('someone left outside is not asked about again while they keep knocking', a
   const b = await person(browser, 'Leo', 'student', code);
   await enter(b);
   await connected(a, 1);
+  // she reads the chat on a phone, where it takes the whole screen
+  await a.setViewportSize({ width: 390, height: 664 });
+  await openChat(a);
   const c = await person(browser, 'Max', 'student', code);
   await enter(c);
   const knock = a.getByTestId('knock');

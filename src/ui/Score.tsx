@@ -32,6 +32,7 @@ import { pixelRatio } from '../media/canvas-size.ts';
 import { newId } from '../app/chat.ts';
 import { HeldNote } from './Host.tsx';
 import { Recent } from './Library.tsx';
+import { isWhole, larger, pageWidth, smaller, type PageSize } from './score-size-core.ts';
 
 const score = session.score;
 
@@ -40,10 +41,7 @@ type Tool = 'view' | InkTool | 'text' | 'eraser';
 /** this side's tool and colour (its own colour first: a stable pick from its id) */
 export const tool = signal<Tool>('view');
 const color = signal<string | null>(null);
-const zoom = signal(1);
-/** a page less wide than this cannot be read, px; and how wide it is made then, where there is room */
-const SMALLEST_PAGE = 200;
-const WIDEST_PAGE = 640;
+const size = signal<PageSize>('auto');
 /** hidden here by hand (until another score is opened) */
 export const scoreHidden = signal(false);
 
@@ -178,7 +176,7 @@ export function ScoreView() {
   const pageCanvas = useRef<HTMLCanvasElement>(null);
   const inkCanvas = useRef<HTMLCanvasElement>(null);
   const liveCanvas = useRef<HTMLCanvasElement>(null);
-  const [box, setBox] = useState({ w: 0, h: 0 });
+  const [box, setBox] = useState({ w: 0, h: 0, tallest: 0 });
   const [, setMeasured] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
   /** the page in the picture: a scan takes a second or two to be drawn, and until then it is the one before (or that it
@@ -211,18 +209,40 @@ export function ScoreView() {
   useLayoutEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }));
+    let across = 0;
+    let tallest = 0;
+    const ro = new ResizeObserver(() => {
+      // (a phone turned round, a window made wider: another screen. Lower only: a tool below, or the keyboard)
+      const now = document.documentElement.clientWidth;
+      if (now !== across) tallest = 0;
+      across = now;
+      tallest = Math.max(tallest, el.clientHeight);
+      setBox({ w: el.clientWidth, h: el.clientHeight, tallest });
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
-  // at zoom 1 the whole page fits; wider when zoomed in
   const aspect = doc ? doc.aspect(page) : 1.414;
-  const whole = (box.h - 24) / aspect;
-  // (on a phone held sideways it would be the size of a stamp: there it is as wide as the screen, and scrolled)
-  const fitW = Math.max(100, Math.min(box.w - 24, whole < SMALLEST_PAGE ? WIDEST_PAGE : whole));
-  const width = Math.round(fitW * zoom.value);
+  const width = pageWidth(size.value, box, aspect);
   const height = Math.round(width * aspect);
+  const entire = isWhole(size.value, box, aspect);
+
+  // made larger or smaller, it stays where one is reading: the same line at the top
+  const place = useRef({ x: 0.5, y: 0, width });
+  const scrolled = () => {
+    const el = wrap.current!;
+    const { width } = place.current;
+    place.current = { x: (el.scrollLeft + el.clientWidth / 2) / width, y: el.scrollTop / width, width };
+  };
+  useLayoutEffect(() => {
+    const el = wrap.current;
+    const was = place.current;
+    place.current = { ...was, width };
+    if (!el || was.width === width) return;
+    el.scrollTop = was.y * width;
+    el.scrollLeft = was.x * width - el.clientWidth / 2;
+  }, [width]);
 
   // the ink goes with the picture, and nobody writes on a page that is not there yet
   const seen = paper && paper.doc === doc ? paper.page : null;
@@ -457,8 +477,8 @@ export function ScoreView() {
           </button>
           <button
             class="icon-btn sm hide-xs"
-            onClick={() => (zoom.value = Math.max(1, zoom.value / 1.25))}
-            disabled={zoom.value <= 1}
+            onClick={() => (size.value = smaller(size.peek(), box, aspect))}
+            disabled={entire}
             aria-label={t('Zoom out')}
             title={t('Zoom out')}
           >
@@ -466,16 +486,16 @@ export function ScoreView() {
           </button>
           <button
             class="icon-btn sm hide-xs"
-            onClick={() => (zoom.value = Math.min(4, zoom.value * 1.25))}
+            onClick={() => (size.value = larger(size.peek(), box, aspect))}
             aria-label={t('Zoom in')}
             title={t('Zoom in')}
           >
             <Plus size={17} />
           </button>
-          {zoom.value > 1 && (
+          {!entire && (
             <button
-              class="icon-btn sm"
-              onClick={() => (zoom.value = 1)}
+              class={`icon-btn sm ${size.value === 'auto' ? 'hide-xs' : ''}`}
+              onClick={() => (size.value = 'whole')}
               aria-label={t('The whole page')}
               title={t('The whole page')}
             >
@@ -504,7 +524,7 @@ export function ScoreView() {
         </div>
       </div>
       <HeldNote />
-      <div class={`score-scroll tool-${tool.value}`} ref={wrap}>
+      <div class={`score-scroll tool-${tool.value}`} ref={wrap} onScroll={scrolled}>
         {!doc && (
           <div class="score-wait">
             {failed

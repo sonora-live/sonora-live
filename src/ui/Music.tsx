@@ -31,7 +31,16 @@ const scorePickOpen = signal(false);
 import { noteName, PianoKeys } from './Keyboard.tsx';
 import { typesText } from './keys.ts';
 import { InTimeHere } from './Nudge.tsx';
-import { keyboardOpen, lowScreen, metroOpen, musicOpen, smallScreen, trackOpen, tunerOpen } from './state.ts';
+import {
+  keyboardOpen,
+  lowScreen,
+  metroOpen,
+  musicOpen,
+  phoneScreen,
+  smallScreen,
+  trackOpen,
+  tunerOpen,
+} from './state.ts';
 
 /** an instrument or someone's notes are in play (true from the first note: not one change per note) */
 export const midiActive = computed(
@@ -55,9 +64,9 @@ export const shown = computed(() => {
   const s = settings.value;
   const track = trackOpen.value;
   const metro = metroOpen.value;
-  // on a small screen no tool is worth the score or the video one looks at (it is opened by hand: the bar says that
-  // something plays), nor the keys, on a phone held sideways, the picture of whoever plays
-  const reading = smallScreen.value && (scoreShown.value || !!session.video.shared.value.id);
+  // on a phone no tool is worth the score one reads (it is opened by hand: the bar says that something plays), nor, on
+  // a small one, the video; nor the keys, held sideways, the picture of whoever plays
+  const reading = (phoneScreen.value && scoreShown.value) || (smallScreen.value && !!session.video.shared.value.id);
   return {
     keys: keyboardOpen.value || (s.midi.keyboard && midiActive.value && !lowScreen.value && !reading),
     track: trackInPlay.value && !reading ? track !== false : track === true,

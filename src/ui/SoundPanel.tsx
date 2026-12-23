@@ -367,7 +367,7 @@ function Card({ peer }: { peer: PeerView | null }) {
 
 /** A long press on a label (touch screens) shows what it does, like hovering with a mouse. */
 function useLongPressTips(root: { current: HTMLElement | null }) {
-  const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
+  const [tip, setTip] = useState<{ text: string; at: { left: string; top?: string; bottom?: string } } | null>(null);
   useEffect(() => {
     const el = root.current;
     if (!el) return;
@@ -376,7 +376,10 @@ function useLongPressTips(root: { current: HTMLElement | null }) {
       const target = (e.target as HTMLElement).closest('[data-tip]') as HTMLElement | null;
       if (!target || e.pointerType === 'mouse') return;
       const r = target.getBoundingClientRect();
-      timer = setTimeout(() => setTip({ text: target.dataset.tip ?? '', x: r.left, y: r.bottom + 6 }), 450);
+      // under the label, or above it in the lower half of the screen
+      const y = r.top < innerHeight / 2 ? { top: `${r.bottom + 6}px` } : { bottom: `${innerHeight - r.top + 6}px` };
+      const at = { left: `${Math.max(8, r.left)}px`, ...y };
+      timer = setTimeout(() => setTip({ text: target.dataset.tip ?? '', at }), 450);
     };
     const cancel = () => {
       if (timer) clearTimeout(timer);
@@ -426,7 +429,7 @@ export function SoundPanel() {
         </p>
       </div>
       {tip && (
-        <div class="sp-tip" role="tooltip" style={{ left: `${Math.max(8, tip.x)}px`, top: `${tip.y}px` }}>
+        <div class="sp-tip" role="tooltip" style={tip.at}>
           {tip.text}
         </div>
       )}

@@ -17,6 +17,7 @@ import { encode } from 'uqr';
 import { dismiss, toasts, type ToastKind } from '../app/notify.ts';
 import { t } from '../app/i18n.ts';
 import { keepTabIn } from './focus.ts';
+import { menu } from './state.ts';
 
 /**
  * For what is played or drawn on with a finger, not pressed: on a touch screen, Chrome gives a touch near a button to
@@ -284,8 +285,10 @@ const TOAST_ICONS: Record<ToastKind, typeof Info> = {
 
 export function Toasts() {
   const list = toasts.value;
+  // at the end of the screen where no menu is open
+  const at = menu.value === 'timer' ? 'bottom' : menu.value ? 'top' : '';
   return (
-    <div class="toasts" aria-live="polite">
+    <div class={`toasts ${at}`} aria-live="polite">
       {list.map((item) => {
         const Ico = TOAST_ICONS[item.kind];
         return (

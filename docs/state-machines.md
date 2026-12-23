@@ -87,7 +87,9 @@ us and once for what sounds here ([`playback.ts`](../src/midi/playback.ts) says 
 ## The screen
 
 What is open is three values in [`src/ui/state.ts`](../src/ui/state.ts): `sheet`, `menu` and `panel`, each null or the
-one thing that is open. `closeAll()` when the lesson is left.
+one thing that is open. `closeAll()` when the lesson is left. The tools of the music strip are each `null` (shown while in
+use, by itself), `true` or `false` (opened or closed by hand): [`Music.tsx`](../src/ui/Music.tsx), `shown`. The page of a
+score is as wide as it comes, whole, or as made by hand: [`score-size-core.ts`](../src/ui/score-size-core.ts).
 
 | State                         | Values                                      | Who changes it, and what to know                  |
 | ----------------------------- | ------------------------------------------- | ------------------------------------------------- |

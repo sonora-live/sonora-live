@@ -89,7 +89,9 @@ function screenIs(query: string): ReadonlySignal<boolean> {
 }
 /** a phone held sideways: an open tool lies over the picture */
 export const lowScreen = screenIs('(max-height: 480px)');
-/** or a small one upright: it lies over the score */
+/** any phone: it lies over the score */
+export const phoneScreen = screenIs('(max-height: 480px), (max-width: 640px)');
+/** a phone held sideways, or a small one: there is no room for a video and a tool */
 export const smallScreen = screenIs('(max-height: 480px), (max-width: 640px) and (max-height: 600px)');
 
 /** the on-screen keys, opened by hand (kept for next time) */
