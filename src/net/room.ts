@@ -568,10 +568,11 @@ export class Room {
     this.join();
   }
 
-  /** `info` is a member that entered again (its page reloaded: same tab id, a later arrival time). */
+  /** `info` is a member that entered again: its page reloaded (same tab id, a later arrival time). An earlier one is
+   * old news: whoever was out of reach for a while answers the hello of a page that is not there any more. */
   private reloaded(info: MemberInfo): boolean {
     const m = this.hooks.members().find((x) => x.id === info.id);
-    return !!m && m.since !== info.since;
+    return !!m && m.since < info.since;
   }
 
   private heardKnock(info: MemberInfo): void {

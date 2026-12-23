@@ -32,9 +32,9 @@ describe('on the same network', () => {
 
   it('not two people whose sound goes through the same relay, nor before any address is known', () => {
     const relay = '192.0.2.44 50001 typ relay raddr 198.51.100.7 rport 50001';
-    expect(sameNetwork(sdp(hidden, relay), sdp(hidden, relay))).toBe(false);
-    expect(sameNetwork(sdp(hidden), sdp(hidden))).toBe(false);
-    expect(sameNetwork('', '')).toBe(false);
+    expect(sameNetwork(sdp(hidden, relay), sdp(hidden, relay))).toBe(undefined);
+    expect(sameNetwork(sdp(hidden), sdp(hidden, router('198.51.100.7')))).toBe(undefined);
+    expect(sameNetwork('', '')).toBe(undefined);
   });
 
   it('the connection panel says so, and not of two homes that reach each other without a router’s help', () => {
@@ -46,6 +46,13 @@ describe('on the same network', () => {
     expect(viaOf(host(), host(), false)).toBe('local');
     expect(viaOf(host(), { candidateType: 'srflx', address: '198.51.100.7' }, false)).toBe('internet');
     expect(viaOf({ candidateType: 'relay' }, there, false)).toBe('relay');
+  });
+
+  it('nor does it say “across the internet” where the browser keeps their address to itself (Firefox)', () => {
+    const [here, there] = [{ candidateType: 'host' }, { candidateType: 'prflx', address: '(redacted)' }];
+    expect([true, false, undefined].map((same) => viaOf(here, there, same))).toEqual(['local', 'internet', null]);
+    expect(viaOf(here, { candidateType: 'prflx', address: '198.51.100.7' }, undefined)).toBe('internet');
+    expect(viaOf({ candidateType: 'srflx' }, there, undefined)).toBe('internet');
   });
 
   it('an address says which network it belongs to, unless it is one within a home', () => {

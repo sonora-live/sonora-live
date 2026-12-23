@@ -13,6 +13,8 @@
 //                                                      │    link makes them connected again (15 s, or "lost")
 //                                                      └─ bye ───────► (removed: "left")
 //
+// A connection that our own browser gave up while repairing it counts as replaced too: the new link is ours to make.
+//
 // Notices of departure wait LEAVE_NOTICE_MS: someone who reloads the page is back before then, and nothing is said.
 // A person is announced once, the first time they introduce themselves; replacing their link keeps the record, so
 // a reconnection never announces them again. We introduce ourselves once per link: what was said on it before a
@@ -102,6 +104,8 @@ export interface LinkLike {
   readonly id: string;
   /** it has opened at least once (one that has not is still an attempt, with its own time limit) */
   readonly everConnected: boolean;
+  /** it was not ended by them: our browser gave it up, while it was being repaired */
+  readonly broke: boolean;
   readonly remoteFingerprint: string | null;
   /** this connection's id, and the other side's (from its first signal) */
   readonly cid: string;
@@ -375,11 +379,13 @@ export class Participants<L extends LinkLike> {
         if (!link.everConnected && this.host.now() - p.linkAt > ATTEMPT_MS) p.failures++;
         this.drop(p);
         link = await this.open(p.info, false);
+        if (!link) return; // (they have gone meanwhile)
       } else if (link.yields) {
         // both called at the same moment, and theirs counts: one that only answers takes the place of ours
         this.host.log('both called: theirs counts', from.slice(0, 4));
         this.drop(p);
         link = await this.open(p.info, false, { cid: link.cid });
+        if (!link) return;
       }
     }
     if (!link) {
@@ -436,6 +442,14 @@ export class Participants<L extends LinkLike> {
     const p = this.people.get(link.id);
     if (!p || p.link !== link) return;
     link.close();
+    if (link.broke) {
+      // (Firefox does that when it is asked for new paths twice in a row, as after some seconds without a network.) They
+      // are still there, and may not have noticed: a new connection, at once
+      this.host.log('connection to', p.id.slice(0, 4), 'broke: a new one');
+      this.drop(p);
+      void this.open(p.info, true);
+      return;
+    }
     p.link = null;
     if (link.everConnected || p.introduced) {
       this.remove(p, 'lost');

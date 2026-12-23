@@ -100,6 +100,54 @@ describe('a lesson', () => {
     expect(ana.chat).toEqual(['Ben (Musician) joined the lesson', 'Ana: Bar 12, please', 'Ben: From the start?']);
   });
 
+  it('reloaded while the first in the room was out of reach: nobody is cut off once she is back', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana', '', { roomLimit: 4 });
+    const cleo = await app.enter('Cleo', ana.code);
+    await app.until(() => app.whole());
+    await pass(6000);
+    ana.page.sleep();
+    // (nobody lets Ben in at first: he tries once more)
+    const ben = await app.enter('Ben', ana.code);
+    await pass(2500);
+    await ben.reload();
+    await pass(5500);
+    const link = app.paths.of(ben.page).filter((c) => c.connectionState === 'connected');
+    expect(link).toHaveLength(1);
+    // she hears it all now, also of the page that is no longer there
+    ana.page.wake();
+    await app.until(() => app.whole(), 30_000);
+    await pass(20_000);
+    expect(app.paths.of(ben.page)).toContain(link[0]);
+    expect([...ben.chat, ...cleo.chat].filter((l) => /lost|left/.test(l))).toEqual([]);
+  });
+
+  it('a browser that gives up a connection while repairing it: a new one within seconds, and nothing is said', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana', '', { roomLimit: 4 });
+    const ben = await app.enter('Ben', ana.code);
+    const cleo = await app.enter('Cleo', ana.code);
+    await app.until(() => app.whole());
+    await pass(10_000);
+    const all = [ana, ben, cleo];
+    const said = all.map((v) => v.chat.length);
+    for (const [who, other] of [
+      [ben, cleo],
+      [cleo, ben],
+    ]) {
+      app.paths.giveUp(who.page, other.page);
+      await pass(2000);
+      expect(app.whole()).toBe(true);
+    }
+    // (both at once)
+    app.paths.giveUp(ben.page, cleo.page);
+    app.paths.giveUp(cleo.page, ben.page);
+    await pass(4000);
+    expect(app.whole()).toBe(true);
+    await pass(10_000);
+    expect(all.map((v) => v.chat.length)).toEqual(said);
+  });
+
   it('muted before a reload: still muted after it', async () => {
     const app = new App();
     const { ana, ben } = await pair(app);

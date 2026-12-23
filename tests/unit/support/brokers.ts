@@ -1,6 +1,7 @@
 // The public MQTT brokers, in memory, behind a WebSocket that behaves like the browser's: what a client sends is
 // parsed as MQTT, and a broker drops a client it has not heard from for one and a half times the keep-alive it
-// promised. A page that sleeps or is offline (tests/unit/support/pages.ts) loses its messages without any event.
+// promised. A page that is offline (tests/unit/support/pages.ts) loses its messages without any event; one that sleeps
+// reads them when it wakes up, all those that came before the broker gave up on it.
 
 import { mqttPacket, mqttParse } from '../../../src/net/mqtt.ts';
 import { outside, thisPage, type Page } from './pages.ts';
@@ -111,10 +112,14 @@ export class FakeSocket {
   }
 
   private reply(p: Uint8Array): void {
-    this.later(() => {
-      if (this.readyState === 1 && !this.dead && this.page.online)
-        this.onmessage?.({ data: p.slice().buffer as ArrayBuffer });
-    });
+    const arrives = () => {
+      if (this.dead || !this.page.online) return;
+      // (what reaches someone who sleeps waits in the connection, and is read when they wake up)
+      this.page.event(() => {
+        if (this.readyState === 1) this.onmessage?.({ data: p.slice().buffer as ArrayBuffer });
+      }, true);
+    };
+    outside(() => setTimeout(arrives, this.net.latency));
   }
 
   /** Closed by the broker, or the way to it broke. */

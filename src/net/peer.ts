@@ -117,6 +117,8 @@ export class PeerLink {
   state: LinkState = 'connecting';
   /** the data channels opened at least once */
   everConnected = false;
+  /** it was open, and our own browser gave it up (they did not close it) */
+  broke = false;
   /** this connection's id (random), and the other side's connection's, learnt from its first signal */
   readonly cid: string;
   remoteCid: string | null = null;
@@ -162,8 +164,8 @@ export class PeerLink {
   private trips: { path: string; ms: number[] } = { path: '', ms: [] };
   /** the path in use goes through a TURN relay (the picture is kept small then) */
   private viaRelay = false;
-  /** the path in use goes straight from one device to the other, within one home */
-  private atHome = false;
+  /** the path in use goes straight from one device to the other, within one home (undefined: it does not say) */
+  private atHome: boolean | undefined = false;
   /** when it opened (0: not yet) */
   private opened = 0;
   private audioRttCount = -1;
@@ -274,7 +276,10 @@ export class PeerLink {
       }
     };
     this.ctl.onclose = () => {
-      if (!this.closed) this.lost();
+      if (this.closed) return;
+      // (when they close it, ours still says "connected")
+      this.broke = this.everConnected && this.pc.connectionState === 'failed';
+      this.lost();
     };
     this.midi.onmessage = (e) => this.onMidi(e.data as ArrayBuffer);
     this.file.onmessage = (e) => this.onFile(e.data as ArrayBuffer | string);
@@ -663,7 +668,7 @@ export class PeerLink {
       const lc = all.get(String(pair.localCandidateId));
       const rc = all.get(String(pair.remoteCandidateId));
       out.via = viaOf(lc, rc, this.sameNetwork);
-      this.atHome = out.via === 'local';
+      this.atHome = out.via ? out.via === 'local' : undefined;
       out.relayed = out.via === 'relay';
       out.path = String(lc?.protocol ?? 'udp').toUpperCase();
     }
@@ -769,9 +774,9 @@ export class PeerLink {
     if (this.guard.sample(rtt, performance.now(), this.params.videoBitrate)) void this.applyParams();
   }
 
-  private get sameNetwork(): boolean {
+  private get sameNetwork(): boolean | undefined {
     // (Firefox: a closed connection has no descriptions, it throws)
-    if (this.closed) return false;
+    if (this.closed) return undefined;
     const { localDescription, remoteDescription } = this.pc;
     return sameNetwork(localDescription?.sdp ?? '', remoteDescription?.sdp ?? '');
   }
@@ -779,11 +784,12 @@ export class PeerLink {
   /**
    * Is their device on our network? undefined: that cannot be told yet. (The addresses that say so come one by one, our
    * public one only once a server has answered. In a school that lets none answer they never do: but two devices there
-   * meet directly.)
+   * meet directly, as far as the browser lets us see that.)
    */
   get nearby(): boolean | undefined {
     if (this.sameNetwork || this.atHome) return true;
-    return !this.closed && this.opened && performance.now() - this.opened > SETTLED_MS ? false : undefined;
+    const settled = !this.closed && this.opened && performance.now() - this.opened > SETTLED_MS;
+    return settled && this.atHome !== undefined ? false : undefined;
   }
 
   close(): void {

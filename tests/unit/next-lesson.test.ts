@@ -229,10 +229,15 @@ describe('the next student', () => {
   });
 
   // (a page knows its public address, by which two devices are told to be in one home, only once a server has told it)
-  for (const asked of [0, 300])
-    it(`nor when the one before had the teacher’s name, and the teacher a tablet (addresses after ${asked} ms)`, async () => {
+  for (const [asked, hides] of [
+    [0, false],
+    [300, false],
+    [300, true],
+  ] as const)
+    it(`nor when the one before had the teacher’s name, and the teacher a tablet (addresses after ${asked} ms${hides ? ', the path hidden' : ''})`, async () => {
       const app = new App();
       app.paths.asked = asked;
+      app.paths.hides = hides;
       const [t] = await withTablet(app, 'Maria');
       await pass(30 * 60_000);
       const s = await app.enter('S', t.code, { name: 'Maria' });
@@ -258,10 +263,19 @@ describe('the next student', () => {
       expect.soft(clock(t), 'Maria again').toBeLessThan(1);
     });
 
-  for (const asked of [0, 40, 100, 300, Infinity])
-    it(`finds what the teacher wrote, and only that, when their tablet came in between (addresses after ${asked} ms)`, async () => {
+  for (const [asked, hides] of [
+    [0, false],
+    [40, false],
+    [100, false],
+    [300, false],
+    [Infinity, false],
+    // (Firefox, in a school that lets no server answer)
+    [Infinity, true],
+  ] as const)
+    it(`finds what the teacher wrote, and only that, when their tablet came in between (addresses after ${asked} ms${hides ? ', the path hidden' : ''})`, async () => {
       const app = new App();
       app.paths.asked = asked;
+      app.paths.hides = hides;
       app.brokers.latency = 20;
       app.paths.latency = 5;
       const ana = await app.enter('Ana', '', { roomLimit: 4 }, { lan: 'home' });

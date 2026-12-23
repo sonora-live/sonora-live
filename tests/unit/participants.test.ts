@@ -18,6 +18,7 @@ import type { MemberInfo } from '../../src/net/room.ts';
 let cids = 0;
 class FakeLink implements LinkLike {
   everConnected = false;
+  broke = false;
   remoteFingerprint: string | null = null;
   readonly cid = `c${++cids}`;
   remoteCid: string | null = null;
@@ -64,7 +65,7 @@ const offer = (fp: string, tags: { cid?: string; to?: string } = {}): SignalData
 });
 
 /** A lesson as seen from "me", with a clock that only moves when told. */
-function world(opts: { accept?: boolean } = {}) {
+function world(opts: { accept?: boolean; making?: Promise<void> } = {}) {
   let now = 0;
   let timers: { at: number; fn: () => void; id: number }[] = [];
   let nextTimer = 1;
@@ -76,6 +77,7 @@ function world(opts: { accept?: boolean } = {}) {
   const parts = new Participants<FakeLink>(
     {
       createLink: async (i, initiator) => {
+        await opts.making;
         const l = new FakeLink(i.id, initiator);
         links.push(l);
         return l;
@@ -440,6 +442,51 @@ describe('the people in a lesson', () => {
     expect(w.views()).toHaveLength(0);
     await w.advance(LEAVE_NOTICE_MS);
     expect(w.events.filter((e) => e === 'lost Leo')).toHaveLength(1);
+  });
+
+  it('a connection our own browser gave up is made anew at once: the same person, and nothing is said', async () => {
+    const w = world();
+    await w.parts.open(info('leo', 'Leo'), false);
+    await w.connect(w.last(), 'Leo');
+    await w.advance(5000);
+    w.events.length = 0;
+    w.last().broke = true;
+    w.parts.lost(w.last());
+    await w.flush();
+    expect(w.links.map((l) => [l.closed, l.initiator])).toEqual([
+      [true, false],
+      [false, true],
+    ]);
+    expect(w.views().map((v) => `${v.info.name} ${v.link}`)).toEqual(['Leo reconnecting']);
+    await w.connect(w.last(), 'Leo');
+    await w.advance(10_000);
+    expect(w.events).toEqual(['gone leo', 'connected leo']);
+    // (and when that one never opens, they are gone)
+    w.last().broke = true;
+    w.parts.lost(w.last());
+    await w.flush();
+    w.parts.lost(w.last());
+    await w.advance(10_000);
+    expect(w.views()).toEqual([]);
+    expect(w.events.slice(2)).toEqual(['gone leo', 'gone leo', 'lost one', 'lost Leo']);
+  });
+
+  it('someone who leaves while the connection to their reloaded page is being made is gone', async () => {
+    const opts: { making?: Promise<void> } = {};
+    const w = world(opts);
+    await w.parts.open(info('leo', 'Leo'), true);
+    w.last().remoteCid = 'before';
+    await w.connect(w.last(), 'Leo');
+    // (the relay's addresses are asked for, now and then: src/net/ice.ts)
+    let made = () => {};
+    opts.making = new Promise((r) => (made = r));
+    void w.parts.signal('leo', offer('BB:02', { cid: 'after' }));
+    await w.flush();
+    w.parts.bye('leo');
+    made();
+    await w.advance(10_000);
+    expect(w.views()).toEqual([]);
+    expect(w.links.map((l) => l.closed)).toEqual([true, true]);
   });
 
   it('the first attempt repairing itself still reads "connecting", not "reconnecting"', async () => {

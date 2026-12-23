@@ -31,6 +31,8 @@ export class DirectPaths {
   asked = 0;
   /** how long a browser takes to tell the statistics of a connection, ms; of one closed meanwhile it never does (Firefox) */
   measuring = 0;
+  /** the other end is seen at an address it has not named, and the browser does not say which (Firefox) */
+  hides = false;
   /** no direct path between any two people (and no relay) */
   blocked = false;
   readonly RTCPeerConnection: typeof RTCPeerConnection;
@@ -61,6 +63,12 @@ export class DirectPaths {
     const home = page.lan ? `lan ${page.lan}` : page.name;
     if (!this.homes.has(home)) this.homes.set(home, this.homes.size + 1);
     return `203.0.113.${this.homes.get(home)}`;
+  }
+
+  /** The browser of `page` gives up its connection to `other` while it repairs it, and closes its channels (Firefox,
+   * asked for new paths twice in a row). The other side hears nothing of it. */
+  giveUp(page: Page, other: Page): void {
+    for (const c of this.of(page)) if (c.far?.page === other) c.giveUp();
   }
 
   /** `page` is on another network now: its connections work again only over new paths (an ICE restart). */
@@ -223,8 +231,12 @@ export class FakeConnection {
       ['way', { type: 'transport', id: 'way', selectedCandidatePairId: 'pair' }],
       ['pair', { type: 'candidate-pair', id: 'pair', localCandidateId: 'here', remoteCandidateId: 'there' }],
       ['here', { type: 'local-candidate', id: 'here', candidateType }],
-      ['there', { type: 'remote-candidate', id: 'there', candidateType }],
+      ['there', { type: 'remote-candidate', id: 'there', ...this.there(candidateType) }],
     ]);
+  }
+
+  private there(candidateType: string) {
+    return this.net.hides ? { candidateType: 'prflx', address: '(redacted)' } : { candidateType };
   }
 
   async addIceCandidate(c: RTCIceCandidateInit): Promise<void> {
@@ -363,6 +375,14 @@ export class FakeConnection {
   private become(s: RTCPeerConnectionState): void {
     this.connectionState = s;
     this.page.event(() => this.onconnectionstatechange?.());
+  }
+
+  giveUp(): void {
+    this.become('failed');
+    for (const c of this.channels) {
+      c.readyState = 'closed';
+      this.page.event(() => c.onclose?.());
+    }
   }
 
   carry(reliable: boolean, deliver: (far: FakeConnection) => void): void {

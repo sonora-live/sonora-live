@@ -25,20 +25,29 @@ const networks = (sdp: string): Set<string> => {
   return new Set([...found].map(([, address]) => networkOf(address)).filter(Boolean));
 };
 
-/** How the two meet, by the ends of the path in use (as the browser's statistics have them). Straight from one device's
- * own address to the other's is not always at home: with IPv6, no router in between changes it. */
+/**
+ * How the two meet, by the ends of the path in use (as the browser's statistics have them). Straight from one device's
+ * own address to the other's is not always at home: with IPv6, no router in between changes it.
+ *
+ * `same`: what the descriptions say. null: it cannot be told. (They came to us from an address they had not named, and
+ * Firefox keeps that one to itself. Of two devices in a home, that is how one of them often sees the other.)
+ */
 export function viaOf(
   ours: Record<string, unknown> | undefined,
   theirs: Record<string, unknown> | undefined,
-  nearby: boolean,
-): 'local' | 'internet' | 'relay' {
+  same: boolean | undefined,
+): 'local' | 'internet' | 'relay' | null {
   const [a, b] = [ours?.candidateType, theirs?.candidateType];
   if (a === 'relay' || b === 'relay') return 'relay';
-  return a === 'host' && b === 'host' && (nearby || !networkOf(String(theirs?.address))) ? 'local' : 'internet';
+  const address = String(theirs?.address ?? '');
+  if (a === 'host' && b === 'prflx' && !/[.:]/.test(address))
+    return same ? 'local' : same === undefined ? null : 'internet';
+  return a === 'host' && b === 'host' && (same || !networkOf(address)) ? 'local' : 'internet';
 }
 
-/** Both descriptions of a connection: the two are on one network. */
-export function sameNetwork(ours: string, theirs: string): boolean {
-  const here = networks(ours);
-  return [...networks(theirs)].some((n) => here.has(n));
+/** Both descriptions of a connection: the two are on one network. undefined: one of them does not name any (yet). */
+export function sameNetwork(ours: string, theirs: string): boolean | undefined {
+  const [here, there] = [networks(ours), networks(theirs)];
+  if (!here.size || !there.size) return undefined;
+  return [...there].some((n) => here.has(n));
 }
