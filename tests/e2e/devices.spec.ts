@@ -2,7 +2,7 @@
 // the screen say what is wrong? (Every order of events: tests/unit/{voices,microphone,engine}.test.ts.)
 
 import { expect, test, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
-import { closeAll, media } from './media.ts';
+import { closeAll, media, tracksCanEnd } from './media.ts';
 import { codeOf, connected, enter, person, Q } from './people.ts';
 
 test.afterEach(closeAll);
@@ -16,6 +16,7 @@ async function lesson(
 ): Promise<Page> {
   const ctx = await browser.newContext({ permissions: media(), ...options });
   await ctx.addInitScript((s) => localStorage.setItem('sonora.settings.v1', JSON.stringify(s)), settings);
+  await ctx.addInitScript(tracksCanEnd);
   await ctx.addInitScript(init);
   const a = await ctx.newPage();
   await a.goto(`/${Q}`);
@@ -101,12 +102,6 @@ test('the microphone is lost to another app: the room says so, and Unmute asks f
       (window as unknown as { __taken?: boolean }).__taken
         ? Promise.reject(new DOMException('Could not start audio source', 'NotReadableError'))
         : real(c);
-    // Firefox tells the listeners of a track only what it says itself, unless this fourth argument asks for more: the
-    // test could not say that the microphone ended
-    const add = EventTarget.prototype.addEventListener as (...a: unknown[]) => void;
-    MediaStreamTrack.prototype.addEventListener = function (this: MediaStreamTrack, ...a: unknown[]) {
-      add.call(this, a[0], a[1], a[2] ?? false, true);
-    };
   });
   type M = { sonora: { media: { audio: { value: MediaStreamTrack | null } } }; __taken?: boolean };
   await expect(a.getByTestId('btn-mic')).toHaveText('Mute');

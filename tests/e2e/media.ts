@@ -15,3 +15,14 @@ export function media(...names: ('camera' | 'microphone')[]): string[] {
 export async function closeAll({ browser }: { browser: import('@playwright/test').Browser }): Promise<void> {
   await Promise.all(browser.contexts().map((c) => c.close().catch(() => {})));
 }
+
+/**
+ * For a page (`addInitScript`) whose microphone or camera is lost in the test: Firefox tells the listeners of a track
+ * only what it says itself, unless this fourth argument asks for more. The test could not say that the track ended.
+ */
+export function tracksCanEnd(): void {
+  const add = EventTarget.prototype.addEventListener as (...a: unknown[]) => void;
+  MediaStreamTrack.prototype.addEventListener = function (this: MediaStreamTrack, ...a: unknown[]) {
+    add.call(this, a[0], a[1], a[2] ?? false, true);
+  };
+}

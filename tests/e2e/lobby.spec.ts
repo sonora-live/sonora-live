@@ -1,7 +1,7 @@
 // Before the lesson: which room one goes into, and with the camera on or off.
 
 import { expect, test, type Page } from '@playwright/test';
-import { closeAll, media } from './media.ts';
+import { closeAll, media, tracksCanEnd } from './media.ts';
 import { codeOf, connected, enter, person, Q, urlFor } from './people.ts';
 
 test.afterEach(closeAll);
@@ -71,6 +71,8 @@ test('another app takes the camera while its window is in front of the lesson: t
   browser,
 }) => {
   const p = await person(browser, 'Clara', 'teacher');
+  await p.addInitScript(tracksCanEnd);
+  await p.reload();
   await enter(p);
   await expect.poll(() => cam(p)).toBe('open');
   await p.evaluate(() => {

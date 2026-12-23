@@ -159,7 +159,9 @@ test('a file dropped anywhere on the lesson is shared, and the lesson stays; wor
       const data = new DataTransfer();
       if (text) data.setData('text/plain', text);
       data.items.add(new File([new Uint8Array(50)], 'image.png', { type: 'image/png' }));
-      const e = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data });
+      const e = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+      // (Firefox leaves the files out of an event made by hand)
+      Object.defineProperty(e, 'clipboardData', { value: data });
       document.querySelector('.composer textarea')!.dispatchEvent(e);
       return e.defaultPrevented;
     }, text);
