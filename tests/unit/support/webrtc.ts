@@ -6,6 +6,8 @@
 //    only a new negotiation helps); when it works again before that, so does the connection, and what was sent on a
 //    reliable channel arrives late, not never. A first attempt that finds no way fails after 15 s.
 //  - A page that sleeps notices nothing: at wake-up its connections still say "connected".
+//  - The descriptions name each page's public address: one for every home (Page.lan), or its own. Those of a closed
+//    connection cannot be read (Firefox).
 // It says nothing about media, codecs or real networks: that is what the browser tests are for.
 
 import { Track } from './browser.ts';
@@ -42,6 +44,14 @@ export class DirectPaths {
   /** Connections that are open at `page`, or being made. */
   of(page: Page): FakeConnection[] {
     return this.all.filter((c) => c.page === page && !c.closed);
+  }
+
+  private homes = new Map<string, number>();
+  /** the address its network has on the internet */
+  address(page: Page): string {
+    const home = page.lan ? `lan ${page.lan}` : page.name;
+    if (!this.homes.has(home)) this.homes.set(home, this.homes.size + 1);
+    return `203.0.113.${this.homes.get(home)}`;
   }
 
   /** `page` is on another network now: its connections work again only over new paths (an ICE restart). */
@@ -96,8 +106,8 @@ export class FakeConnection {
   readonly fingerprint = `F${++made}`;
   signalingState: RTCSignalingState = 'stable';
   connectionState: RTCPeerConnectionState = 'new';
-  localDescription: RTCSessionDescriptionInit | null = null;
-  remoteDescription: RTCSessionDescriptionInit | null = null;
+  private ours: RTCSessionDescriptionInit | null = null;
+  private theirs: RTCSessionDescriptionInit | null = null;
   onnegotiationneeded: (() => void) | null = null;
   onicecandidate: ((e: { candidate: null }) => void) | null = null;
   ontrack: ((e: unknown) => void) | null = null;
@@ -130,7 +140,7 @@ export class FakeConnection {
     this.needed = true;
     setTimeout(() => {
       this.needed = false;
-      const asks = this.restart || !this.localDescription || this.media.some((t) => t.mid === null);
+      const asks = this.restart || !this.ours || this.media.some((t) => t.mid === null);
       if (!this.closed && asks && this.signalingState === 'stable') this.onnegotiationneeded?.();
     }, 0);
   }
@@ -165,6 +175,16 @@ export class FakeConnection {
     return c;
   }
 
+  get localDescription(): RTCSessionDescriptionInit | null {
+    this.mayNegotiate();
+    return this.ours;
+  }
+
+  get remoteDescription(): RTCSessionDescriptionInit | null {
+    this.mayNegotiate();
+    return this.theirs;
+  }
+
   getTransceivers(): FakeTransceiver[] {
     return this.media;
   }
@@ -183,6 +203,7 @@ export class FakeConnection {
     const sections = this.media.filter((t) => t.mid !== null);
     return (
       `v=0\r\na=fingerprint:sha-256 ${this.fingerprint}\r\n` +
+      `a=candidate:1 1 udp 1 ${this.net.address(this.page)} 9 typ srflx raddr 0.0.0.0 rport 0\r\n` +
       sections.map((t) => `m=${t.receiver.track.kind} 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:${t.mid}\r\n`).join('')
     );
   }
@@ -202,7 +223,7 @@ export class FakeConnection {
     if (!answering) this.restart = false;
     let n = this.media.filter((t) => t.mid !== null).length;
     if (!answering) for (const t of this.media) t.mid ??= String(n++);
-    this.localDescription = { type: answering ? 'answer' : 'offer', sdp: this.describe() };
+    this.ours = { type: answering ? 'answer' : 'offer', sdp: this.describe() };
     this.signaling(answering ? 'stable' : 'have-local-offer');
     this.meet();
   }
@@ -211,8 +232,8 @@ export class FakeConnection {
     this.mayNegotiate();
     if (d.type === 'answer' && this.signalingState !== 'have-local-offer')
       throw new DOMException('no offer to answer', 'InvalidStateError');
-    const first = !this.remoteDescription;
-    this.remoteDescription = d;
+    const first = !this.theirs;
+    this.theirs = d;
     if (d.type === 'offer')
       for (const [, kind, mid] of String(d.sdp).matchAll(/m=(\w+)[^\r]*\r\na=mid:(\S+)/g))
         if (!this.media.some((t) => t.mid === mid)) this.section(kind, mid);
@@ -231,10 +252,10 @@ export class FakeConnection {
   // ------------------------------------------------------------------------------------------- connection
 
   private meet(): void {
-    const theirs = /fingerprint:sha-256 (\S+)/.exec(this.remoteDescription?.sdp ?? '')?.[1];
+    const theirs = /fingerprint:sha-256 (\S+)/.exec(this.theirs?.sdp ?? '')?.[1];
     const far = this.net.all.find((c) => c.fingerprint === theirs);
     if (!far || far.closed || this.signalingState !== 'stable' || far.signalingState !== 'stable') return;
-    if (!far.remoteDescription?.sdp?.includes(` ${this.fingerprint}\r`)) return;
+    if (!far.theirs?.sdp?.includes(` ${this.fingerprint}\r`)) return;
     for (const [c, other] of [[this, far] as const, [far, this] as const]) {
       c.far = other;
       c.wayLost = false;

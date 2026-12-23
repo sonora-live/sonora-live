@@ -42,6 +42,7 @@ export class Visitor implements Someone {
   /** The page loads: every module of the app anew. Straight back into a lesson one was in a moment ago. */
   async load(): Promise<void> {
     this.page = new Page(this.name);
+    this.page.lan = this.tab.lan;
     this.globals = loadTab(this.tab, this.page);
     vi.resetModules();
     const [app, preferences, notes] = await this.page.run(() =>

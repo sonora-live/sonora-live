@@ -146,6 +146,8 @@ class Kept {
 export class Tab {
   readonly localStorage = new Kept();
   readonly sessionStorage = new Kept();
+  /** the home (or school) it is in; '': one of its own */
+  lan = '';
   readonly location: { href: string; search: string; hash: string; reload(): void };
   /** every microphone and camera track it was given */
   readonly tracks: Track[] = [];

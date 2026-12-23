@@ -88,6 +88,8 @@ class Person {
   handed: string[] = [];
   id: string;
   name?: string;
+  /** where they are ('': nobody else is there) */
+  home = '';
   /** those whose connection is being repaired, as seen from here */
   shaky = new Set<string>();
 
@@ -101,6 +103,7 @@ class Person {
       name: () => this.name ?? '',
       present: (who) => this.links.has(who),
       inReach: (who) => !this.shaky.has(who),
+      nearby: (who) => !!this.home && this.links.has(who) && room.people.get(who)?.home === this.home,
       say: (to, word) => to.queue.push({ at: room.said++, word: { ...word, name: this.name } }),
       begins: (next, _from, clock) => this.begun.push([next, clock]),
       handOver: (to) => this.handed.push(to.id),
@@ -276,6 +279,7 @@ describe('people who meet', () => {
     const room = new Room(seeded(7));
     const [ana, ben, tablet] = [room.add('ana'), room.add('ben'), room.add('tablet')];
     [ana.name, ben.name, tablet.name] = ['Ana', 'Ben', 'Ana'];
+    ana.home = tablet.home = 'Ana’s';
     room.connect(ana, ben);
     room.connect(ana, tablet);
     room.connect(ben, tablet);

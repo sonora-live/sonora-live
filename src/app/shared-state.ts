@@ -134,12 +134,13 @@ export class SharedState<T extends object> {
     const t = performance.now();
     if (!now && t - this.reportedAt < REPORT_MS) return;
     this.reportedAt = t;
-    this.host.send({ t: `${this.kind.name}-at`, ver: this.now.peek().ver, ...where });
+    this.host.send({ t: `${this.kind.name}-at`, ver: this.now.peek().ver, which: this.which, ...where });
   }
 
-  /** A report about the state as it is now (one that crossed a change on the way is about the state before). */
+  /** A report about the state as it is now (one that crossed a change on the way is about the state before; or about
+   * the change that lost, when two made one at the same moment. A page of before 2027 says only the number). */
   isCurrent(msg: Record<string, unknown>): boolean {
-    return Number(msg.ver) === this.now.peek().ver;
+    return Number(msg.ver) === this.now.peek().ver && (msg.which === undefined || msg.which === this.which);
   }
 
   /** Which change it is as it is now: two people who change it at the same moment give it the same number. */

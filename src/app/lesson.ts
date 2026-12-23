@@ -25,6 +25,9 @@
 // device they are not, whatever name they give (two students called Emma may follow each other): the clock goes on for
 // them, but they are not handed the chat.
 //
+// Our own tablet, or a second tab, is in the room all afternoon as we are, and keeps no lesson going: it is not somebody
+// else. What tells it from a student who has our name (Maria is taught by Maria) is that it is on our network.
+//
 // Whoever is out of reach just then, as the one before is who shut the laptop a moment ago, does not keep ours `on`: should
 // they come back, it is the same one still, unless somebody else came meanwhile.
 //
@@ -86,6 +89,8 @@ export interface LessonHost<L> {
   present(id: string): boolean;
   /** and nothing is wrong with their connection */
   inReach(id: string): boolean;
+  /** their device is on our network, in the same home (as far as is known by now) */
+  nearby(id: string): boolean;
   /** say it to them */
   say(to: L, word: LessonWord): void;
   /** another lesson begins for us, with `from`: `name`, the same for everyone in it. `clock`: they were in the one
@@ -99,8 +104,10 @@ export class Lesson<L extends { readonly id: string }> {
   private current = '';
   /** someone else has been in it */
   private shared = false;
-  /** the names of those who have ('': they gave none, or it is not known any more) */
+  /** the names of those who have, as far as this page knows */
   private names = new Set<string>();
+  /** the devices seen on our network: ours, if they have our name (also while their connection is being repaired) */
+  private near = new Set<string>();
   /** the lesson each person was in when they last said so, and when they were last heard. (`old`: a page of before
    * December 2026 does not speak of lessons: it is in ours, and comes along into the next) */
   private said = new Map<string, { id: string; at: number; on: L; old?: boolean; name?: string }>();
@@ -111,12 +118,12 @@ export class Lesson<L extends { readonly id: string }> {
 
   constructor(private readonly host: LessonHost<L>) {}
 
-  /** The page comes into the room: back in the lesson it was in a moment ago (`id`; `others`: see there), or with none. */
-  start(id?: string, others = true): void {
+  /** The page comes into the room: back in the lesson it was in a moment ago (`id`), or with none. */
+  start(id?: string): void {
     this.current = id || `0.${this.host.newId()}`;
     this.shared = !!id;
     this.names.clear();
-    if (id && others) this.names.add('');
+    this.near.clear();
     this.said.clear();
   }
 
@@ -130,16 +137,12 @@ export class Lesson<L extends { readonly id: string }> {
     return this.shared ? this.current : undefined;
   }
 
-  /** Has anyone been in it whose name is not ours? */
-  get others(): boolean {
-    for (const n of this.names) if (n !== this.host.name()) return true;
-    return false;
-  }
-
   /** Is that ourselves, on the tablet or in a second tab, which stay in the room all afternoon as we do? Whoever has our
-   * name; but not when nobody else has been here: that is Maria, taught by Maria. */
-  private ourselves(name?: string): boolean {
-    return !!name && name === this.host.name() && this.others;
+   * name and is in our home. (The name alone does not say it: Maria is taught by Maria.) */
+  private ourselves(id: string, name?: string): boolean {
+    if (!name || name !== this.host.name()) return false;
+    if (this.host.nearby(id)) this.near.add(id);
+    return this.near.has(id);
   }
 
   /**
@@ -148,14 +151,15 @@ export class Lesson<L extends { readonly id: string }> {
    * is at the door).
    */
   is(): LessonState {
-    for (const [id, s] of this.said) if (this.has(id) && this.host.inReach(id) && !this.ourselves(s.name)) return 'on';
+    for (const [id, s] of this.said)
+      if (this.has(id) && this.host.inReach(id) && !this.ourselves(id, s.name)) return 'on';
     return this.shared ? 'over' : 'new';
   }
 
   /** Is anybody in it with us? Also someone out of reach: what is written now is for them. (With nobody but our own tablet
    * here, it is for whoever comes next.) */
   get company(): boolean {
-    for (const [id, s] of this.said) if (this.has(id) && !this.ourselves(s.name)) return true;
+    for (const [id, s] of this.said) if (this.has(id) && !this.ourselves(id, s.name)) return true;
     return false;
   }
 
@@ -230,7 +234,7 @@ export class Lesson<L extends { readonly id: string }> {
     if (s.old) s.id = this.current;
     if (this.has(from.id)) {
       this.shared = true;
-      this.names.add(theirs.name ?? '');
+      if (theirs.name) this.names.add(theirs.name);
     }
     // they come over to ours, once they know what it is now
     else this.correct(from);

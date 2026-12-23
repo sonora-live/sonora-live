@@ -343,6 +343,7 @@ export class Session {
     name: () => settings.peek().name.trim().slice(0, 40),
     present: (id) => this.peers.peek().some((p) => p.id === id),
     inReach: (id) => this.parts.state(id) !== 'reconnecting',
+    nearby: (id) => this.parts.links().some((l) => l.id === id && l.nearby),
     say: (to, word) => to.sendControl({ t: 'lesson', ...word, name: settings.peek().name.trim() }),
     begins: (name, from, clock) => {
       const line = t('What was written above is not shown to those who join now.');
@@ -351,9 +352,8 @@ export class Session {
       this.markInLesson(true);
     },
     handOver: (link) => {
-      this.chat.heard();
+      this.arrived();
       for (const messages of this.chat.history()) link.sendControl(this.history(messages));
-      for (const f of this.waitingFiles.splice(0)) this.sendChatFile([link], f.head, f.file);
       this.markInLesson(true);
     },
   });
@@ -376,7 +376,7 @@ export class Session {
       },
     },
   );
-  /** chat files chosen while nobody was here, for whoever comes first */
+  /** chat files chosen while nobody was here (but perhaps our own tablet), for whoever comes first */
   private waitingFiles: { head: FileHead; file: File }[] = [];
   /** when each connection opened */
   private connectedAt = new WeakMap<PeerLink, number>();
@@ -637,7 +637,6 @@ export class Session {
         micOff: !this.media.micOn.peek(),
         at: Date.now(),
         lesson: this.lesson.kept,
-        others: this.lesson.others,
         name: settings.peek().name.trim(),
       };
       localStorage.setItem(LAST_KEY, JSON.stringify(v));
@@ -647,21 +646,20 @@ export class Session {
   }
 
   /** The lesson left last in this browser, in this room, a few hours ago at most (`lesson`: by the same person). */
-  private lastLesson(): { micOff: boolean; lesson?: string; others: boolean } | null {
+  private lastLesson(): { micOff: boolean; lesson?: string } | null {
     try {
       const v = JSON.parse(localStorage.getItem(LAST_KEY) ?? 'null') as {
         code?: string;
         micOff?: boolean;
         at?: number;
         lesson?: unknown;
-        others?: unknown;
         name?: unknown;
       } | null;
       if (!v || v.code !== this.code.peek() || Date.now() - (v.at ?? 0) >= SAME_LESSON_MS) return null;
       // (a brother or sister on the family's laptop is somebody else)
       const same = v.name === settings.peek().name.trim();
       const lesson = same ? validWord({ id: v.lesson, is: 'over' })?.id : undefined;
-      return { micOff: v.micOff === true, lesson, others: v.others !== false };
+      return { micOff: v.micOff === true, lesson };
     } catch {
       return null;
     }
@@ -704,7 +702,7 @@ export class Session {
     this.began.value = before?.began ?? 0;
     this.inTouch = before?.inTouch ?? 0;
     const last = this.lastLesson();
-    this.lesson.start(last?.lesson, last?.others);
+    this.lesson.start(last?.lesson);
     this.chat.begins(this.lesson.name);
     this.markInLesson(true);
     unlockChimes();
@@ -840,7 +838,14 @@ export class Session {
       this.hostSince = null;
       this.began.value = 0;
     }
-    if (from && this.lesson.heard(from)) this.chat.heard();
+    if (from && this.lesson.heard(from)) this.arrived();
+  }
+
+  /** Someone is in the lesson with us now: what was waiting for them is theirs (not for our own tablet to take). */
+  private arrived(): void {
+    if (!this.lesson.company) return;
+    this.chat.heard();
+    for (const f of this.waitingFiles.splice(0)) this.sendChatFile(this.fileLinks(), f.head, f.file);
   }
 
   /** Someone's phone, lent to them as a camera: it is nobody. */
@@ -1989,6 +1994,7 @@ export class Session {
     const mime = file.type || 'application/octet-stream';
     const head: FileHead = { t: 'file', id, name: file.name, size: file.size, mime };
     const url = URL.createObjectURL(file);
+    const links = this.lesson.company ? this.fileLinks() : [];
     this.chat.add({
       id,
       from: this.selfId,
@@ -1998,8 +2004,8 @@ export class Session {
       kind: 'file',
       file: { id, name: file.name, size: file.size, mime, url, state: 'waiting', progress: 0 },
       mine: true,
+      ...(links.length ? {} : { lesson: '' }),
     });
-    const links = this.fileLinks();
     if (links.length) this.sendChatFile(links, head, file);
     else this.waitingFiles.push({ head, file });
   }

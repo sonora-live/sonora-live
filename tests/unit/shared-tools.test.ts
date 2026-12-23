@@ -151,6 +151,8 @@ class Lesson {
   people = new Map<string, Person>();
   /** pairs whose connection is being repaired */
   down = new Set<string>();
+  /** what was said meanwhile: a reliable channel keeps it, and delivers it once the way works again */
+  private kept: { pair: string; arrive: () => void }[] = [];
   /** the host holds the controls */
   host: string | null = null;
   /** ms, one way */
@@ -192,9 +194,12 @@ class Lesson {
       send: (msg, to) => {
         const text = JSON.stringify(this.old.has(id) ? { ...msg, has: undefined } : msg);
         this.largest = Math.max(this.largest, text.length);
-        for (const p of this.others(id))
-          if ((!to || p.id === to) && this.open(id, p.id))
-            this.later(id, p, () => this.deliver(id, p, JSON.parse(text)));
+        for (const p of this.others(id)) {
+          if (to && p.id !== to) continue;
+          const arrive = () => this.later(id, p, () => this.deliver(id, p, JSON.parse(text)));
+          if (this.open(id, p.id)) arrive();
+          else this.kept.push({ pair: this.pair(id, p.id), arrive });
+        }
       },
       askFile: (to, what, file) => {
         const p = this.people.get(to);
@@ -276,7 +281,11 @@ class Lesson {
   }
 
   repair(a: string, b: string): void {
-    this.down.delete(this.pair(a, b));
+    const pair = this.pair(a, b);
+    this.down.delete(pair);
+    const late = this.kept.filter((k) => k.pair === pair);
+    this.kept = this.kept.filter((k) => k.pair !== pair);
+    for (const k of late) k.arrive();
     this.connected(a, b);
   }
 
@@ -633,6 +642,7 @@ describe('who may change what everyone shares', () => {
 });
 
 describe('in time', () => {
+  const trackAt = (p: Person) => timelinePos({ ...p.backing.shared.value, loop: null, duration: 0 }, performance.now());
   const videoAt = (p: Person) => timelinePos({ ...p.video.shared.value, loop: null, duration: 0 }, performance.now());
 
   it('a student who joins five minutes into a video is where everyone is', async () => {
@@ -643,6 +653,25 @@ describe('in time', () => {
     const s = w.join('student');
     await wait(50);
     expect(Math.abs(videoAt(t) - videoAt(s))).toBeLessThan(0.05);
+  });
+
+  // (the reports about the change that lost, kept by the connection, were taken for reports about the one that won: the
+  // track jumped, played for five seconds elsewhere, and jumped back)
+  it('two move the track while cut off from each other: afterwards it stays where the one change put it', async () => {
+    const [ana, ben] = [w.join('ana'), w.join('ben')];
+    await ana.backing.load(track());
+    await wait(1000);
+    ana.backing.play();
+    await wait(20_000);
+    w.drop('ana', 'ben');
+    await wait(300);
+    ana.backing.seek(150);
+    ben.backing.seek(60);
+    await wait(5000);
+    w.repair('ana', 'ben');
+    await wait(500);
+    for (let i = 0; i < 20; i++, await wait(500))
+      for (const p of [ana, ben]) expect(trackAt(p), `${p.id}, ${i / 2} s after`).toBeLessThan(90);
   });
 
   it('a video follows the one who pressed Play as their clocks drift', async () => {

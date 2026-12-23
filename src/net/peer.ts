@@ -18,6 +18,7 @@
 // a connection that drops (Wi-Fi change, a laptop waking up) is restarted instead of rebuilt.
 
 import { LatencyGuard } from './guard.ts';
+import { sameNetwork, viaOf } from './nearby.ts';
 import { tuneOpus, type OpusTuning } from './sdp.ts';
 
 export type Slot = 'audio' | 'video' | 'extra' | 'screenAudio';
@@ -51,7 +52,8 @@ export interface LinkStats {
   rttLeast: number | null;
   /** the path goes through a TURN relay */
   relayed: boolean;
-  /** how the two meet: on the same network, across the internet, or through a relay */
+  /** how the two meet: on the same network, across the internet (also straight to each other's address, where neither
+   * has a router in between that changes it: IPv6), or through a relay */
   via: 'local' | 'internet' | 'relay' | null;
   /** transport protocol of the path (UDP, TCP) */
   path: string;
@@ -625,12 +627,8 @@ export class PeerLink {
       this.pairResponses = responses;
       const lc = all.get(String(pair.localCandidateId));
       const rc = all.get(String(pair.remoteCandidateId));
-      out.relayed = lc?.candidateType === 'relay' || rc?.candidateType === 'relay';
-      out.via = out.relayed
-        ? 'relay'
-        : lc?.candidateType === 'host' && rc?.candidateType === 'host'
-          ? 'local'
-          : 'internet';
+      out.via = viaOf(lc, rc, this.nearby);
+      out.relayed = out.via === 'relay';
       out.path = String(lc?.protocol ?? 'udp').toUpperCase();
     }
     // the sound of the person (not of their shared screen): its media section only
@@ -733,6 +731,14 @@ export class PeerLink {
 
   private guardLatency(rtt: number): void {
     if (this.guard.sample(rtt, performance.now(), this.params.videoBitrate)) void this.applyParams();
+  }
+
+  /** Their device is on our network, as far as is known by now (addresses may still be on their way). */
+  get nearby(): boolean {
+    // (Firefox: a closed connection has no descriptions, it throws)
+    if (this.closed) return false;
+    const { localDescription, remoteDescription } = this.pc;
+    return sameNetwork(localDescription?.sdp ?? '', remoteDescription?.sdp ?? '');
   }
 
   close(): void {
