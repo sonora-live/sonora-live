@@ -1047,6 +1047,32 @@ a:hover {
   font-size: 22px;
 }
 
+/* (none of it gives way by getting narrower: a word cut off says nothing) */
+.topbar > :not(.spacer) {
+  flex: none;
+}
+
+/* what goes, where there is no room for all of it (gives-way.ts; the order is in Room.tsx) */
+.topbar[data-gone~='name'] :is(.brand-word, .code-chip .lbl),
+.topbar[data-gone~='relay'] .relay,
+.topbar[data-gone~='lock-word'] .lock-chip .txt,
+.topbar[data-gone~='recorder'] .rec-chip .txt,
+.topbar[data-gone~='delay'] .net-chip .txt,
+.topbar[data-gone~='mark'] .brand-mark,
+.topbar[data-gone~='code'] .code-text,
+.topbar[data-gone~='lock'] .lock-chip,
+.topbar[data-gone~='signal'] .net-chip {
+  display: none;
+}
+
+.topbar[data-gone~='recorder'] .rec-chip .rec-short {
+  display: inline;
+}
+
+.topbar[data-gone~='code'] .code-chip {
+  padding: 0 7px;
+}
+
 .topbar .spacer {
   flex: 1;
 }
@@ -1415,7 +1441,9 @@ a:hover {
   z-index: 5;
   /* the camera's own shape (set from its picture), never cropped: a portrait phone gets a narrower box */
   --ar: 16 / 9;
-  width: clamp(132px, 19vw, 260px);
+  --w: clamp(132px, 19vw, 260px);
+  /* (by its height: where that is limited, a width of its own would leave black beside the picture, over the others') */
+  height: calc(var(--w) / (var(--ar)));
   max-height: 38%;
   aspect-ratio: var(--ar);
   border-radius: 18px;
@@ -1439,7 +1467,6 @@ a:hover {
 }
 
 .pip.portrait {
-  width: auto;
   height: clamp(150px, 30vh, 280px);
 }
 
@@ -3572,6 +3599,11 @@ emoji-picker {
   height: auto;
 }
 
+/* (one's own under the other's, and not over their name) */
+.stage.with-score .pip:not(.portrait) {
+  max-height: 34%;
+}
+
 /* small tiles beside a score: the name only */
 .stage.with-score .tile-badges {
   display: none;
@@ -3580,7 +3612,7 @@ emoji-picker {
 /* two pictures beside it (someone's hands, filmed with their phone): one's own is small, and leaves the second in sight */
 @media (min-width: 641px), (min-aspect-ratio: 7/5) {
   .stage.with-score:has(.tile ~ .tile) .pip {
-    width: 96px;
+    --w: 96px;
   }
 
   .stage.with-score:has(.tile ~ .tile) .pip .pip-label {
@@ -3605,7 +3637,6 @@ emoji-picker {
   }
 
   .stage.with-score:has(.tile ~ .tile) .pip.portrait {
-    width: auto;
     height: 100px;
   }
 }
@@ -3613,7 +3644,7 @@ emoji-picker {
 /* (there is room for it below them) */
 @media (min-width: 641px) and (min-height: 690px) {
   .stage.with-score:has(.tile ~ .tile) .pip {
-    width: clamp(120px, 12vw, 190px);
+    --w: clamp(120px, 12vw, 190px);
   }
 
   .stage.with-score:has(.tile ~ .tile) .pip.portrait {
@@ -4581,14 +4612,6 @@ kbd {
 }
 
 @media (max-width: 640px) {
-  .rec-chip .txt {
-    display: none;
-  }
-
-  .rec-chip .rec-short {
-    display: inline;
-  }
-
   /* on a phone, messages appear at the top: the controls and the self view stay free */
   .toasts {
     top: calc(64px + var(--safe-t, 0px));
@@ -4634,17 +4657,6 @@ kbd {
     left: calc(12px + var(--safe-l));
     right: calc(12px + var(--safe-r));
     min-width: 0;
-  }
-
-  /* while recording or timing, what is said once gives way (the share button stays), and with both, the lock too
-     (it is also in the settings) */
-  .topbar:is(:has(.rec-chip), :has(.timer-wrap)) :is(.brand-mark, .code-text),
-  .topbar:has(.rec-chip):has(.timer-wrap) .lock-chip {
-    display: none;
-  }
-
-  .topbar:is(:has(.rec-chip), :has(.timer-wrap)) .code-chip {
-    padding: 0 7px;
   }
 
   .stage {
@@ -5227,34 +5239,6 @@ button.chip-btn:hover {
   .tiles.n2 {
     grid-template-columns: 1fr 1fr;
     grid-template-rows: 1fr;
-  }
-}
-
-/* sideways, that someone records gives the top bar no room for the words of the rest (and never gives way itself: it says
-   that one is recorded, and stops one's own) */
-@media (max-height: 480px) and (max-width: 960px) {
-  .rec-chip {
-    flex: none;
-  }
-
-  .rec-chip .txt {
-    display: none;
-  }
-
-  .rec-chip .rec-short {
-    display: inline;
-  }
-
-  .topbar:has(.rec-chip) :is(.brand-word, .code-chip .lbl, .net-chip .txt, .lock-chip .txt),
-  .topbar:has(.rec-chip):has(.timer-wrap) .brand-mark {
-    display: none;
-  }
-}
-
-/* (and the timer alone leaves none for the milliseconds) */
-@media (max-height: 480px) and (max-width: 760px) {
-  .topbar:has(.timer-wrap) .net-chip .txt {
-    display: none;
   }
 }
 

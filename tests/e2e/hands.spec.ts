@@ -550,6 +550,57 @@ test('the page is turned by the other one while a word is written on it: the res
   await expect.poll(ticks).toBe(true);
 });
 
+test('a low laptop with a score and other tools open: one’s own picture hides no name, and is all picture', async ({
+  browser,
+}) => {
+  const a = await person(browser, 'Clara', 'teacher');
+  await a.setViewportSize({ width: 1366, height: 650 });
+  await enter(a);
+  const b = await person(browser, 'Leo', 'student', await codeOf(a));
+  await enter(b);
+  await connected(a, 1);
+  await a.getByTestId('btn-music').click();
+  await a.getByTestId('chip-score').click();
+  const chooser = a.waitForEvent('filechooser');
+  await a.getByTestId('score-open').click();
+  await (await chooser).setFiles({ name: 'Scan.pdf', mimeType: 'application/pdf', buffer: scans });
+  await expect(a.getByTestId('score-page')).toHaveText('1 of 3', { timeout: 20_000 });
+  for (const chip of ['chip-metronome', 'chip-track', 'chip-tuner']) await a.getByTestId(chip).click();
+  await expect(a.locator('.pip video')).toBeVisible();
+  for (const [width, height] of [
+    [1366, 650],
+    [1024, 700],
+    [1280, 720],
+    [1366, 768],
+  ]) {
+    await a.setViewportSize({ width, height });
+    await a.waitForTimeout(500);
+    const seen = await a.evaluate(() => {
+      const [name, own] = ['.tile .tile-label', '.pip'].map((x) => document.querySelector(x)!.getBoundingClientRect());
+      const v = document.querySelector<HTMLVideoElement>('.pip video')!;
+      const over = (p: 'left' | 'top', q: 'right' | 'bottom') =>
+        Math.max(0, Math.min(name[q], own[q]) - Math.max(name[p], own[p]));
+      return {
+        // (their corners may touch)
+        hidden: (over('left', 'right') * over('top', 'bottom')) / (name.width * name.height) > 0.03,
+        black: Math.abs(own.width / own.height - v.videoWidth / v.videoHeight) > 0.05,
+      };
+    });
+    expect(seen, `${width} × ${height}`).toEqual({ hidden: false, black: false });
+  }
+  // with the keys: the arrows go through the colours, and turn no page behind them; and the two write in two colours
+  await a.getByTestId('ink-color').focus();
+  await a.keyboard.press('Enter');
+  await expect(a.locator('.score-colors')).toBeVisible();
+  for (let i = 0; i < 2; i++) await a.keyboard.press('ArrowRight');
+  await expect(a.locator('.score-colors button').nth(1)).toBeFocused();
+  await expect(a.getByTestId('score-page')).toHaveText('1 of 3');
+  await a.keyboard.press('Escape');
+  await expect(b.getByTestId('score-page')).toHaveText('1 of 3', { timeout: 20_000 });
+  const ink = (p: Page) => p.getByTestId('ink-color').locator('.swatch').getAttribute('style');
+  expect(await ink(a)).not.toBe(await ink(b));
+});
+
 test('in a group with a score open, nobody’s picture lies over another’s name', async ({ browser }) => {
   const a = await person(browser, 'Clara', 'teacher');
   await a.setViewportSize({ width: 1366, height: 650 });

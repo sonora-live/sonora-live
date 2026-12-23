@@ -95,6 +95,8 @@ export interface RoomHooks {
   /** this browser is the host of the lesson that goes on in this room, opened then, and was in it until a moment ago
    * (undefined: it is not, or left) */
   hosting(): number | undefined;
+  /** no other tab of this browser is in this room: they were asked a moment ago, and none answered */
+  onlyTab(): boolean;
   /** admitted: adopt the policy and connect to these members (all but `self`); those in `unsure` may not be there
    * any more, or not yet: nothing is shown of them until they connect */
   onWelcome(members: MemberInfo[], policy: Policy, unsure: ReadonlySet<string>): void;
@@ -335,7 +337,8 @@ export class Room {
   private hello(): void {
     const joining = this.phase !== 'in';
     const alone = joining || this.alone();
-    this.post({ t: 'hello', info: this.self, joining, alone, opened: this.hooks.hosting() });
+    const onlyTab = this.hooks.onlyTab();
+    this.post({ t: 'hello', info: this.self, joining, alone, opened: this.hooks.hosting(), onlyTab });
   }
 
   /** Say hello again now (back from the background: the others may have given up on us). */
@@ -411,6 +414,18 @@ export class Room {
     for (const [id, p] of this.pending) if (!p.info?.of) ids.add(id);
     ids.delete(id);
     return ids.size;
+  }
+
+  /**
+   * They had a tab in here that is out of reach, and their browser says that it is gone (it crashed, and they opened the
+   * link again): it has left, and its place is theirs. (Out of reach alone is not enough: a tab whose Wi-Fi stutters is
+   * back in a moment, and they would be here twice.)
+   */
+  private crashed({ id, browser }: MemberInfo, onlyTab: unknown): void {
+    if (onlyTab !== true || !browser) return;
+    for (const m of this.hooks.members())
+      if (m.browser === browser && !m.of && m.id !== id && m.id !== this.self.id && !this.hooks.reaches(m.id))
+        this.hooks.onBye(m.id);
   }
 
   /** Newcomers who never connected no longer count. */
@@ -498,6 +513,7 @@ export class Room {
     if (this.settling()) return;
     const info = m.info as MemberInfo;
     if (!validInfo(info) || info.id !== m.from) return;
+    if (!info.of) this.crashed(info, m.onlyTab);
     const members = this.hooks.members();
     const isMember = members.some((x) => x.id === info.id);
     const reloaded = this.reloaded(info);

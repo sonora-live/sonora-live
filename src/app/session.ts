@@ -15,6 +15,7 @@ import { iceServers } from '../net/ice.ts';
 import { PeerLink, type SignalData, type Slot } from '../net/peer.ts';
 import { createRelay, type Relay } from '../net/relay.ts';
 import {
+  earlier,
   isCameraOf,
   newPeerId,
   Room,
@@ -76,6 +77,9 @@ const LAST_KEY = 'sonora.last';
 const SAME_LESSON_MS = 3 * 3600_000;
 /** back within this time: still the same lesson, with its rules as they were */
 const LESSON_KEPT_MS = 20 * 60_000;
+/** the other tabs of this browser answer within this time, and what they said holds this long */
+const TABS_ANSWER_MS = 150;
+const TABS_ASKED_MS = 15_000;
 /** whose camera a phone is may be gone this long (they reload the page) before it stops sending its picture */
 const OWNER_BACK_MS = 10_000;
 /** the host's place is kept this long when they drop out (a router that starts anew takes minutes). Not longer: many
@@ -166,6 +170,8 @@ export class Session {
   /** this tab's id (kept across reloads; a duplicated tab gets its own, see uniqueTab) */
   private readonly id = signal(tabId(newPeerId));
   private tabs: BroadcastChannel | null = null;
+  /** when the other tabs of this browser were last asked whether one is in this room, and when one last said so */
+  private asked = { at: -Infinity, yes: -Infinity };
   /** this stay in a lesson, from entering (its first moment) to leaving; null before and after. Entering waits for
    * several things: whoever waited looks here whether this is still their visit. */
   private visit: Visit | null = null;
@@ -467,6 +473,7 @@ export class Session {
       busy: () => this.parts.busy(),
       policy: () => (this.nobodyHere() ? { ...this.policy.peek(), stale: true } : this.policy.peek()),
       hosting: () => (this.isHost.peek() && this.away() < HOST_KEPT_MS ? this.policy.peek().opened : undefined),
+      onlyTab: () => this.onlyTab(),
       onWelcome: (members, policy, unsure) => this.onWelcome(members, policy, unsure),
       onDeny: (reason, policy) => {
         log('denied', reason, policy);
@@ -597,15 +604,38 @@ export class Session {
     if (typeof BroadcastChannel !== 'undefined') {
       this.tabs = new BroadcastChannel('sonora-live-tabs');
       this.tabs.onmessage = (e) => {
-        if (e.data?.who === this.selfId && this.phase.peek() === 'room') this.tabs?.postMessage({ mine: this.selfId });
+        const { who, room, inside } = e.data ?? {};
+        if (who === this.selfId && this.phase.peek() === 'room') this.tabs?.postMessage({ mine: this.selfId });
+        const code = this.code.peek();
+        // (at its door is not inside; and a phone's page, opened here to try it, is not a person)
+        if (room === code && this.room.phase === 'in' && !this.camOf.peek()) this.tabs?.postMessage({ inside: code });
+        if (inside === code) this.asked.yes = Date.now();
       };
     }
+  }
+
+  private askTabs(): void {
+    this.asked.at = Date.now();
+    this.tabs?.postMessage({ room: this.code.peek() });
+  }
+
+  /**
+   * No other tab of this browser is in this room. One that crashed says nothing; one that has only lost its connection
+   * does. They are asked each time this is wanted (for every hello, seconds apart), and what is known is their answer to
+   * the time before, so nothing waits here. Not known, or not to be asked: no.
+   */
+  private onlyTab(): boolean {
+    const { at, yes } = this.asked;
+    const ago = Date.now() - at;
+    this.askTabs();
+    return !!this.tabs && yes < at && ago >= TABS_ANSWER_MS && ago < TABS_ASKED_MS;
   }
 
   /** Another tab of this browser already uses our id (the tab was duplicated): take a new one. */
   private async uniqueTab(): Promise<void> {
     const bc = this.tabs;
     if (!bc) return;
+    this.askTabs();
     const taken = await new Promise<boolean>((resolve) => {
       const done = (v: boolean) => {
         clearTimeout(timer);
@@ -615,7 +645,7 @@ export class Session {
       const on = (e: MessageEvent) => {
         if (e.data?.mine === this.selfId) done(true);
       };
-      const timer = setTimeout(() => done(false), 150);
+      const timer = setTimeout(() => done(false), TABS_ANSWER_MS);
       bc.addEventListener('message', on);
       bc.postMessage({ who: this.selfId });
     });
@@ -931,6 +961,13 @@ export class Session {
   /** Who is in the room as far as this browser knows: itself and the peers that introduced themselves. */
   private memberList(): MemberInfo[] {
     return [{ ...this.self.peek(), since: this.since }, ...this.parts.members()];
+  }
+
+  /** The ids of those in the lesson who came before us, the first one first. */
+  before(): string[] {
+    const us = { id: this.id.value, since: this.since };
+    const others = this.peers.value.map((p) => p.info).filter((x) => !x.of && earlier(x, us));
+    return others.sort((a, b) => (earlier(a, b) ? -1 : 1)).map((x) => x.id);
   }
 
   /** We are a phone lent as a camera, and nobody is with us (but `id`): the rules we know are of people who have left. */

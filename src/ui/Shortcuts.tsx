@@ -12,6 +12,7 @@ import { turnCamera } from './devices.ts';
 import { menu, sheet, toggleChat } from './state.ts';
 import { shown, toggleMusic } from './Music.tsx';
 import { isLeftOver, letterOf, pressedIn, pressedWithSpace, typesText, usesArrows } from './keys.ts';
+import { stepThrough } from './focus.ts';
 import { scoreShown, tool } from './Score.tsx';
 
 /** the computer keyboard plays the on-screen piano: its letters are notes */
@@ -82,6 +83,12 @@ export function handleKey(e: KeyboardEvent): boolean {
     if (k === 'z' && !e.shiftKey) session.score.undo();
     else if ((k === 'z' && e.shiftKey) || k === 'y') session.score.redo();
     else return false;
+    return true;
+  }
+  // a menu, or the colours: the arrows go through it, and turn no page behind it
+  const open = document.querySelector('.menu, .score-colors');
+  if (open && /^Arrow/.test(e.key) && !usesArrows(on)) {
+    stepThrough(open, e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1);
     return true;
   }
   if (e.key === '?') {

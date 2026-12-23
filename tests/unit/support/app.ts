@@ -186,7 +186,10 @@ export class App extends World<Visitor> {
 
   /** They open the lesson in a new tab of the same browser (`name`: what the test calls it). */
   again(name: string, of: Visitor): Promise<Visitor> {
-    return this.enter(name, of.code, of.settings.peek(), { localStorage: of.tab.localStorage });
+    return this.enter(name, of.code, of.settings.peek(), {
+      localStorage: of.tab.localStorage,
+      channels: of.tab.channels,
+    });
   }
 
   /** `owner` points a phone at the code on their screen: it is in the lesson as their second camera. */

@@ -24,11 +24,22 @@ export function wrapTab(at: number, n: number, back: boolean): number | null {
 const TABBABLE =
   'button, a[href], input, select, textarea, summary, audio[controls], video[controls], [tabindex]:not([tabindex="-1"])';
 
-/** Tab was pressed while `box` is open: it stays inside. */
-export function keepTabIn(box: HTMLElement, e: KeyboardEvent): void {
-  const list = [...box.querySelectorAll<HTMLElement>(TABBABLE)].filter(
+/** what one can go to in there, in its order */
+const stops = (box: Element): HTMLElement[] =>
+  [...box.querySelectorAll<HTMLElement>(TABBABLE)].filter(
     (x) => !(x as HTMLButtonElement).disabled && x.getClientRects().length > 0,
   );
+
+/** An arrow was pressed while a menu is open: to the next thing in it (or the one before), from the last to the first. */
+export function stepThrough(box: Element, by: 1 | -1): void {
+  const list = stops(box);
+  const at = list.indexOf(document.activeElement as HTMLElement);
+  list[at < 0 ? (by > 0 ? 0 : list.length - 1) : (at + by + list.length) % list.length]?.focus();
+}
+
+/** Tab was pressed while `box` is open: it stays inside. */
+export function keepTabIn(box: HTMLElement, e: KeyboardEvent): void {
+  const list = stops(box);
   const now = document.activeElement;
   let at = now ? list.indexOf(now as HTMLElement) : -1;
   if (at < 0) {

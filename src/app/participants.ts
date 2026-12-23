@@ -15,7 +15,8 @@
 //
 // A connection that our own browser gave up while repairing it counts as replaced too: the new link is ours to make.
 //
-// Notices of departure wait LEAVE_NOTICE_MS: someone who reloads the page is back before then, and nothing is said.
+// Notices of departure wait LEAVE_NOTICE_MS: someone who reloads the page, or opens the link again in a new tab, is back
+// before then, and nothing is said.
 // A person is announced once, the first time they introduce themselves; replacing their link keeps the record, so
 // a reconnection never announces them again. We introduce ourselves once per link: what was said on it before a
 // short interruption still arrives (a reliable channel), saying it again would cost the whole chat, the shared track
@@ -180,12 +181,16 @@ interface Participant<L> {
   timer: Timer | null;
 }
 
+/** Someone who closed their tab (or whose browser crashed), and the one who comes in from another tab of that browser. */
+const sameInNewTab = (left: MemberInfo, came: MemberInfo): boolean =>
+  !!left.browser && left.browser === came.browser && left.name === came.name && !left.of && !came.of;
+
 export class Participants<L extends LinkLike> {
   private people = new Map<string, Participant<L>>();
   /** who the room let in, so an offer from them shows their name */
   private known = new Map<string, MemberInfo>();
   /** departures not announced yet */
-  private leaving = new Map<string, Timer>();
+  private leaving = new Map<string, { info: MemberInfo; timer: Timer }>();
   /** members others are connected to and we are not: first noticed, and last heard of */
   private missing = new Map<string, { since: number; said: number }>();
   /** back from the background: the look at every connection to come, and when the page went away (one at a time: a
@@ -493,11 +498,11 @@ export class Participants<L extends LinkLike> {
     this.known.set(info.id, info);
     this.publish();
     if (first) {
-      const back = this.leaving.get(p.id);
-      if (back !== undefined) {
+      const back = [...this.leaving.values()].find((x) => x.info.id === p.id || sameInNewTab(x.info, info));
+      if (back) {
         // the same person, back from a reload: as if nothing happened
-        this.host.clearTimer(back);
-        this.leaving.delete(p.id);
+        this.host.clearTimer(back.timer);
+        this.leaving.delete(back.info.id);
       } else {
         this.host.onJoined(this.views().find((v) => v.id === p.id)!);
       }
@@ -563,14 +568,12 @@ export class Participants<L extends LinkLike> {
     if (how && p.introduced && !p.quiet) {
       const info = p.info;
       const prev = this.leaving.get(p.id);
-      if (prev !== undefined) this.host.clearTimer(prev);
-      this.leaving.set(
-        p.id,
-        this.host.setTimer(() => {
-          this.leaving.delete(p.id);
-          this.host.onLeft(info, how);
-        }, LEAVE_NOTICE_MS),
-      );
+      if (prev) this.host.clearTimer(prev.timer);
+      const timer = this.host.setTimer(() => {
+        this.leaving.delete(p.id);
+        this.host.onLeft(info, how);
+      }, LEAVE_NOTICE_MS);
+      this.leaving.set(p.id, { info, timer });
     }
   }
 
@@ -650,7 +653,7 @@ export class Participants<L extends LinkLike> {
       this.host.onGone(p.id);
     }
     this.people.clear();
-    for (const t of this.leaving.values()) this.host.clearTimer(t);
+    for (const x of this.leaving.values()) this.host.clearTimer(x.timer);
     this.leaving.clear();
     this.missing.clear();
     this.known.clear();

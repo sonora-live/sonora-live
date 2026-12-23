@@ -1,6 +1,6 @@
 import { computed } from '@preact/signals';
 import { PeerSoundSheet } from './PeerSoundSheet.tsx';
-import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
   AudioWaveform,
   Download,
@@ -52,6 +52,7 @@ import {
   toggleMenu,
   writing,
 } from './state.ts';
+import { useGivesWay } from './gives-way.ts';
 import { MusicStrip, stripShown, toggleMusic, toolPlays } from './Music.tsx';
 import { SoundPanel } from './SoundPanel.tsx';
 import { PeerTile, SelfPip, Waiting } from './Tiles.tsx';
@@ -187,6 +188,10 @@ function TileGrid() {
   );
 }
 
+/** What the top bar says, and what goes first where it has no room for all of it: what is said elsewhere too, or once.
+ * That one is recorded, the timer, and the button to share the room stay. (styles.css says what each of them is.) */
+const TOP_BAR = ['name', 'relay', 'lock-word', 'recorder', 'delay', 'mark', 'code', 'lock', 'signal'];
+
 function TopBar() {
   const code = session.code.value;
   const policy = session.policy.value;
@@ -202,8 +207,10 @@ function TopBar() {
         ? 'good'
         : 'unknown';
   const relayed = stats.some((x) => x!.relayed);
+  const bar = useRef<HTMLElement>(null);
+  useGivesWay(bar, TOP_BAR);
   return (
-    <header class="topbar">
+    <header class="topbar" ref={bar}>
       <Logo size={30} />
       <Wordmark />
       <button
@@ -241,7 +248,7 @@ function TopBar() {
         <button class="net-chip" onClick={() => openSettings('connection')} title={t('Connection details')}>
           <SignalBars quality={quality} />
           <span class="txt">
-            {worst} ms{relayed ? ` · ${t('relayed')}` : ''}
+            {worst} ms{relayed && <span class="relay"> · {t('relayed')}</span>}
           </span>
         </button>
       )}

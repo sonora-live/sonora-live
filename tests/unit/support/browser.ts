@@ -11,7 +11,7 @@
 
 import { vi } from 'vitest';
 import type { FakeContext } from './audio.ts';
-import { pageHere, type Page } from './pages.ts';
+import { outside, pageHere, type Page } from './pages.ts';
 
 class Element extends EventTarget {
   style: Record<string, string> = {};
@@ -146,6 +146,8 @@ class Kept {
 export class Tab {
   readonly localStorage = new Kept();
   readonly sessionStorage = new Kept();
+  /** open in all tabs of this browser (`localStorage`, `channels`: shared with those) */
+  readonly channels: Channel[] = [];
   /** the home (or school) it is in; '': one of its own */
   lan = '';
   readonly location: { href: string; origin: string; pathname: string; search: string; hash: string; reload(): void };
@@ -309,11 +311,42 @@ export class Tab {
   }
 }
 
+/** What the tabs of one browser (those with the same storage) say to each other. */
+class Channel extends EventTarget {
+  onmessage: ((e: MessageEvent) => void) | null = null;
+
+  constructor(
+    readonly name: string,
+    private tab: Tab,
+    private page: Page,
+  ) {
+    super();
+    tab.channels.push(this);
+  }
+
+  postMessage(data: unknown): void {
+    const others = this.tab.channels.filter((c) => c !== this && c.name === this.name);
+    // (a page that sleeps hears it when it wakes up)
+    for (const c of others) outside(() => setTimeout(() => c.page.event(() => c.hear(structuredClone(data)), true), 2));
+  }
+
+  private hear(data: unknown): void {
+    const e = Object.assign(new Event('message'), { data }) as MessageEvent;
+    this.onmessage?.(e);
+    this.dispatchEvent(e);
+  }
+}
+
 const loaded = new WeakMap<Page, Record<string, unknown>>();
 
 /** Load `tab` in `page`: from here on, the page's code finds this browser around it. */
 export function loadTab(tab: Tab, page: Page): Record<string, unknown> {
   const globals = tab.load();
+  globals.BroadcastChannel = class extends Channel {
+    constructor(name: string) {
+      super(name, tab, page);
+    }
+  };
   loaded.set(page, globals);
   return globals;
 }
@@ -321,6 +354,7 @@ export function loadTab(tab: Tab, page: Page): Record<string, unknown> {
 /** The browser's globals, each the one of the page whose code is asking (vi.unstubAllGlobals() ends it). */
 export function browserGlobals(): void {
   const names = ['window', 'document', 'location', 'history', 'localStorage', 'sessionStorage', 'navigator'];
+  names.push('BroadcastChannel');
   for (const name of [...names, 'addEventListener', 'removeEventListener']) {
     vi.stubGlobal(name, undefined);
     // (none for the test itself: Vitest looks at them when it writes what differs)
@@ -337,7 +371,6 @@ export function browserGlobals(): void {
   };
   vi.stubGlobal('HTMLMediaElement', movable);
   vi.stubGlobal('AudioContext', movable);
-  vi.stubGlobal('BroadcastChannel', undefined);
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {} }));
   vi.stubGlobal('requestAnimationFrame', () => 0);
   vi.stubGlobal('cancelAnimationFrame', () => {});

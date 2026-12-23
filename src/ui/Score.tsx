@@ -26,7 +26,15 @@ import { session } from '../app/session.ts';
 import { t } from '../app/i18n.ts';
 import { log } from '../app/log.ts';
 import { takesTouches } from './common.tsx';
-import { drawStroke, drawText, INK_COLORS, type InkTool, type Stroke, type TextNote } from '../media/ink-core.ts';
+import {
+  drawStroke,
+  drawText,
+  INK_COLORS,
+  ownColor,
+  type InkTool,
+  type Stroke,
+  type TextNote,
+} from '../media/ink-core.ts';
 import { InkGesture } from '../media/ink-gesture.ts';
 import { pixelRatio } from '../media/canvas-size.ts';
 import { newId } from '../app/chat.ts';
@@ -40,7 +48,7 @@ const score = session.score;
 
 type Tool = 'view' | InkTool | 'text' | 'eraser';
 
-/** this side's tool and colour (its own colour first: a stable pick from its id) */
+/** this side's tool, and the colour picked by hand (null: one's own, see myColor) */
 export const tool = signal<Tool>('view');
 const color = signal<string | null>(null);
 const size = signal<PageSize>('auto');
@@ -50,10 +58,7 @@ export const scoreHidden = signal(false);
 export const scoreShown = computed(() => !!score.shared.value.id && !scoreHidden.value);
 
 function myColor(): string {
-  if (color.value) return color.value;
-  let h = 0;
-  for (const c of session.selfId) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return INK_COLORS[h % (INK_COLORS.length - 1)];
+  return color.value ?? ownColor(session.selfId, session.before(), score.ink.value);
 }
 
 /** (of INK_COLORS, in their order) */
@@ -266,6 +271,7 @@ export function ScoreView() {
   const wrote = writing.value;
   useLayoutEffect(measure, [wrote]);
 
+  const mine = myColor();
   const aspect = doc ? doc.aspect(page) : 1.414;
   const width = pageWidth(size.value, box, aspect);
   const height = Math.round(width * aspect);
@@ -476,14 +482,14 @@ export function ScoreView() {
               onClick={() => setPaletteOpen(!paletteOpen)}
               data-testid="ink-color"
             >
-              <i class="swatch" style={`--c:${myColor()}`} />
+              <i class="swatch" style={`--c:${mine}`} />
             </button>
             {paletteOpen && (
               <span class="score-colors" role="radiogroup" aria-label={t('Ink colour')}>
                 {INK_COLORS.map((c, i) => (
                   <button
                     role="radio"
-                    aria-checked={myColor() === c}
+                    aria-checked={mine === c}
                     aria-label={inkNames()[i]}
                     title={inkNames()[i]}
                     class="swatch"

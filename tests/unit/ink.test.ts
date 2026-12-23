@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  INK_COLORS,
+  ownColor,
+  type Ink,
   onText,
   placeText,
   quantize,
@@ -144,5 +147,57 @@ describe('a note on the page', () => {
     const word = note('left hand alone', 0.1);
     expect(onText(word, 0.33, 0.51, r, ar, 1000)).toBe(false);
     expect(onText(word, 0.33, 0.51, r, ar, 336)).toBe(true);
+  });
+});
+
+describe('a colour of one’s own', () => {
+  const ids = (n: number) =>
+    Array.from({ length: n }, (_, i) => `${(i * 7919 + 13).toString(36)}-${(i * 104729).toString(36)}`);
+  const by = (id: string, color: string): Ink => ({
+    id: id + color,
+    by: id,
+    page: 0,
+    tool: 'pen',
+    color,
+    width: 0.003,
+    pts: [],
+  });
+  /** what each of them finds, by themselves (`here`: as they came) */
+  const colours = (here: string[], ink: Ink[] = []) => here.map((id, i) => ownColor(id, here.slice(0, i), ink));
+
+  it('nobody in a lesson writes in the colour of another', () => {
+    const all = ids(200);
+    for (const n of [2, 3, 5])
+      for (let i = 0; i + n <= all.length; i++) expect(new Set(colours(all.slice(i, i + n))).size).toBe(n);
+  });
+
+  it('stays the same once something was written, whoever comes', () => {
+    const all = ids(60);
+    for (let i = 0; i + 2 < all.length; i++) {
+      const [a, b, late] = all.slice(i, i + 3);
+      const [ca, cb] = colours([a, b]);
+      const ink = [by(a, ca), by(b, cb)];
+      const now = colours([a, b, late], ink);
+      expect(now.slice(0, 2)).toEqual([ca, cb]);
+      expect(new Set(now).size).toBe(3);
+      // someone who wrote has left: their words are still there
+      expect(ownColor(late, [a], ink)).not.toBe(cb);
+    }
+  });
+
+  it('stays the same on the next score, and for the teacher who was there first, whoever comes', () => {
+    const all = ids(200);
+    for (let i = 0; i + 2 < all.length; i++) {
+      const [teacher, student, late] = all.slice(i, i + 3);
+      const alone = ownColor(teacher, [], []);
+      const first = colours([teacher, student], [by(teacher, alone)]);
+      expect(colours([teacher, student])).toEqual(first);
+      expect(colours([teacher, student, late]).slice(0, 2)).toEqual(first);
+      expect(first[0]).toBe(alone);
+    }
+  });
+
+  it('of six people, nobody has black', () => {
+    expect(colours(ids(6))).not.toContain(INK_COLORS.at(-1));
   });
 });

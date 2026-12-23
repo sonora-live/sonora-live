@@ -176,6 +176,93 @@ describe('at the door', () => {
     }
   });
 
+  it('a browser that crashed: whoever opens the link again in a new tab is back in their lesson, not at the door', async () => {
+    for (const who of ['Ben', 'Ana']) {
+      const app = new App();
+      const [ana, ben] = await pair(app);
+      await pass(3000);
+      const [gone, stays] = who === 'Ben' ? [ben, ana] : [ana, ben];
+      gone.close(true);
+      app.people.delete(who);
+      // (what a browser needs to start again, and one to find the link)
+      await pass(12_000);
+      const back = await app.again(`${who} again`, gone);
+      await app.until(() => inside(back), 8000);
+      expect(inside(back), app.describe()).toBe(true);
+      expect(knocks(stays)).toEqual([]);
+      // the tab that is gone is not shown beside them, to either side
+      await app.until(() => stays.sees(who) && back.sees(stays.name), 5000);
+      expect(stays.sees(who) && back.sees(stays.name), app.describe()).toBe(true);
+      // (as after a reload: nobody has left, nobody has come)
+      await pass(5000);
+      expect(stays.chat.filter((x) => x.startsWith(who))).toEqual([`${who} (Musician) joined the lesson`]);
+      // and it is their place, not one more: a stranger still knocks
+      const eva = await comes(app, 'Eva', stays.code);
+      await pass(10_000);
+      expect(inside(eva)).toBe(false);
+      App.over();
+    }
+  });
+
+  it('a second tab of someone who is here takes a place like anybody', async () => {
+    const app = new App();
+    const [ana, ben] = await pair(app);
+    await pass(3000);
+    const twice = await app.again('Ben again', ben);
+    await pass(10_000);
+    expect(inside(twice)).toBe(false);
+    expect(knocks(ana).length).toBe(1);
+  });
+
+  it('a second tab does not slip in while the first is out of touch for a moment, and nobody is here twice', async () => {
+    for (const what of ['his network changes', 'her network changes', 'the way breaks for some seconds']) {
+      const app = new App();
+      const [ana, ben] = await pair(app);
+      await pass(3000);
+      const twice = await app.again('Ben again', ben);
+      await pass(10_000);
+      ana.do((s) => knocks(ana).forEach((k) => s.dismissKnock(k)));
+      await pass(5 * 60_000);
+      if (what === 'the way breaks for some seconds') {
+        app.paths.blocked = true;
+        await pass(9000);
+        app.paths.blocked = false;
+      } else app.paths.move((what === 'his network changes' ? ben : ana).page);
+      await pass(60_000);
+      const at = `${what}\n${app.describe()}`;
+      expect(inside(twice), at).toBe(false);
+      expect(ana.sees('Ben') && ben.sees('Ana'), at).toBe(true);
+      App.over();
+    }
+  });
+
+  it('impatient: the link opened again while the first tab goes over to the phone’s network', async () => {
+    for (const away of [6000, 12_000, 20_000])
+      for (const early of [2000, 0, -1000, -2000]) {
+        const app = new App();
+        const [ana, ben] = await pair(app);
+        await pass(30_000);
+        ben.page.online = false;
+        await pass(away - Math.max(0, early));
+        const back = () => {
+          ben.page.online = true;
+          app.paths.move(ben.page);
+          app.brokers.lose(ben.page);
+          ben.tell('window', 'online');
+        };
+        if (early < 0) back();
+        await pass(Math.max(0, -early));
+        const twice = await app.again('Ben again', ben);
+        await pass(Math.max(0, early));
+        if (early >= 0) back();
+        await pass(70_000);
+        const at = `gone ${away} ms, opened ${early} ms before he was back\n${app.describe()}`;
+        expect(inside(twice), at).toBe(false);
+        expect(inside(ben) && ana.sees('Ben'), at).toBe(true);
+        App.over();
+      }
+  });
+
   it('two let in one right after the other both come in', async () => {
     for (const gap of [300, 500, 1000, 2000, 3000]) {
       const app = new App();

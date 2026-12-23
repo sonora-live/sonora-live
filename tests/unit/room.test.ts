@@ -27,6 +27,7 @@ class Member {
         busy: () => false,
         policy: () => this.policy,
         hosting: () => undefined,
+        onlyTab: () => false,
         onWelcome: (members, policy) => {
           this.policy = policy;
           this.denied = null;

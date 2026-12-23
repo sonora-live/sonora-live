@@ -50,9 +50,11 @@ async function inLesson(browser: Browser, name: string, screen: Screen, hash = '
   return page;
 }
 
-/** How far what is directly in `box` goes over its right edge, in pixels (0: it fits). */
+/** How far what is directly in `box` goes over its right edge, in pixels (0: it fits), as it is drawn. */
 const past = (page: Page, box: string) =>
-  page.evaluate((box) => {
+  page.evaluate(async (box) => {
+    // (what gives way does so as the next picture is made)
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
     const el = document.querySelector(box)!;
     const edge = el.getBoundingClientRect().right;
     return Math.max(0, ...[...el.children].map((c) => Math.round(c.getBoundingClientRect().right - edge)));
@@ -117,7 +119,30 @@ test('on a narrow phone the top bar keeps to one line, also while recording with
   await expect(a.locator('.rec-chip.mine')).toBeVisible();
   await expect(a.getByTestId('lesson-timer')).toBeVisible();
   expect(await past(a, '.topbar')).toBe(0);
+  // after an hour both times are longer
+  const late = await a.evaluate(async () => {
+    const bar = document.querySelector('.topbar')!;
+    for (const x of ['.rec-time', '.timer-chip span']) bar.querySelector(x)!.firstChild!.nodeValue = '1:02:03';
+    await new Promise(requestAnimationFrame);
+    const edge = bar.getBoundingClientRect().right;
+    return [...bar.children].map((c) => c.getBoundingClientRect().right).filter((r) => r > edge - 8);
+  });
+  expect(late).toEqual([]);
 });
+
+/** The mark that someone records says so in whole words (or REC, where they have no room), and nothing lies on it. */
+const recordingSaid = (page: Page) =>
+  page.evaluate(() => {
+    const mark = document.querySelector('.rec-chip')!;
+    const said = [...mark.querySelectorAll<HTMLElement>('.txt, .rec-short, .rec-time')].filter((x) => x.offsetWidth);
+    const box = mark.getBoundingClientRect();
+    const whole = said.every((x) => {
+      const r = x.getBoundingClientRect();
+      const top = document.elementFromPoint(r.right - 2, r.y + r.height / 2);
+      return x.scrollWidth <= x.clientWidth + 1 && r.right <= box.right && r.width > 15 && !!top?.closest('.rec-chip');
+    });
+    return said.length === 1 && whole;
+  });
 
 /** What is wider than its place inside `box`, itself included. */
 const tooWide = (page: Page, box: string) =>
@@ -230,11 +255,7 @@ test('on a phone held sideways, recording with the timer on: one stops it from t
       }, notch);
       expect(await past(p, '.topbar'), `${width} px`).toBe(0);
     }
-    await expect(b.getByTestId('rec-chip')).toContainText('REC');
-    const said = (await b.locator('.rec-short').boundingBox())!;
-    const whole = (await b.getByTestId('rec-chip').boundingBox())!;
-    expect(said.width).toBeGreaterThan(15);
-    expect(said.x + said.width).toBeLessThanOrEqual(whole.x + whole.width);
+    for (const p of [a, b]) expect(await recordingSaid(p), `${width} px`).toBe(true);
   }
   // its square, at the end of it
   await a.setViewportSize({ width: 667, height: 330 });
@@ -242,6 +263,85 @@ test('on a phone held sideways, recording with the timer on: one stops it from t
   await a.mouse.click(square.x + square.width / 2, square.y + square.height / 2);
   await expect(chip).toHaveCount(0, { timeout: 15_000 });
   await expect(a.locator('.timer-menu')).toHaveCount(0);
+});
+
+test('recording with the timer on, on a tablet or beside the chat: the others read it, one’s own is stopped from the top bar', async ({
+  browser,
+}) => {
+  const a = await inLesson(browser, 'Clara', { width: 1366, height: 700, language: 'de', timer: true });
+  const b = await inLesson(browser, 'Leo', { width: 1366, height: 700, language: 'fr', timer: true }, await codeOf(a));
+  for (const p of [a, b]) await expect(p.locator('.net-chip .txt')).toBeVisible({ timeout: 20_000 });
+  await a.getByTestId('btn-rec').click();
+  await a.getByTestId('rec-start').click();
+  await expect(b.getByTestId('rec-chip')).toBeVisible();
+  // (the longest that is said of the delay: through a relay)
+  const relay = (p: Page) =>
+    p.evaluate(() => {
+      const s = (window as unknown as { sonora: { peers: { value: { stats: object }[] } } }).sonora;
+      s.peers.value = s.peers.value.map((x) => ({ ...x, stats: { ...x.stats, latencyMs: 212, relayed: true } }));
+    });
+  for (const chat of [false, true]) {
+    for (const p of [a, b])
+      if ((await p.getByTestId('chat').isVisible()) !== chat) {
+        await p.setViewportSize({ width: 1366, height: 700 });
+        await p.getByTestId('btn-chat').click();
+      }
+    for (const [width, height] of [
+      [744, 1133],
+      [768, 1024],
+      [834, 1194],
+      [1024, 700],
+      [1280, 720],
+    ]) {
+      // (over the lesson on a tablet)
+      if (chat && width < 1000) continue;
+      for (const p of [a, b]) {
+        await p.setViewportSize({ width, height });
+        await relay(p);
+        const at = `${width} px${chat ? ', the chat open' : ''}`;
+        expect(await past(p, '.topbar'), at).toBe(0);
+        expect(await recordingSaid(p), at).toBe(true);
+      }
+      const square = (await a.getByTestId('rec-chip').locator('svg').boundingBox())!;
+      const under = await a.evaluate(
+        ([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.dataset.testid,
+        [square.x + square.width / 2, square.y + square.height / 2],
+      );
+      expect([Math.round(square.width), under]).toEqual([13, 'rec-chip']);
+    }
+  }
+  // and all of it is said where there is room
+  await b.getByTestId('btn-chat').click();
+  await b.setViewportSize({ width: 1440, height: 789 });
+  await expect(b.getByTestId('rec-chip')).toContainText('Clara enregistre');
+  await expect(b.locator('.brand-word')).toBeVisible();
+});
+
+test('with the keys, the arrows go through an open menu and the ink colours, and turn no page', async ({ browser }) => {
+  const p = await inLesson(browser, 'Clara', { width: 1366, height: 768 });
+  const at = () =>
+    p.evaluate(() => {
+      const el = document.activeElement!;
+      return el.getAttribute('aria-label') ?? el.querySelector('b')?.textContent ?? el.textContent;
+    });
+  await p.getByTestId('btn-sound').focus();
+  await p.keyboard.press('Enter');
+  await expect(p.getByTestId('sound-menu')).toBeVisible();
+  const seen: (string | null)[] = [];
+  for (let i = 0; i < 5; i++) {
+    await p.keyboard.press('ArrowDown');
+    seen.push(await at());
+  }
+  // (three ways to listen, the link under them, and round again)
+  expect(new Set(seen).size).toBe(4);
+  expect(seen[4]).toBe(seen[0]);
+  await p.keyboard.press('ArrowUp');
+  expect(await at()).toBe(seen[3]);
+  // (with Ctrl or Cmd they are the browser's: a page back)
+  await p.keyboard.press('Control+ArrowDown');
+  expect(await at()).toBe(seen[3]);
+  await p.keyboard.press('Escape');
+  await expect(p.getByTestId('btn-sound')).toBeFocused();
 });
 
 test('the lesson timer’s menu: on the screen, closed by Escape and by a tap elsewhere, and gone when it is put away', async ({

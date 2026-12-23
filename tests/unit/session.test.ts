@@ -319,7 +319,8 @@ describe('what the screen says of the room', () => {
     const cleo = await app.open('Cleo', ana.code);
     await pass(1000);
     void cleo.do((s) => s.enter());
-    await app.until(() => cleo.session.roomPhase.peek() === 'joining', 100);
+    // (first the browser's other tabs are asked, for 150 ms)
+    await app.until(() => cleo.session.roomPhase.peek() === 'joining', 300);
     await app.until(() => cleo.session.denied.peek() === 'full');
     expect(cleo.session.roomPhase.peek()).toBe('knocking');
     for (const v of [ana, ben]) {

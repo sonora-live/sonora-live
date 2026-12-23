@@ -31,6 +31,31 @@ export type Ink = (Stroke & { kind?: 'stroke' }) | (TextNote & { kind: 'text' })
 /** The pen colours: one is each person's own by default; any can be picked. */
 export const INK_COLORS = ['#e5484d', '#2f6fed', '#1f9d55', '#c26a00', '#8e4ec6', '#111111'];
 
+/**
+ * The colour one writes in without having picked any. What one wrote on this score already goes on in its colour.
+ * Otherwise each person has a first choice, from their id; where two want the same, the one who came first has it, and
+ * the other the next that is free: everyone comes to the same result by themselves, and whoever comes later changes
+ * nobody's. (Black is nobody's: it is the notes' own.) `before`: the ids of those in the lesson who came before, in that
+ * order.
+ */
+export function ownColor(self: string, before: string[], ink: Ink[]): string {
+  for (let i = ink.length - 1; i >= 0; i--) if (ink[i].by === self) return ink[i].color;
+  const free = INK_COLORS.slice(0, -1);
+  // (also of someone who has left: their writing is still there)
+  const taken = new Set(ink.map((k) => k.color));
+  const next = (id: string) => {
+    let h = 0;
+    for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    const from = h % free.length;
+    const inTurn = [...free.slice(from), ...free.slice(0, from)];
+    return inTurn.find((c) => !taken.has(c)) ?? inTurn[0];
+  };
+  // (those who wrote have their colour: it is taken already)
+  const wrote = new Set(ink.map((k) => k.by));
+  for (const id of before) if (!wrote.has(id)) taken.add(next(id));
+  return next(self);
+}
+
 export const PEN_WIDTH = 0.0028;
 export const MARKER_WIDTH = 0.018;
 

@@ -130,6 +130,39 @@ test('someone left outside is not asked about again while they keep knocking', a
   await expect(knock).toHaveCount(0);
 });
 
+test('the link opened in a second tab stays at the door while the first is in the lesson, and is in once that one crashed', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'only Chromium has a page crash when told to');
+  const a = await person(browser, 'Clara', 'teacher');
+  await enter(a);
+  const link = await codeOf(a);
+  const b = await person(browser, 'Leo', 'student', link);
+  await enter(b);
+  await connected(a, 1);
+  const again = await b.context().newPage();
+  await again.goto(`/?relay=local&debug#${link}`);
+  await enter(again);
+  const at = () => again.evaluate(() => (window as unknown as W).sonora.roomPhase.value);
+  await expect.poll(at, { timeout: 15_000 }).toBe('knocking');
+  // (the way between the two is lost for a moment, and the first tab is still there to say so)
+  await a.evaluate(() => {
+    const s = (window as unknown as { sonora: { parts: { state(id: string): string } } }).sonora;
+    const real = s.parts.state.bind(s.parts);
+    s.parts.state = (id) => (real(id) === 'connected' ? 'reconnecting' : real(id));
+    setTimeout(() => (s.parts.state = real), 7000);
+  });
+  await a.waitForTimeout(7500);
+  expect(await at()).toBe('knocking');
+  await b
+    .context()
+    .newCDPSession(b)
+    .then((cdp) => void cdp.send('Page.crash').catch(() => {}));
+  await expect.poll(at, { timeout: 40_000 }).toBe('in');
+  await expect.poll(async () => (await peers(again)).map((p) => `${p.name} ${p.link}`)).toEqual(['Clara connected']);
+});
+
 test('many changes within a moment (a slider dragged) are one message to the others, not many', async ({ browser }) => {
   const a = await person(browser, 'Clara', 'teacher');
   await enter(a);
