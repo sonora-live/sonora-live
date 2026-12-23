@@ -3,7 +3,22 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EchoStage, FRAME } from '../../src/media/aec-core.ts';
-import { db, echoOf, hiss, nothing, piece, play, power, SR, TAIL, together, wasm } from './support/sounds.ts';
+import {
+  db,
+  echoOf,
+  held,
+  hiss,
+  keeps,
+  nothing,
+  piece,
+  play,
+  power,
+  SR,
+  sum,
+  TAIL,
+  together,
+  wasm,
+} from './support/sounds.ts';
 
 vi.setConfig({ testTimeout: 120_000 });
 
@@ -42,15 +57,43 @@ describe('the echo comes by another way', () => {
     const far = piece(26);
     const near = piece(26, { up: 5, late: 0.4, from: 5, to: 22 });
     const moved = echoOf(far, (t) => (t < 9 ? 50 : 400), 1).map((v, i) => v * (i < 9 * SR ? 0.1 : 0.4));
-    const { delays, removed } = together(far, near, moved);
+    const { out, delays, removed } = together(far, near, moved);
     expect(delays.at(-1)).toBeGreaterThan(300);
-    expect(removed(23, 25.5)).toBeGreaterThan(8);
+    expect(keeps(out, near, 9.5, 21.5)).toBeGreaterThan(-1);
+    expect(removed(24, 25.5)).toBeGreaterThan(8);
+  });
+
+  it('the sound moves while both play the same: the student is left alone until the echo is known again', () => {
+    // (its new delay was found, all was learned again at once, and the student with it: 13 dB of their piano were gone)
+    play(2758);
+    const far = piece(28, { cents: 1 });
+    const near = piece(28, { cents: 1, late: 0.3, from: 5, to: 24 });
+    const moved = echoOf(far, (t) => (t < 9 ? 50 : 400), 1).map((v, i) => v * (i < 9 * SR ? 0.1 : 0.2));
+    const { out, delays } = together(far, near, moved);
+    expect(delays.at(-1)).toBeGreaterThan(200);
+    expect(keeps(out, near, 10, 23.5)).toBeGreaterThan(-2);
+  });
+
+  it('the speakers are muted while the student plays, and heard again later: the student is still told from the echo', () => {
+    // (the filter was emptied, and its echo divided by nothing: from then on, the canceller never saw anyone play here)
+    play(10);
+    const far = piece(36);
+    const near = sum(piece(36, { up: 5, late: 0.24, from: 5, to: 19, gain: 0.1 }), piece(36, { late: 0.02, from: 27 }));
+    const muted = echoOf(far, 50, 0.2).map((v, i) => (i > 9 * SR && i < 19 * SR ? 0 : v));
+    expect(keeps(together(far, near, muted).out, near, 27.5, 35)).toBeGreaterThan(-2);
   });
 
   it('the volume is turned up: that is no one playing here, the louder echo is taken out within seconds', () => {
     const far = piece(12);
     const louder = echoOf(far, 50, 1).map((v, i) => v * (i < 6 * SR ? 0.07 : 0.4));
     expect(together(far, new Float32Array(far.length), louder).removed(8.5, 11.5)).toBeGreaterThan(8);
+  });
+
+  it('the volume is turned up during a drone: the louder echo is taken out before it ends', () => {
+    // (nothing new is played that could say so: it stayed as loud for as long as the drone went on)
+    const far = sum(held(17, [50], { each: 17 }), held(17, [57], { each: 17 }));
+    const louder = echoOf(far, 50, 1).map((v, i) => v * (i < 8 * SR ? 0.07 : 0.28));
+    expect(together(far, nothing(far), louder).removedMeanwhile(14, 16.5)).toBeGreaterThan(20);
   });
 
   it('the volume is turned up while the student goes on: the louder echo is taken out all the same', () => {
@@ -62,6 +105,17 @@ describe('the echo comes by another way', () => {
       const { delays, removedMeanwhile } = together(far, near, louder);
       expect(delays).toEqual([0]);
       expect(removedMeanwhile(18, 23.5), `performance ${k}`).toBeGreaterThan(7);
+    }
+  });
+
+  it('a slow piece, softly back in a room that is not silent: it goes on learning between the notes', () => {
+    // (when a note had died away, the noise of the room was taken for someone playing: up to 15 dB less was taken out)
+    for (const who of [1, 2]) {
+      play(who);
+      const far = piece(16, { beat: 1.4 });
+      const { removedMeanwhile } = together(far, nothing(far), echoOf(far, 50, 0.05), 0.0006);
+      expect(removedMeanwhile(6, 10), `performance ${who}`).toBeGreaterThan(12);
+      expect(removedMeanwhile(10, 15.5), `performance ${who}`).toBeGreaterThan(10);
     }
   });
 });

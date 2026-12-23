@@ -2,7 +2,21 @@
 // student is what it was given of the teacher, and it must not take the one for the other.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { db, echoOf, hiss, keeps, nothing, piece, play, power, SR, together } from './support/sounds.ts';
+import {
+  db,
+  echoOf,
+  held,
+  hiss,
+  keeps,
+  nothing,
+  piece,
+  play,
+  power,
+  rnd,
+  SR,
+  sum,
+  together,
+} from './support/sounds.ts';
 
 vi.setConfig({ testTimeout: 120_000 });
 
@@ -76,5 +90,54 @@ describe('the student plays what the teacher plays, or while they do', () => {
     const far = piece(18);
     const near = piece(18, { up: 5, late: 0.3, from: 10 });
     expect(together(far, near, echoOf(far, 50, 0.05)).delays).toEqual([0]);
+  });
+
+  it('the microphone hisses: the student who plays the same keeps their piano', () => {
+    // (what is left of the echo cannot be told from the hiss: it never knew that it had learned the echo, went on
+    // learning, and took up to 28 dB of the student's piano away)
+    for (const gain of [0.12, 0.06]) {
+      const far = piece(18, { gain, beat: 1 });
+      const near = piece(18, { gain, beat: 1, late: 0.02, from: 10 });
+      const { out } = together(far, near, echoOf(far, 50, 0.1), 0.0017);
+      expect(keeps(out, near, 10.5, 17), `${gain}`).toBeGreaterThan(-2);
+    }
+  });
+
+  it('bright notes, and none for a while before both play them: the student keeps their piano', () => {
+    // (the hiss was all there was in the highest band meanwhile: it was taken for a loud echo there, and then the
+    // student as well)
+    /** hammers striking, every other note */
+    const strikes = (gain: number, late: number, from: number) =>
+      new Float32Array(20 * SR).map((_, i) => {
+        const t = i / SR - 0.2 - late;
+        const silent = t < from || (t > 6 && t < 12) || t % 2 > 0.1;
+        return silent ? 0 : gain * rnd() * Math.exp(-120 * (t % 2));
+      });
+    for (const who of [4, 5]) {
+      play(who);
+      const far = hiss(sum(piece(20, { beat: 1, gain: 0.12 }), strikes(0.1, 0, 0)), 0.0003);
+      const near = sum(piece(20, { beat: 1, gain: 0.12, late: 0.02, from: 12 }), strikes(0.05, 0.02, 12));
+      const { out } = together(far, near, echoOf(far, 50, 0.1), 0.001);
+      expect(keeps(out, near, 12.5, 19), `performance ${who}`).toBeGreaterThan(-2);
+    }
+  });
+
+  it('the teacher holds long notes, the student joins in: theirs is heard', () => {
+    // (a note in a register the teacher had not played in before: how loud its echo is was learned from the student's)
+    for (const who of [2, 3]) {
+      play(who);
+      const tune = [72, 76, 79, 77];
+      const far = held(20, tune);
+      const near = held(20, tune, { late: 0.3, from: 10 });
+      expect(keeps(together(far, near, echoOf(far, 50, 0.1)).out, near, 11, 19.5), `${who}`).toBeGreaterThan(-3);
+    }
+  });
+
+  it('a slow unison in tune: an echo that is not to be found in it for a while is not gone', () => {
+    // (what the student plays was several times the echo at one note, and the opposite of it at the next)
+    play(35_175);
+    const far = piece(30, { beat: 1, cents: 1 });
+    const near = piece(30, { beat: 1, cents: 1, late: 0.02, from: 8, to: 28 });
+    expect(keeps(together(far, near, echoOf(far, 50, 0.12)).out, near, 8.5, 27)).toBeGreaterThan(-2);
   });
 });

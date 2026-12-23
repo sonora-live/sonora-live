@@ -1386,7 +1386,16 @@ void speex_echo_swap(SpeexEchoState *st)
    st->swapped = 1;
 }
 
-/* Sonora Live: the filter in use makes the echo this much louder from now on. */
+/* Sonora Live: the filter in use makes no echo at all from now on: an empty one is swapped in. */
+void speex_echo_empty(SpeexEchoState *st)
+{
+   int i;
+   for (i=0;i<st->window_size*st->M*st->C*st->K;i++)
+      st->proof[i] = 0;
+   speex_echo_swap(st);
+}
+
+/* Sonora Live: the filter in use makes the echo this much louder from now on (not 0 times: speex_echo_empty()). */
 void speex_echo_louder(SpeexEchoState *st, float louder)
 {
    int i;

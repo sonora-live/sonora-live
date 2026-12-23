@@ -102,18 +102,41 @@ export function piece(
   return x;
 }
 
+/** Long notes, one after the other (a keyboard that is always in tune): what one person holds, another can join in. */
+export function held(
+  seconds: number,
+  tune: number[],
+  { gain = 0.1, late = 0, from = 0, to = seconds, each = 5 } = {},
+): Float32Array {
+  const x = new Float32Array(seconds * SR);
+  tune.forEach((note, k) => {
+    const t = 0.2 + late + k * each;
+    const phases = [0, 0].map(() => Math.PI * rnd());
+    if (t < from || t > to - 0.3) return;
+    const at = Math.round(t * SR);
+    const length = Math.round(0.95 * each * SR);
+    const w = (2 * Math.PI * 440 * 2 ** ((note - 69) / 12)) / SR;
+    for (let i = 0; i < length && at + i < x.length; i++)
+      for (let h = 0; h < 2; h++)
+        x[at + i] +=
+          (gain / (h + 1)) * Math.sin(w * (h + 1) * i + phases[h]) * Math.min(1, i / 200, (length - i) / 2000);
+  });
+  return x;
+}
+
 /** `near` played here over the echo of `far`: what is sent, the delays used, and what is left of that echo between two
- * moments (dB, once `near` is silent). */
-export function together(far: Float32Array, near: Float32Array, echo: Float32Array) {
+ * moments (dB, once `near` is silent). `room`: the noise the microphone hears all the time, and its own. */
+export function together(far: Float32Array, near: Float32Array, echo: Float32Array, room = 0.0003) {
   const s = new EchoStage(wasm, SR, TAIL);
-  const out = sum(near, echo).map((v) => v + 0.0003 * rnd());
+  const noise = near.map(() => room * rnd());
+  const out = sum(near, echo, noise);
   const delays = [s.delayMs];
   for (let at = 0; at + FRAME <= out.length; at += FRAME) {
     s.process([out.subarray(at, at + FRAME)], far.subarray(at, at + FRAME));
     if (s.delayMs !== delays.at(-1)) delays.push(s.delayMs);
   }
   const removed = (a: number, b: number) => db(power(echo, a, b) / power(out, a, b));
-  const wrong = out.map((v, i) => v - near[i]);
+  const wrong = out.map((v, i) => v - near[i] - noise[i]);
   const removedMeanwhile = (a: number, b: number) => db(power(echo, a, b) / power(wrong, a, b));
   return { out, delays, removed, removedMeanwhile };
 }

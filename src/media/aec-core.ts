@@ -24,7 +24,8 @@
 //   new ──the filter takes the echo out, or there is none──► known ──louder than the echo can be──► held
 //    ▲                                                         ▲                                     │ │
 //    │                                                         └──────nothing of the kind for ⅔ s────┘ │
-//    └───nothing is left of the echo the filter knows (or, from any state: another delay, another output)
+//    └───the same, or the free filter takes nearly all out, when the echo went another way meanwhile ───┘
+//    └── (from any state: another output; from new and known: another delay)
 //
 // But the way itself may change while they play: the volume, another speaker. Speex has a second filter, which goes on
 // learning and is heard by nobody. How much it takes out of what it learns from says nothing (of a student's piano, when
@@ -35,7 +36,14 @@
 // rule. The volume is only one number: how much louder than expected the echo is, and every note says the same.
 //
 // All this is counted in notes of the source, not in seconds: a chord held for two seconds says the same thing over and
-// over, and in a slow unison that looked like proof.
+// over, and in a slow unison that looked like proof. (Only a drone may say it by itself, after 5 s: long().)
+//
+// When nothing is left of the echo the filter in use knows, or the search finds it at another delay, the hold goes on
+// with a filter that expects nothing (astray()): the echo is heard until the free one has proved itself, and what is
+// played here is left alone. (To learn again at once, as when nobody plays, took up to 10 dB of the student's piano away.)
+//
+// A microphone hisses, and a room is never silent. Both are measured at their quietest (quietest()) and left out of every
+// comparison: a soft echo that is all gone would seem to be still there, and the hiss itself to be someone playing.
 //
 // While `new`, all is as if nobody played here: when both play from the first second, the filter does learn the piano.
 // Not for long where there is no echo to learn (headphones). The price: an echo that appears later, unannounced (the
@@ -55,8 +63,8 @@ const WINDOW = 375;
 const MAX_LAG = 240;
 /** keep this much of the measured delay for the filter (the direct sound must not fall before it) */
 const MARGIN = 8;
-/** from the delay in use, the filter covers an echo up to this many blocks later (120 ms), and the room's after it */
-const COVERED = 45;
+/** from the delay in use, the filter covers an echo up to this many seconds later, and the room's after it */
+const COVERED = 0.12;
 /** this much echo taken out (as a power ratio: 8 dB): the delay in use is right, or right enough */
 const WORKS = 10 ** 0.8;
 /** and with less than this (2 dB), it may well be wrong */
@@ -75,10 +83,15 @@ const PLAYING = FRAME * 1e-6;
 const BANDS = 13;
 const NEAR_BANDS = 7;
 const FAR_BANDS = NEAR_BANDS + BANDS;
-/** louder than the loudest echo there can be by this much (4.5 dB): someone plays here */
+/** louder by this much (4.5 dB) than the loudest echo there can be, and the room's noise: someone plays here */
 const LOUDER = 10 ** 0.45;
 /** and still does for this long after (a note dies away, the next one follows) */
 const HOLD = 2 / 3;
+/** the microphone's own hiss, and the room's noise: what it hears at its quietest. They may become louder by so much in
+ * each part (0.16 dB a second: a fan was switched on) */
+const NOISIER = 1.0095;
+/** what is louder than that by less than this share of it is nothing yet */
+const HEARD = 0.1;
 /** the statistics are kept in parts of this length: the last 12 (3 s), and the last 6 for the bands */
 const PART = 1 / 4;
 const PARTS = 12;
@@ -120,21 +133,32 @@ const ANOTHER = 0.2;
 /** or it makes up this much of the microphone over so many notes: that needs no more proof (it never was a piano) */
 const MOST = 0.6;
 const SOON = 4;
+/** or nearly all of it, in every part of 3 s, when the note has lasted for so many (5 s: a drone. In a shorter one, two
+ * keyboards in tune say the same now and then: the student holds the teacher's note) */
+const ALL = 0.9;
+const LONG = 20;
+/** the echo went another way during a hold, and how loud it is now is not known: the free filter takes so much out (10 dB
+ * over 1.5 s, and 9 dB in the last half second) when nobody plays here any more. (With less, or over 1 s, two people on
+ * the same notes looked like that now and then) */
+const ALONE = 6;
+const MOVED = 10;
+const MOVED_NOW = 8;
 /** the filter in use has found nothing of its echo over 3 s, at this many parts in which a note began or had just begun,
- * one after the other, and the free one has not proved to find it either: the hold ends, whoever plays */
+ * one after the other, and the free one has not proved to find it either: it came by another way, and is of no use */
 const GONE = 20;
 const FRESH = 2;
 /** and after this many, the search for another delay needs no more evidence than at other times. (One look is not enough:
  * a quiet echo is often not found under a loud piano) */
 const LOST = 6;
+/** or at once, when hardly anything of it is there at any moment: 40 times less than expected. (By chance, with a student
+ * who plays the same or something else, it was 27 at most in 179 performances of 180) */
+const CLEAR = 40;
 /** while someone plays here, a search is believed as at other times when the lag matches this well (their own rhythm
  * matched the source's by 0.46 at most), and else after this much evidence instead of 4 (twelve clear matches in a row; two
- * people on different pieces agreed by chance for eleven) */
+ * people on different pieces agreed by chance for eleven). So it is while no echo is heard at all: in a microphone that
+ * hears only its own hiss, a rhythm was found now and then */
 const MATCHES = 0.55;
 const LONGER = 24;
-/** and twice as much is asked for while there is no echo at all: in a microphone that hears only its own hiss, a rhythm
- * was found now and then */
-const TWICE = 8;
 
 /** Energies (or powers) by part, the current one last, in a ring. */
 class Parts {
@@ -170,11 +194,15 @@ interface Filters {
   swap(): void;
   /** the one in use expects an echo this much louder */
   louder(by: number): void;
+  /** the one in use expects no echo at all */
+  empty(): void;
 }
 
 /** Does someone play here, over the echo? (see the top) */
 class Listener {
   state: 'new' | 'known' | 'held' = 'new';
+  /** nothing comes back of what the source plays, as far as can be told (of what it played last, while it is silent) */
+  none = false;
   /** blocks until the hold ends, if nothing loud comes */
   private left = 0;
 
@@ -185,9 +213,19 @@ class Listener {
   /** the microphone, and what is left of it, over a few blocks */
   private mic = 0;
   private rest = 0;
+  /** the microphone at its quietest: in this part, and so far; and as it is used, once it was heard for 3 s */
+  private low = Infinity;
+  private lowest = Infinity;
+  private noise = 0;
+  /** the same in each band, over a whole part */
+  private readonly quiet = new Float32Array(BANDS).fill(Infinity);
+  /** parts in a row in which the microphone was on */
+  private on = 0;
 
   /** a band not known yet: at most this */
   private unknown = 1e3;
+  /** bands in which the echo was heard over the hiss (in the others, only what the hiss can hide is known) */
+  private readonly told = new Uint8Array(BANDS);
 
   // by part: the microphone, and what the free filter leaves of it; both, and the source, by band
   private readonly mics = new Parts(PARTS);
@@ -204,6 +242,8 @@ class Listener {
   private readonly heldBoth = new Parts(PARTS + 1);
   private readonly heldEcho = new Parts(PARTS + 1);
   private heldParts = 0;
+  /** the echo went another way during this hold: when it ends, all is to be learned again */
+  private moved = false;
   /** (in which the filter in use found nothing of its echo) */
   private gone = 0;
   // and note by note, since the filter in use was changed
@@ -211,7 +251,7 @@ class Listener {
   private readonly noteBoth = new Parts(NOTES + 1);
   private readonly noteEcho = new Parts(NOTES + 1);
   private notes = 0;
-  /** parts since the source began the last one */
+  /** parts since the source began the last one (or since the hold began) */
   private age = 0;
   /** notes since the hold began */
   private heard = 0;
@@ -273,10 +313,20 @@ class Listener {
     this.rest = s * this.rest + (1 - s) * h[at + 2];
 
     // (what is left is louder than the microphone when the filter is wrong: that is nobody playing)
-    if (this.state !== 'new' && Math.min(this.mic, this.rest) > LOUDER * ahead * loudest) {
+    // (nor is it the microphone's own hiss, when the echo has died away between two notes)
+    this.low = Math.min(this.low, this.mic);
+    const most = ahead * loudest + this.noise;
+    if (this.state !== 'new' && Math.min(this.mic, this.rest) > LOUDER * most) {
       this.state = 'held';
       this.left = this.hold;
-    } else if (this.state === 'held' && playing && --this.left <= 0) this.state = 'known';
+    } else if (this.state === 'held' && playing && --this.left <= 0) {
+      if (this.moved) this.forget();
+      else {
+        this.state = 'known';
+        // (what the free filter took out meanwhile was the piano as well: that says nothing of how loud the echo is)
+        this.parts = 0;
+      }
+    }
     if (++this.blocks === this.part) this.judge();
   }
 
@@ -288,10 +338,19 @@ class Listener {
   /** Another way: all is to be learned again. */
   forget(): void {
     this.state = 'new';
+    this.moved = false;
     this.parts = 0;
     this.another();
     this.back.fill(Infinity);
+    this.told.fill(0);
     this.unknown = 1e3;
+  }
+
+  /** Another way, while someone plays here: the filter in use expects nothing from now on, until another has proved itself. */
+  astray(): void {
+    this.moved = true;
+    this.heard = 0;
+    this.another();
   }
 
   /** What was found out about the filter in use is not true of the one that is from now on. */
@@ -299,15 +358,30 @@ class Listener {
     this.heldParts = this.gone = this.notes = this.trial = 0;
   }
 
+  /** How loud is the microphone when there is nothing to hear? */
+  private quietest(): void {
+    this.on = this.off.sum(1) ? 0 : this.on + 1;
+    // (the first part begins in silence, before the microphone was there)
+    if (this.on > 1) {
+      this.lowest = Math.min(this.lowest * NOISIER, this.low);
+      for (let b = 0; b < BANDS; b++) this.quiet[b] = Math.min(this.quiet[b] * NOISIER, this.near[b].sum(1));
+    }
+    if (this.on > PARTS / 2) this.noise = this.lowest;
+    this.low = Infinity;
+  }
+
   /** The end of a part. */
   private judge(): void {
+    this.quietest();
+    this.returns();
     if (this.parts < PARTS) this.parts++;
     if (this.state === 'held') this.holding();
-    else this.trial = this.inUse = this.tried = this.heard = 0;
+    else this.trial = this.inUse = this.tried = this.heard = this.age = 0;
     const knows =
       this.parts === PARTS && this.takes(PARTS) > KNOWS && this.takes(3) > KNOWS && this.takes(1) > KNOWS_NOW;
+    if (this.moved && this.takes(ALONE) > MOVED && this.takes(2) > MOVED_NOW) this.forget();
     const first = knows && this.state === 'new';
-    if (first || (this.state === 'new' && this.parts === PARTS && this.none())) this.state = 'known';
+    if (first || (this.state === 'new' && this.parts === PARTS && this.none)) this.state = 'known';
     if (this.parts >= BAND_PARTS && this.off.sum(BAND_PARTS) < 4) this.learn(knows, first);
 
     this.blocks = this.both = this.echo = 0;
@@ -335,10 +409,15 @@ class Listener {
     this.noteMic.add(mic);
     this.noteBoth.add(this.both);
     this.noteEcho.add(this.echo);
-    if (!this.misses(PARTS)) this.gone = 0;
-    else if (this.age < FRESH) this.gone++;
-    if (this.gone >= GONE) return this.forget();
-    if (!begins) return;
+    this.look(PARTS);
+    if (this.gone >= GONE) {
+      this.filters.empty();
+      this.astray();
+    }
+    if (!begins) {
+      if (this.age % LONG === 0) this.long();
+      return;
+    }
     this.heard++;
     this.noteMic.next();
     this.noteBoth.next();
@@ -371,20 +450,28 @@ class Listener {
     return some;
   }
 
-  /** The source plays, and next to nothing of it comes back: headphones, or the volume is at zero. No echo to learn. */
-  none(): boolean {
+  /** Does next to nothing of what the source plays come back (headphones, the volume at zero), or nothing that can be told
+   * from the hiss? Then there is no echo to learn. */
+  private returns(): void {
     let near = 0;
     let far = 0;
     for (let b = 0; b < BANDS; b++) {
       near += this.near[b].sum(BAND_PARTS);
       far += this.far[b].sum(BAND_PARTS - 2, 2);
     }
-    return far > 1e6 && near < NONE * far;
+    const hiss = this.noise * this.part * BAND_PARTS;
+    if (far > 1e6) this.none = near - hiss < Math.max(NONE * far, HEARD * hiss);
   }
 
-  /** How much the free filter takes out of the microphone, over the last `n` parts. */
+  /**
+   * How much the free filter takes out of the microphone, over the last `n` parts: of what is not its hiss. (With the
+   * hiss, a quiet echo that is all gone would seem to be still there, and the filter never to know it.) Nothing, when
+   * hiss is nearly all there is.
+   */
   private takes(n: number): number {
-    return (this.mics.sum(n) + 1) / (this.rests.sum(n) + 1);
+    const hiss = this.noise * this.part * n;
+    const all = this.mics.sum(n) - hiss;
+    return all < HEARD * hiss ? 1 : (all + 1) / (Math.max(0, this.rests.sum(n) - hiss) + 1);
   }
 
   /**
@@ -413,6 +500,16 @@ class Listener {
     }
     this.filters.louder(Math.min(10, louder));
     return true;
+  }
+
+  /** The same within one long note. */
+  private long(): void {
+    const n = PARTS;
+    const louder = this.heldBoth.sum(n, 1) / (this.heldEcho.sum(n, 1) + 1);
+    if (this.heldParts < n || louder < TURNED_UP) return;
+    for (let k = 1; k <= n; k++) if (this.heldBoth.sum(1, k) * louder < ALL * this.heldMic.sum(1, k)) return;
+    this.filters.louder(Math.min(10, louder));
+    this.another();
   }
 
   /** A trial begins, as if so many parts of it were over. */
@@ -445,19 +542,29 @@ class Listener {
   }
 
   /**
-   * Over the last `n` parts of holds: is less than a fifth of the echo there that the filter in use expects? (Of an echo
-   * 20 dB below what is played here, nobody can say.)
+   * Is the echo that the filter in use expects still there? It is gone when less than a fifth of it was found over the
+   * last `n` parts of holds. (Of an echo 20 dB below what is played here, nobody can say, as a rule. Nor when it is there
+   * several times over at one moment, and the opposite of it at the next: that is a piano with the same notes.)
    */
-  private misses(n: number): boolean {
+  private look(n: number): void {
     const echo = this.heldEcho.sum(n, 1);
-    return this.heldParts >= n && this.heldBoth.sum(n, 1) < 0.2 * echo && echo > 0.01 * this.heldMic.sum(n, 1);
+    const both = this.heldBoth.sum(n, 1);
+    let chance = 0;
+    for (let k = 1; k <= n; k++) chance += this.heldBoth.sum(1, k) ** 2;
+    const clear = (echo * echo) / (chance + 1);
+    const heard = this.heldParts >= n && (clear > CLEAR || echo > 0.01 * this.heldMic.sum(n, 1));
+    if (heard && both < 0.2 * echo && clear > 2) {
+      if (clear > CLEAR) this.gone = Math.max(this.gone, LOST);
+      if (this.age < FRESH) this.gone++;
+      // (what was clear once stays so until it is found again)
+    } else if (heard || this.gone < LOST) this.gone = 0;
   }
 
   /**
    * How loudly the source comes back, by band. While the filter takes the echo out and nobody plays here (`knows`), what
-   * the microphone hears is the echo. At other times, there is no more echo than that: a lower figure is taken over (a
-   * phone's speaker plays no bass: a passage in the left hand says so, and nothing about the right one), a higher one
-   * only slowly (0.2 dB a second).
+   * the microphone hears over its hiss is the echo. At other times, there is no more echo than that: a lower figure is
+   * taken over (a phone's speaker plays no bass: a passage in the left hand says so, and nothing about the right one), a
+   * higher one only slowly (0.2 dB a second).
    */
   private learn(knows: boolean, first: boolean): void {
     let all = 0;
@@ -466,19 +573,32 @@ class Listener {
       // (the latest parts are left out: their echo is not all there yet)
       const far = this.far[b].sum(BAND_PARTS - 2, 2);
       if (far < 1e-3 * all || far < 700) continue;
-      const near = this.near[b].sum(BAND_PARTS);
-      const most = near / far;
+      const hiss = this.noise ? this.quiet[b] : 0;
       const now = this.back[b];
+      const near = this.near[b].sum(BAND_PARTS) - hiss * BAND_PARTS;
+      const hidden = HEARD * hiss * BAND_PARTS;
+      if (near < hidden) {
+        this.back[b] = Math.min(now, hidden / far);
+        continue;
+      }
+      const most = near / far;
       // (it may have become louder a moment ago)
-      if (first) this.back[b] = this.near[b].sum(2) / (this.far[b].sum(2) + 700);
-      else if (now === Infinity) this.back[b] = most;
+      if (first) this.back[b] = Math.max(0, this.near[b].sum(2) - 2 * hiss) / (this.far[b].sum(2) + 700);
+      // (a register the source has not played in before: while someone plays here, that is what is heard)
+      else if (now === Infinity) this.back[b] = this.state === 'held' ? Infinity : most;
       else if (knows && this.state === 'known') this.back[b] = 0.7 * now + (0.3 * near) / this.far[b].sum(BAND_PARTS);
       else if (most < now) this.back[b] = 0.7 * now + 0.3 * most;
       else if (this.state !== 'held') this.back[b] = now * 1.0116;
+      if (this.back[b] !== Infinity) this.told[b] = 1;
     }
     let loudest = 0;
-    for (let b = 0; b < BANDS; b++) if (this.back[b] !== Infinity) loudest = Math.max(loudest, this.back[b]);
-    if (loudest) this.unknown = UNKNOWN * loudest;
+    let least = Infinity;
+    for (let b = 0; b < BANDS; b++) {
+      if (this.told[b]) loudest = Math.max(loudest, this.back[b]);
+      else least = Math.min(least, this.back[b]);
+    }
+    const most = UNKNOWN * (loudest || least);
+    if (knows || this.state === 'new' || most < this.unknown) this.unknown = Math.min(1e3, most);
   }
 }
 
@@ -509,6 +629,7 @@ interface Exports {
   aec_try(): void;
   aec_swap(): void;
   aec_louder(louder: number): void;
+  aec_empty(): void;
   aec_levels(): number;
 }
 
@@ -566,6 +687,8 @@ export class EchoStage {
   private readonly rate: number;
   private readonly tail: number;
   private readonly searching: boolean;
+  /** COVERED, in blocks */
+  private readonly covered: number;
 
   /**
    * `tail`: the filter's length in samples (the room's echo after its delay). `mics`: the microphone's channels. Made
@@ -576,10 +699,12 @@ export class EchoStage {
     this.rate = rate;
     this.tail = tail;
     this.searching = searching;
+    this.covered = Math.round((COVERED * rate) / FRAME);
     this.listener = new Listener(rate, {
       try: () => this.e.aec_try(),
       swap: () => this.e.aec_swap(),
       louder: (by) => this.e.aec_louder(by),
+      empty: () => this.e.aec_empty(),
     });
     // (the longest delay the search can find, whatever the sample rate)
     this.ring = new Float32Array(MAX_LAG * FRAME);
@@ -652,7 +777,7 @@ export class EchoStage {
         }
     }
     // how much is taken out, while the echo is there (not in the pauses, where there is none to take out)
-    if (this.quiet * FRAME < this.delay + COVERED * FRAME) {
+    if (this.quiet * FRAME < this.delay + this.covered * FRAME) {
       this.before += rawMic;
       this.after += energy(io, mics);
     }
@@ -766,7 +891,7 @@ export class EchoStage {
 
     const m = this.match;
     const from = this.delay / FRAME;
-    const to = from + MARGIN + COVERED;
+    const to = from + MARGIN + this.covered;
     let best = 0;
     let covered = 0;
     let sum = 0;
@@ -795,22 +920,26 @@ export class EchoStage {
     // while someone plays here, the onsets are theirs as well: they must say the same for longer, unless they match very
     // well, or the echo is known to be gone from where it was. (They cannot be ignored for as long as someone plays: the
     // sound may move to another speaker while both play on)
-    const enough = busy && m[best] < MATCHES && !this.listener.lost ? LONGER : this.listener.none() ? TWICE : 4;
+    const theirs = busy && m[best] < MATCHES && !this.listener.lost;
+    const enough = theirs || this.listener.none ? LONGER : 4;
     if (this.evidence >= enough || this.doubts >= (enough > 4 ? 10 : 5)) this.move(Math.max(0, best - MARGIN) * FRAME);
   }
 
   /** The sound goes another way from now on (headphones pulled out, another output): what was learned says nothing. */
   again(): void {
-    this.move(this.delay);
+    this.move(this.delay, true);
   }
 
   /** Another delay: what was learned is shifted, or another way: learn again. */
-  private move(delay: number): void {
+  private move(delay: number, again = false): void {
     this.delay = delay;
     this.evidence = this.doubts = 0;
     this.befores.fill(0);
     this.afters.fill(0);
     this.e.aec_reset();
-    this.listener.forget();
+    if (this.listener.state === 'held' && !again) {
+      this.e.aec_hold(1);
+      this.listener.astray();
+    } else this.listener.forget();
   }
 }

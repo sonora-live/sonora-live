@@ -20,6 +20,7 @@ void speex_echo_hold(SpeexEchoState *st, int hold);
 void speex_echo_try(SpeexEchoState *st);
 void speex_echo_swap(SpeexEchoState *st);
 void speex_echo_louder(SpeexEchoState *st, float louder);
+void speex_echo_empty(SpeexEchoState *st);
 const float *speex_echo_levels(SpeexEchoState *st);
 const float *speex_echo_near(SpeexEchoState *st);
 const float *speex_echo_far(SpeexEchoState *st);
@@ -117,6 +118,11 @@ void aec_swap(void) {
 /* The echo is this much louder than the filter in use has it. */
 void aec_louder(float louder) {
   if (st) speex_echo_louder(st, louder);
+}
+
+/* Nothing is left of the echo that the filter in use has: it takes nothing out from now on. */
+void aec_empty(void) {
+  if (st) speex_echo_empty(st);
 }
 
 /* Both spectra through the same window (without one, a loud low note shows in every band): the microphone's before

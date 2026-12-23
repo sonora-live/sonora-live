@@ -161,6 +161,21 @@ describe('finding how late the echo comes', () => {
     // (a delay longer than what is kept would read what has not been played yet, and punch holes in the microphone)
     expect(ring.length).toBeGreaterThan((240 - 8) * FRAME);
   });
+
+  it('at a low sample rate, an echo that comes late is found as at any other', () => {
+    // (what the filter covers was counted in blocks, three times as long there: more than there is of the filter)
+    const at16k = (x: Float32Array) => x.filter((_, i) => i % 3 === 0);
+    const played = notes(24, 0.3);
+    const mic = at16k(echoOf(played, 330, 0.4)).map((v) => v + 0.0003 * rnd());
+    const far = at16k(played);
+    const s = new EchoStage(wasm, 16_000, 4800);
+    const out = Float32Array.from(mic);
+    for (let at = 0; at + FRAME <= mic.length; at += FRAME)
+      s.process([out.subarray(at, at + FRAME)], far.subarray(at, at + FRAME));
+    expect(s.delayMs).toBeGreaterThan(200);
+    // (its last 4 s: `power` counts at 48 kHz)
+    expect(db(power(mic, 20 / 3, 8) / power(out, 20 / 3, 8))).toBeGreaterThan(10);
+  });
 });
 
 describe('a stereo microphone', () => {
