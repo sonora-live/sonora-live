@@ -5008,3 +5008,13 @@ button.chip-btn:hover {
     font-size: 12px;
   }
 }
+
+/* iPhones enlarge the whole page when a field with smaller letters than these is tapped, and leave it enlarged, with the
+   buttons at its edge out of sight. (Only Safari on iPhones and iPads knows this property.) */
+@supports (-webkit-touch-callout: none) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
