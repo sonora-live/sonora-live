@@ -14,8 +14,7 @@ export interface Policy {
   /** version: the highest wins when members disagree (ties: the larger author id) */
   ver: number;
   by: string;
-  /** who opened the room (whoever shared its code): the host, the same after a reload (a tab keeps its id). '': nobody
-   * yet, only a phone lent as a camera is there */
+  /** who opened the room (whoever shared its code): the host, the same after a reload (a tab keeps its id) */
   host: string;
   /** the host holds the shared controls (the track, the metronome, recording, others' sound) while present */
   controls: boolean;
@@ -24,6 +23,10 @@ export interface Policy {
   opened?: number;
   /** how often the host has taken the controls or given them back (the same pages do not say) */
   held?: number;
+  /** said to whoever comes in, by a phone lent as a camera that nobody is with: the rules of people who have left (or
+   * its own defaults, and a phone is no host). Whoever comes opens the room again. (Older pages take them for the
+   * room's rules, as they always did.) */
+  stale?: boolean;
 }
 
 /** Which of two policies wins (the most recent change). */
@@ -38,8 +41,6 @@ export function newerPolicy(a: Policy, b: Policy): Policy {
  */
 export function agree(mine: Policy, theirs: Policy, here: { mine: boolean; theirs: boolean }): Policy {
   if (mine.host !== theirs.host) {
-    // (a phone that found the room empty: what it says are nobody's rules)
-    if (!mine.host || !theirs.host) return mine.host ? mine : theirs;
     // the host who is here counts; when both are, the one who opened it first
     if (here.mine !== here.theirs) return here.mine ? mine : theirs;
     const [a, b] = [mine.opened ?? Infinity, theirs.opened ?? Infinity];
@@ -77,5 +78,6 @@ export function validPolicy(x: unknown): Policy | null {
     controls: p.controls === true,
     opened: count(p.opened),
     held: count(p.held),
+    ...(p.stale === true && { stale: true }),
   };
 }

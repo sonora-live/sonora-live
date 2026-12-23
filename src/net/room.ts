@@ -54,9 +54,18 @@ export interface MemberInfo {
   role: Role;
   /** when it entered the room (its own clock, ms): the earliest member leads */
   since: number;
+  /** a mark of their browser, the same in all its tabs (another one in every room). Pages older than this (December
+   * 2026), and browsers that keep nothing, say none */
+  browser?: string;
   /** a camera of that member (a phone set by their instrument): no sound, shown with them, not counted */
   of?: string;
+  /** the mark of that member's browser, by which the phone knows them again in a new tab */
+  ofBrowser?: string;
 }
+
+/** Is `phone` a camera of `m`? Of that tab, or of another one of their browser. */
+export const isCameraOf = (phone: Pick<MemberInfo, 'of' | 'ofBrowser'>, m: MemberInfo): boolean =>
+  !!phone.of && !m.of && (m.id === phone.of || (!!phone.ofBrowser && m.browser === phone.ofBrowser));
 
 export type DenyReason = 'full' | 'version';
 
@@ -493,7 +502,7 @@ export class Room {
     const isMember = members.some((x) => x.id === info.id);
     const reloaded = this.reloaded(info);
     const policy = this.hooks.policy();
-    const ownerHere = !!info.of && members.some((x) => x.id === info.of);
+    const ownerHere = members.some((x) => isCameraOf(info, x));
     // the host who dropped out is not shut out of their own lesson: someone at the door may have taken their place
     // meanwhile, or someone who found nobody here may have become the host. (Only while their page says that it is still
     // in that lesson: whoever pressed Leave is a guest like any other, in the teacher's next lesson for one)
@@ -665,6 +674,6 @@ export function validInfo(x: unknown): x is MemberInfo {
     typeof m.name === 'string' &&
     ROLES.has(m.role) &&
     typeof m.since === 'number' &&
-    (m.of === undefined || (typeof m.of === 'string' && m.of.length < 40))
+    [m.of, m.browser, m.ofBrowser].every((x) => x === undefined || (typeof x === 'string' && x.length < 40))
   );
 }

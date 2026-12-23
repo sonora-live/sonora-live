@@ -54,11 +54,14 @@ export const shown = computed(() => {
   const s = settings.value;
   const track = trackOpen.value;
   const metro = metroOpen.value;
+  // on a phone held sideways no tool is worth the score or the video one looks at (it is opened by hand: the bar says
+  // that something plays), nor the keys the picture of whoever plays
+  const low = lowScreen.value;
+  const reading = low && (scoreShown.value || !!session.video.shared.value.id);
   return {
-    // (by themselves they are not worth the picture of whoever plays)
-    keys: keyboardOpen.value || (s.midi.keyboard && midiActive.value && !lowScreen.value),
-    track: trackInPlay.value ? track !== false : track === true,
-    metronome: session.metronome.shared.value.running ? metro !== false : metro === true,
+    keys: keyboardOpen.value || (s.midi.keyboard && midiActive.value && !low),
+    track: trackInPlay.value && !reading ? track !== false : track === true,
+    metronome: session.metronome.shared.value.running && !reading ? metro !== false : metro === true,
     tuner: tunerOpen.value,
   };
 });
@@ -68,6 +71,14 @@ export const stripShown = computed(() => {
   const s = shown.value;
   return musicOpen.value || s.keys || s.track || s.metronome || s.tuner;
 });
+
+/** Something is heard, or could be seen, that has its buttons in the strip. */
+export const toolPlays = computed(
+  () =>
+    session.metronome.shared.value.running ||
+    session.backing.shared.value.playing ||
+    session.video.shared.value.playing,
+);
 
 /** Open or close the whole strip (the bar's Music button). */
 export function toggleMusic(): void {

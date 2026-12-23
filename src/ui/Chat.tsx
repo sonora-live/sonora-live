@@ -111,7 +111,9 @@ function EmojiPicker({ onPick, onClose }: { onPick: (e: string) => void; onClose
       p.addEventListener('emoji-click', (e) => onPick(e.detail.unicode ?? ''));
       host.current.appendChild(p);
       picker = p;
-      requestAnimationFrame(() => (p.shadowRoot?.querySelector('input') as HTMLInputElement | null)?.focus());
+      // one types what one looks for. (Not on a phone: its keyboard would take the place of the emoji)
+      if (!matchMedia('(pointer: coarse)').matches)
+        requestAnimationFrame(() => (p.shadowRoot?.querySelector('input') as HTMLInputElement | null)?.focus());
     }, onClose); // its code is gone when a newer version replaced this one during the lesson (it loads after)
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     const out = (e: PointerEvent) => {

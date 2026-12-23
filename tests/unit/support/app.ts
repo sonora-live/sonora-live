@@ -184,9 +184,14 @@ export class App extends World<Visitor> {
     return v;
   }
 
+  /** They open the lesson in a new tab of the same browser (`name`: what the test calls it). */
+  again(name: string, of: Visitor): Promise<Visitor> {
+    return this.enter(name, of.code, of.settings.peek(), { localStorage: of.tab.localStorage });
+  }
+
   /** `owner` points a phone at the code on their screen: it is in the lesson as their second camera. */
   phone(name: string, owner: Visitor): Promise<Visitor> {
-    return this.follow(name, `cam=${owner.session.selfId}&of=${owner.name}`, owner.code);
+    return this.follow(name, new URL(owner.do((s) => s.phoneCamLink())).search.slice(1), owner.code);
   }
 
   /** Someone with the link to watch only: in the lesson as an observer. */

@@ -57,8 +57,17 @@ const LIST: { group: () => string; items: Shortcut[] }[] = [
   },
 ];
 
-/** What a key does in the lesson (true: it was a shortcut). */
+/** the last key that went into a text, and where: a text can be taken from under one's fingers (someone else turns the
+ * page one writes on, or closes the score), and the rest of the word is no shortcut */
+let written: { field: Node; at: number } | null = null;
+/** whoever has not typed for this long has seen it (ms) */
+const PAUSE_MS = 1000;
+
+/** What a key does in the lesson (true: it was a shortcut, or nothing). */
 export function handleKey(e: KeyboardEvent): boolean {
+  const on = pressedIn(e);
+  const ends = e.key === 'Enter' || e.key === 'Escape';
+  if (typesText(on)) written = ends ? null : { field: on as Node, at: e.timeStamp };
   if (e.defaultPrevented) return false;
   // a menu open: Escape closes it (the focus, when it is in there, goes back to its button)
   if (e.key === 'Escape' && menu.peek()) {
@@ -69,8 +78,13 @@ export function handleKey(e: KeyboardEvent): boolean {
     menu.value = null;
     return true;
   }
-  const on = pressedIn(e);
   if (typesText(on) || e.altKey) return false;
+  // (nothing else has the keys: whoever closed it themselves is on a button now)
+  if (written && !written.field.isConnected && on === document.body && !ends && e.key !== 'Tab') {
+    const going = e.timeStamp - written.at < PAUSE_MS;
+    written = going ? { ...written, at: e.timeStamp } : null;
+    if (going) return true;
+  }
   // a sheet open: Escape is its own; the rest waits
   if (sheet.peek()) return false;
   const score = scoreShown.peek();
@@ -144,8 +158,13 @@ export function useShortcuts(): void {
     const k = (e: KeyboardEvent) => {
       if (handleKey(e)) e.preventDefault();
     };
+    const pressed = () => (written = null);
     window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
+    window.addEventListener('pointerdown', pressed, true);
+    return () => {
+      window.removeEventListener('keydown', k);
+      window.removeEventListener('pointerdown', pressed, true);
+    };
   }, []);
 }
 

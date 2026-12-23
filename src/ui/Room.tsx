@@ -51,7 +51,7 @@ import {
   toggleChat,
   toggleMenu,
 } from './state.ts';
-import { MusicStrip, stripShown, toggleMusic } from './Music.tsx';
+import { MusicStrip, stripShown, toggleMusic, toolPlays } from './Music.tsx';
 import { SoundPanel } from './SoundPanel.tsx';
 import { PeerTile, SelfPip, Waiting } from './Tiles.tsx';
 import { ChatPanel } from './Chat.tsx';
@@ -558,6 +558,7 @@ function ControlBar() {
           >
             <AudioLines />
             <span>{t('Music')}</span>
+            {!music && toolPlays.value && <span class="led on" role="img" aria-label={t('in use')} />}
           </button>
           {media.canShareScreen ? (
             <button class={`ctl hide-sm ${sharing ? 'active' : ''}`} onClick={shareOrStop} aria-pressed={sharing}>

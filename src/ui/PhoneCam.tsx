@@ -11,12 +11,6 @@ import { sheet } from './state.ts';
 
 export const MAX_PHONE_CAMS = 4;
 
-/** The link a phone opens to be a camera of this person. */
-export function phoneCamLink(): string {
-  const q = new URLSearchParams({ cam: session.selfId, of: session.self.peek().name });
-  return `${location.origin}${location.pathname}?${q}#${session.code.peek()}`;
-}
-
 /** This person's phones, connected now. */
 export function myCams() {
   return session.peers.value.filter((p) => p.info.of === session.selfId && p.link !== 'closed');
@@ -38,7 +32,7 @@ export function PhoneCamSheet() {
           <p class="hint">{t('Four phones at most: take one away to add another.')}</p>
         ) : (
           <div class="phonecam-qr">
-            <Qr text={phoneCamLink()} />
+            <Qr text={session.phoneCamLink()} />
             <ol class="steps">
               <li>{t('Open the camera app on the phone and point it at the code.')}</li>
               <li>{t('Allow the camera when asked.')}</li>

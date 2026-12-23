@@ -649,6 +649,35 @@ describe('what everyone shares stays the same for everyone', () => {
   });
 });
 
+it('“Voice only” and then “Headphones”: the microphone carries the instrument at once', async () => {
+  const app = new App();
+  const ana = await app.enter('Ana');
+  const choose = async (sound: 'voice' | 'auto') => {
+    ana.do(() => (ana.settings.value = { ...ana.settings.peek(), sound }));
+    await pass(1000);
+    return ana.session.media.mode.peek();
+  };
+  expect([await choose('voice'), await choose('auto')]).toEqual(['voice', 'pure']);
+});
+
+it('the host’s rules hold on an older page too, which goes by the version alone', async () => {
+  const app = new App();
+  const { ana, ben } = await pair(app);
+  await pass(6000);
+  // (Ben’s page found the room empty once, while Ana was out of reach, and is a day old: it does not say when)
+  const old = { locked: true, limit: 2, ver: 4, by: ben.session.selfId, host: ben.session.selfId, controls: false };
+  let told: { ver: number; host: string } | null = null;
+  ben.do((s) => (s.policy.value = old));
+  ben.session.policy.subscribe((p) => (told = p));
+  ben.do((s) => {
+    const { parts } = s as unknown as { parts: { links(): { sendControl(m: unknown): void }[] } };
+    for (const l of parts.links()) l.sendControl({ t: 'policy', policy: old });
+  });
+  await pass(1000);
+  expect(ana.session.isHost.peek()).toBe(true);
+  expect(told).toMatchObject({ ver: 5, host: ana.session.selfId });
+});
+
 describe('anything, in any order, with the whole app', () => {
   const NAMES = ['Ana', 'Ben', 'Cleo'];
   const sequences = Number(process.env.SEQUENCES ?? 8);

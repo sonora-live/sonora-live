@@ -67,7 +67,7 @@ async function fingers(p: Page) {
 /** what the tests take from the page */
 interface Page_ {
   sonora: {
-    metronome: { start(): void; stop(): void };
+    metronome: { start(): void; stop(): void; shared: { value: { running: boolean } } };
     midi: { lastLocal: { value: number } };
     peers: { value: { id: string }[] };
   };
@@ -112,8 +112,14 @@ test('a phone held sideways shows the score, not mostly its tools', async ({ bro
   const box = (sel: string) => p.evaluate((sel) => document.querySelector(sel)!.getBoundingClientRect().height, sel);
   expect(await box('.score-bar')).toBeLessThan(50);
   expect(await box('.score-scroll')).toBeGreaterThan(130);
-  // a tool lies over it: the last line can still be scrolled to, above the tool
+  // the metronome is started, by whoever: the notes stay in view, and the bar says that something plays
+  await p.getByRole('button', { name: 'Hide the music tools' }).click();
   await p.evaluate(() => (window as unknown as Page_).sonora.metronome.start());
+  await expect(p.getByTestId('btn-music').getByRole('img', { name: 'in use' })).toBeVisible();
+  await expect(p.getByTestId('music')).toHaveCount(0);
+  // a tool opened by hand lies over it: the last line can still be scrolled to, above the tool
+  await p.getByTestId('btn-music').click();
+  await p.getByTestId('chip-metronome').click();
   await expect(p.getByTestId('metronome')).toBeVisible();
   const under = () =>
     p.evaluate(() => {
@@ -132,6 +138,67 @@ test('a phone held sideways shows the score, not mostly its tools', async ({ bro
   });
   await p.waitForTimeout(300);
   await expect(p.getByTestId('keyboard')).toHaveCount(0);
+});
+
+test('a small phone held sideways: the score has the height, not a row of pictures; upright, and with the keyboard out, the page has the width', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'phones are only to be had in Chromium');
+  const p = await withScore(browser, 640, 360);
+  await p.getByRole('button', { name: 'Hide the music tools' }).click();
+  const box = () =>
+    p.evaluate(() => {
+      const { width, height } = document.querySelector('.score-scroll')!.getBoundingClientRect();
+      return { width, height };
+    });
+  expect((await box()).height).toBeGreaterThan(170);
+  await p.setViewportSize({ width: 360, height: 640 });
+  await expect.poll(async () => (await box()).width).toBeGreaterThan(310);
+  // a word is written, with the metronome’s panel out: the box is not under it when the keyboard comes
+  await p.getByTestId('btn-music').click();
+  await p.getByTestId('chip-metronome').click();
+  await p.getByRole('button', { name: 'Text' }).click();
+  await p.locator('.score-page-box').tap({ position: { x: 100, y: 200 } });
+  await expect(p.getByTestId('score-text')).toBeFocused();
+  await p.setViewportSize({ width: 360, height: 350 });
+  expect((await box()).width).toBeGreaterThan(310);
+  await expect(p.getByTestId('music')).toBeHidden();
+  await p.keyboard.type('rit.');
+  await p.keyboard.press('Enter');
+  await expect(p.getByTestId('music')).toBeVisible();
+});
+
+test('the page is turned by the other one while a word is written on it: the rest of the word is no shortcut', async ({
+  browser,
+}) => {
+  const a = await person(browser, 'Clara', 'teacher');
+  await enter(a);
+  const b = await person(browser, 'Leo', 'student', await codeOf(a));
+  await enter(b);
+  await connected(b, 1);
+  await a.getByTestId('btn-music').click();
+  await a.getByTestId('chip-score').click();
+  const chooser = a.waitForEvent('filechooser');
+  await a.getByTestId('score-open').click();
+  await (await chooser).setFiles({ name: 'Scan.pdf', mimeType: 'application/pdf', buffer: scans });
+  await expect(b.getByTestId('score-page')).toHaveText('1 of 3', { timeout: 20_000 });
+  await b.getByRole('button', { name: 'Text' }).click();
+  await b.locator('.score-page-box').click({ position: { x: 100, y: 100 } });
+  await expect(b.getByTestId('score-text')).toBeFocused();
+  await b.keyboard.type('f al');
+  await a.getByRole('button', { name: 'Next page' }).click();
+  await expect(b.getByTestId('score-text')).toHaveCount(0);
+  await b.keyboard.type(' tempo mv', { delay: 60 });
+  const ticks = () => b.evaluate(() => (window as unknown as Page_).sonora.metronome.shared.value.running);
+  expect(await ticks()).toBe(false);
+  await expect(b.getByTestId('btn-mic')).toHaveAccessibleName('Mute microphone');
+  await expect(b.getByTestId('score-page')).toHaveText('2 of 3');
+  // (what was written before is kept, and after a moment the keys are shortcuts again)
+  expect(await ink(b)).toBe(1);
+  await b.waitForTimeout(1100);
+  await b.keyboard.press('t');
+  await expect.poll(ticks).toBe(true);
 });
 
 test('in a group with a score open, nobody’s picture lies over another’s name', async ({ browser }) => {
@@ -190,9 +257,18 @@ test('the chat is opened and one types at once: a message, and no shortcuts', as
   await p.keyboard.up('c');
   await p.keyboard.type('coda');
   await expect(box).toHaveValue('coda');
-  // closed with its button: Tab goes on from there, not from the top of the page
-  await p.getByTestId('chat').getByRole('button', { name: 'Close' }).click();
+  // closed with its button and the keys: Tab goes on from there, not from the top of the page
+  await p.getByTestId('chat').getByRole('button', { name: 'Close' }).focus();
+  await p.keyboard.press('Shift+Tab');
+  await p.keyboard.press('Tab');
+  await p.keyboard.press('Enter');
   await expect(p.getByTestId('btn-chat')).toBeFocused();
+  // with the mouse: Space is for the track then, and does not open the chat again
+  await p.keyboard.press('Space');
+  await p.getByTestId('chat').getByRole('button', { name: 'Close' }).click();
+  await p.keyboard.press('Space');
+  await p.waitForTimeout(300);
+  await expect(p.getByTestId('chat')).toHaveCount(0);
 });
 
 test('a file dropped anywhere on the lesson is shared, and the lesson stays; words pasted with their picture are words', async ({

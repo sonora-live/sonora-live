@@ -15,6 +15,7 @@ import { iceServers } from '../net/ice.ts';
 import { PeerLink, type SignalData, type Slot } from '../net/peer.ts';
 import { createRelay, type Relay } from '../net/relay.ts';
 import {
+  isCameraOf,
   newPeerId,
   Room,
   validInfo,
@@ -23,7 +24,7 @@ import {
   type Role,
   type RoomPhase,
 } from '../net/room.ts';
-import { agree, validPolicy, type Policy } from '../net/policy.ts';
+import { agree, newerPolicy, validPolicy, type Policy } from '../net/policy.ts';
 import { DEFAULT_TUNING } from '../net/sdp.ts';
 import { Chat, inMessages, MAX_FILE_BYTES, MAX_TEXT, newId, type ChatMessage } from './chat.ts';
 import { Lesson, validWord } from './lesson.ts';
@@ -37,6 +38,7 @@ import { bumpTitle, buzz, chime, setTitleRoom, systemNotify, toast, unlockChimes
 import {
   instrumentAgain,
   settings,
+  browserMark,
   tabId,
   update,
   updateMidi,
@@ -85,12 +87,13 @@ export const roleLabel = (r: Role): string => (r === 'observer' ? t('Observer') 
 /** Opened with an observer's link (`?watch`): joins to watch and listen, not to play. */
 export const watching = (): boolean => typeof location !== 'undefined' && /[?&]watch\b/.test(location.search);
 
-/** This page is a phone used as someone's camera (?cam=<their id>&of=<their name>). */
-function cameraOf(): { owner: string; name: string } | null {
+/** This page is a phone used as someone's camera (?cam=<their id>&of=<their name>&by=<the mark of their browser>). */
+function cameraOf(): { owner: string; name: string; browser?: string } | null {
   if (typeof location === 'undefined') return null;
   const q = new URLSearchParams(location.search);
   const owner = q.get('cam');
-  return owner && owner.length < 40 ? { owner, name: (q.get('of') ?? '').slice(0, 40) } : null;
+  if (!owner || owner.length >= 40) return null;
+  return { owner, name: (q.get('of') ?? '').slice(0, 40), browser: q.get('by')?.slice(0, 39) };
 }
 
 export type { PeerView, RemoteState } from './participants.ts';
@@ -106,7 +109,7 @@ const STATS_EVERY_MS = 1000;
 /** the key of someone's screen sound among the voices (theirs is their id) */
 const SCREEN = ':screen';
 
-/** The rules of a room that `selfId` finds empty ('': it is a phone lent as a camera, which opens none). */
+/** The rules of a room that `selfId` finds empty. */
 function initialPolicy(selfId: string): Policy {
   const s = settings.peek();
   return {
@@ -272,13 +275,14 @@ export class Session {
   readonly camOf = computed(() => (this.lentBy ? { ...this.lentBy, owner: this.ownerId.value! } : null));
   /** who showed the code this phone's page was opened from */
   private readonly lentBy = cameraOf();
-  /** whose camera it is: theirs; or, when they are not here and someone of their name is, that person's. (A closed tab
-   * opened anew, or the lesson taken up on the tablet: to the room they are somebody else.) */
+  /** whose camera it is: theirs, in the tab that showed the code or, when that one is closed, in a new one of the same
+   * browser. (To the room they are somebody else there. Their name does not say it: Anna is taught by Anna.) */
   private readonly ownerId = computed(() => {
     const lent = this.lentBy;
     const here = this.peers.value;
     if (!lent || here.some((p) => p.id === lent.owner)) return lent?.owner;
-    return here.find((p) => !p.info.of && p.info.name === lent.name && p.link === 'connected')?.id ?? lent.owner;
+    const phone = { of: lent.owner, ofBrowser: lent.browser };
+    return here.find((p) => p.link === 'connected' && isCameraOf(phone, p.info))?.id ?? lent.owner;
   });
   /** what this phone does as a camera */
   private readonly cam = signal<CameraPhase>('opening');
@@ -299,9 +303,13 @@ export class Session {
   });
   readonly self = computed<MemberInfo>(() => {
     const cam = this.camOf.value;
-    if (cam) return { id: this.id.value, name: cam.name, role: 'observer', since: this.since, of: cam.owner };
+    if (cam) {
+      const { owner: of, name, browser: ofBrowser } = cam;
+      return { id: this.id.value, name, role: 'observer', since: this.since, of, ofBrowser };
+    }
     return {
       id: this.id.value,
+      browser: browserMark(this.code.value, newPeerId),
       name: settings.value.name.trim() || roleLabel(watching() ? 'observer' : 'player'),
       role: watching() ? 'observer' : 'player',
       since: this.since,
@@ -433,7 +441,7 @@ export class Session {
           const all = this.memberList();
           // someone's phone used as a camera takes no place in the room
           const info = this.parts.knownInfo(from);
-          if (info?.of && all.some((m) => m.id === info.of)) return true;
+          if (info && all.some((m) => isCameraOf(info, m))) return true;
           const others = all.filter((m) => m.id !== from && m.id !== this.selfId && !m.of).length;
           // (nor does this one, when it is the phone: it would keep the last person out of its picture)
           return !p.locked || others + (this.camOf.peek() ? 0 : 1) < p.limit;
@@ -457,7 +465,7 @@ export class Session {
       members: () => this.memberList(),
       reaches: (id) => this.parts.state(id) === 'connected',
       busy: () => this.parts.busy(),
-      policy: () => this.policy.peek(),
+      policy: () => (this.nobodyHere() ? { ...this.policy.peek(), stale: true } : this.policy.peek()),
       hosting: () => (this.isHost.peek() && this.away() < HOST_KEPT_MS ? this.policy.peek().opened : undefined),
       onWelcome: (members, policy, unsure) => this.onWelcome(members, policy, unsure),
       onDeny: (reason, policy) => {
@@ -761,7 +769,7 @@ export class Session {
     if (over()) return;
     this.since = this.hostSince = Date.now();
     this.room.setSelf(this.self.peek());
-    this.policy.value = before?.policy ?? initialPolicy(this.camOf.peek() ? '' : this.selfId);
+    this.policy.value = before?.policy ?? initialPolicy(this.selfId);
     // a code made here is new, unless it was shared already: then someone may be waiting inside
     const fresh = this.fresh.peek();
     this.at.value = 'room';
@@ -786,7 +794,7 @@ export class Session {
       if (++tick % 6 === 0) {
         this.sendRoster();
         // (what everyone shares, once more: it was said when it changed, to those who were in reach then)
-        for (const l of this.parts.links()) l.sendControl({ t: 'policy', policy: this.policy.peek() });
+        for (const l of this.parts.links()) this.tellRules(l);
         if (!this.camOf.peek()) for (const l of this.parts.links()) if (!this.isPhone(l.id)) this.lesson.tell(l);
         for (const tool of [this.backing, this.score, this.video, this.metronome]) tool.tell();
         // (how long ago one was last in it, should this page crash)
@@ -923,6 +931,15 @@ export class Session {
     return [{ ...this.self.peek(), since: this.since }, ...this.parts.members()];
   }
 
+  /** We are a phone lent as a camera, and nobody is with us (but `id`): the rules we know are of people who have left. */
+  private nobodyHere(id?: string): boolean {
+    return !!this.lentBy && !this.peers.peek().some((x) => x.id !== id && x.link === 'connected' && !x.info.of);
+  }
+
+  private tellRules(link: PeerLink): void {
+    if (!this.nobodyHere(link.id)) link.sendControl({ t: 'policy', policy: this.policy.peek() });
+  }
+
   private onWelcome(members: MemberInfo[], policy: Policy, unsure: ReadonlySet<string>): void {
     log(
       'welcome',
@@ -934,7 +951,9 @@ export class Session {
     this.heard();
     const mine = this.policy.peek();
     const isHost = mine.host === this.selfId;
-    if (!policy.host) log('only a phone was there');
+    // (an older phone does not say that nobody else is there, but takes itself for the host)
+    const nobodys = policy.stale || !policy.host || members.some((m) => m.id === policy.host && m.of);
+    if (nobodys) log('only a phone was there');
     else if (!mine.opened || (!isHost && mine.host !== policy.host)) this.policy.value = policy;
     else {
       const theirs = policy.host !== this.selfId && members.some((m) => m.id === policy.host);
@@ -1124,7 +1143,7 @@ export class Session {
     this.openLesson();
     if (!this.camOf.peek()) this.lesson.connected(link);
     link.sendControl(this.stateMessage());
-    link.sendControl({ t: 'policy', policy: this.policy.peek() });
+    this.tellRules(link);
     link.setParams(this.sendParams());
     this.sendRoster();
     this.endKnock(link.id);
@@ -1241,6 +1260,13 @@ export class Session {
   }
 
   // =========================================================================================== phone cameras
+
+  /** The link a phone opens to be a camera of this person. */
+  phoneCamLink(): string {
+    const { id, name, browser } = this.self.peek();
+    const q = new URLSearchParams({ cam: id, of: name, ...(browser && { by: browser }) });
+    return `${location.origin}${location.pathname}?${q}#${this.code.peek()}`;
+  }
 
   /** The phone joins as its owner's camera: the back camera, no microphone, nothing played. (One that could not be opened
    * joins as soon as it is: it is tried again from the phone's button, when the page is looked at again, and when the
@@ -1507,22 +1533,21 @@ export class Session {
     );
     // sound mode follows the setting and MIDI (auto)
     let modeTimer: ReturnType<typeof setTimeout> | null = null;
-    let lastMode: SoundMode | null = null;
+    let last: { mode: SoundMode; setting: SoundSetting } | null = null;
     this.disposers.push(
       effect(() => {
-        const mode = this.soundMode.value;
-        if (lastMode === null) {
-          lastMode = mode;
-          return;
-        }
-        if (mode === lastMode) return;
-        lastMode = mode;
+        const was = last;
+        last = { mode: this.soundMode.value, setting: sound.value };
+        const { mode, setting } = last;
+        if (!was || mode === was.mode) return;
         if (modeTimer) clearTimeout(modeTimer);
-        // back to pure only once MIDI has really stopped (not on a short dropout of the instrument or the link)
-        const wait = mode === 'pure' && settings.peek().sound === 'auto' ? 5000 : 400;
+        // back to pure only once MIDI has really stopped (not on a short dropout of the instrument or the link); chosen
+        // by hand, at once
+        const chosen = setting !== was.setting;
+        const wait = mode === 'pure' && setting === 'auto' && !chosen ? 5000 : 400;
         modeTimer = setTimeout(() => {
           void this.media.setSoundMode(mode);
-          if (this.media.audio.peek() && settings.peek().sound === 'auto') {
+          if (this.media.audio.peek() && settings.peek().sound === 'auto' && !(chosen && mode === 'pure')) {
             toast({
               kind: 'info',
               title: mode === 'voice' ? t('Microphone: voice only') : t('Microphone: instrument and voice'),
@@ -1726,8 +1751,20 @@ export class Session {
         const p = validPolicy(msg.policy);
         if (!p) return;
         const cur = this.policy.peek();
-        const here = (host: string) => host === this.selfId || this.peers.peek().some((x) => x.id === host);
-        const next = agree(cur, p, { mine: here(cur.host), theirs: p.host === id || here(p.host) });
+        // (a closed tab is still listed for a while: who is out of reach says it again when they are back. A phone lent as
+        // a camera is no host)
+        const here = (host: string) =>
+          host === this.selfId
+            ? !this.lentBy
+            : !this.isPhone(host) &&
+              (host === id || this.peers.peek().some((x) => x.id === host && x.link === 'connected'));
+        let next = agree(cur, p, { mine: here(cur.host), theirs: here(p.host) });
+        // (an older page knows of no openings, and goes by the version: the host's own is made the newest)
+        const outdone = next === cur && cur.host === this.selfId && p.host !== cur.host && newerPolicy(cur, p) === p;
+        if (outdone) {
+          next = { ...cur, ver: p.ver + 1, by: this.selfId };
+          for (const l of this.parts.links()) l.sendControl({ t: 'policy', policy: next });
+        }
         if (next !== cur && typeof msg.guest === 'string' && next.by === id) this.expect(msg.guest);
         this.policy.value = next;
         if (!this.isPhone(id)) this.hostSince ??= Date.now();

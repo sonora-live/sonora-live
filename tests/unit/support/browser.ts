@@ -148,7 +148,7 @@ export class Tab {
   readonly sessionStorage = new Kept();
   /** the home (or school) it is in; '': one of its own */
   lan = '';
-  readonly location: { href: string; search: string; hash: string; reload(): void };
+  readonly location: { href: string; origin: string; pathname: string; search: string; hash: string; reload(): void };
   /** every microphone and camera track it was given */
   readonly tracks: Track[] = [];
   /** locks that keep the screen on right now */
@@ -185,7 +185,14 @@ export class Tab {
 
   constructor(address: string) {
     const u = new URL(address);
-    this.location = { href: u.href, search: u.search, hash: u.hash, reload() {} };
+    this.location = {
+      href: u.href,
+      origin: u.origin,
+      pathname: u.pathname,
+      search: u.search,
+      hash: u.hash,
+      reload() {},
+    };
   }
 
   /** Microphones and cameras in use (the browser shows a red dot). */

@@ -191,6 +191,24 @@ export function updateMidi(patch: Partial<Settings['midi']>): void {
   settings.value = { ...now, midi: { ...now.midi, ...patch } };
 }
 
+/** A mark of this browser, the same in all its tabs, and another one in every room: whoever is taught by two people says
+ * nothing to one that the other could recognise. (undefined: this browser keeps nothing.) */
+export function browserMark(room: string, make: () => string): string | undefined {
+  try {
+    let own = localStorage.getItem('sonora.browser');
+    if (!own) localStorage.setItem('sonora.browser', (own = make()));
+    // (two halves of 32 bits: FNV-1a)
+    const half = (text: string) => {
+      let h = 0x811c9dc5;
+      for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+      return (h >>> 0).toString(36);
+    };
+    return `${half(`${own} ${room}`)}-${half(`${room} ${own}`)}`;
+  } catch {
+    return undefined;
+  }
+}
+
 /** This tab's id: kept across reloads of the tab, so a reload rejoins as the same person. */
 export function tabId(make: () => string): string {
   try {

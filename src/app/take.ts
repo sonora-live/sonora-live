@@ -6,7 +6,7 @@
 
 import { effect } from '@preact/signals';
 import { Compositor, type CompSource } from '../media/compositor.ts';
-import { holdLive, RecWriter, within, type RecMeta } from '../media/recstore.ts';
+import { holdLive, newLessonId, RecWriter, within, type RecMeta } from '../media/recstore.ts';
 import type { PeerView } from './participants.ts';
 import { t } from './i18n.ts';
 import { log } from './log.ts';
@@ -87,7 +87,7 @@ interface Person {
 
 export class Take {
   readonly started = Date.now();
-  readonly id = `rec-${this.started.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  readonly id = newLessonId(this.started);
   /** other tabs know that it is being made */
   private readonly letGo = holdLive(this.id);
   private readonly writers: RecWriter[] = [];

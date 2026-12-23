@@ -162,24 +162,76 @@ it('its owner’s page is gone without a word: no picture until they are back, a
   expect([phone.session.camState.peek(), picture(app, ana, phone)]).toEqual(['stopped', 'nothing']);
 });
 
-it('its owner’s page was closed, and they are back in a new one: the phone is theirs again, seen and taken away by them', async () => {
-  const app = new App();
-  const ana = await app.enter('Ana', '', { roomLimit: 4 });
-  const ben = await app.enter('Ben', ana.code);
-  const phone = await filming(app, ben);
-  ben.close();
-  await pass(5000);
-  const again = await app.enter('Ben ', ana.code);
-  await pass(90_000);
-  expect([picture(app, ana, phone), phone.session.camState.peek()]).toEqual(['filmed', 'live']);
-  const theirs = (v: Visitor) => v.session.peers.peek().find((p) => p.id === phone.session.selfId)?.info.of;
-  expect([theirs(ana), theirs(again)]).toEqual([again.session.selfId, again.session.selfId]);
-  await pass(25 * 60_000);
-  expect(picture(app, ana, phone)).toBe('filmed');
-  again.do((s) => s.stopPhoneCam(phone.session.selfId));
-  await pass(1000);
-  expect(phone.session.camState.peek()).toBe('taken');
+describe('its owner is back in a new tab', () => {
+  it('the phone is theirs again, seen and taken away by them', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana', '', { roomLimit: 4 });
+    const ben = await app.enter('Ben', ana.code);
+    const phone = await filming(app, ben);
+    ben.close();
+    await pass(5000);
+    const again = await app.again('Ben, again', ben);
+    await pass(90_000);
+    expect([picture(app, ana, phone), phone.session.camState.peek()]).toEqual(['filmed', 'live']);
+    const theirs = (v: Visitor) => v.session.peers.peek().find((p) => p.id === phone.session.selfId)?.info.of;
+    expect([theirs(ana), theirs(again)]).toEqual([again.session.selfId, again.session.selfId]);
+    await pass(25 * 60_000);
+    expect(picture(app, ana, phone)).toBe('filmed');
+    again.do((s) => s.stopPhoneCam(phone.session.selfId));
+    await pass(1000);
+    expect(phone.session.camState.peek()).toBe('taken');
+  });
+
+  it('the phone comes after them into a room for two: let in, and nobody has to open the door', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    const ben = await app.enter('Ben', ana.code);
+    const phone = await filming(app, ana);
+    for (const v of [ana, ben, phone]) v.close();
+    await pass(60 * 60_000);
+    const [a, b] = [await app.again('Ana, again', ana), await app.again('Ben, again', ben)];
+    await pass(15_000);
+    await phone.load();
+    await app.until(() => phone.session.camState.peek() === 'live', 20_000);
+    await pass(5000);
+    expect([picture(app, a, phone), picture(app, b, phone)]).toEqual(['filmed', 'filmed']);
+    for (const v of [a, b]) expect([v.session.knocks.peek(), v.session.policy.peek().limit]).toEqual([[], 2]);
+  });
+
+  it.each([1000, 10_000, 60_000, 19 * 60_000])(
+    'only the phone was there meanwhile, %d ms: the room is theirs again',
+    async (ms) => {
+      const app = new App();
+      const ana = await app.enter('Ana', '', { holdControls: true, roomLimit: 3 });
+      const ben = await app.enter('Ben', ana.code);
+      await filming(app, ana);
+      ben.do((s) => s.leave());
+      await pass(5000);
+      ana.close();
+      await pass(ms);
+      const again = await app.again('Ana, again', ana);
+      await pass(20_000);
+      ben.comeBack();
+      await pass(20_000);
+      expect([again.session.isHost.peek(), ben.session.controlsHeld.peek()]).toEqual([true, true]);
+    },
+  );
 });
+
+it.each(['', 'Anna'])(
+  'its owner closed the page, and the student has the same name (“%s”): it films for nobody',
+  async (name) => {
+    const app = new App();
+    const ana = await app.enter('The teacher', '', { name });
+    const ben = await app.enter('The student', ana.code, { name });
+    const phone = await filming(app, ana);
+    ana.close();
+    await pass(90_000);
+    expect(picture(app, ben, phone)).toBe('camera off');
+    await pass(25 * 60_000);
+    expect(phone.session.camState.peek()).toBe('stopped');
+  },
+);
 
 describe('the phone is there first, before the next lesson', () => {
   /** The lesson is over, and the phone, stopped with it, is started again (its page is loaded anew). */
@@ -235,9 +287,9 @@ describe('three people and a phone: anything, in any order, several things at a 
         await app.enter(name, code, settings);
       }
       const people = NAMES.map((n) => app.people.get(n)!);
-      const owner = people[upTo(3)];
+      const owns = upTo(3);
       await pass(upTo(6000));
-      const phone = await app.phone('Phone', owner);
+      const phone = await app.phone('Phone', people[owns]);
       await pass(upTo(6000));
       /** the phone was told that its owner has left */
       let left = false;
@@ -248,7 +300,7 @@ describe('three people and a phone: anything, in any order, several things at a 
           'leaves',
           (v) => {
             if (v === phone) return () => {};
-            left ||= v === owner;
+            left ||= v === people[owns];
             v.do((s) => s.leave());
             return async () => {
               v.comeBack();
@@ -260,8 +312,22 @@ describe('three people and a phone: anything, in any order, several things at a 
         ['sleeps', (v) => (v.hide(), v.page.sleep(), () => (v.page.wake(), v.back()))],
         ['is offline', (v) => ((v.page.online = false), () => ((v.page.online = true), v.tell('window', 'online')))],
       ];
+      let tabs = 0;
       const things: [string, (v: Visitor) => unknown][] = [
         ['reloads', (v) => v.reload(random() < 0.5)],
+        [
+          'opens it in a new tab',
+          async (v) => {
+            if (v === phone) return;
+            v.close();
+            await pass(upTo(20_000));
+            const i = people.indexOf(v);
+            people[i] = await app.open(`${NAMES[i]}, tab ${++tabs}`, code, v.settings.peek(), {
+              localStorage: v.tab.localStorage,
+            });
+            void people[i].do((s) => s.enter());
+          },
+        ],
         ['changes networks', (v) => (app.paths.move(v.page), app.brokers.lose(v.page))],
         ['gives up a connection', (v) => app.paths.giveUp(v.page, people[upTo(3)].page)],
       ];
@@ -299,16 +365,20 @@ describe('three people and a phone: anything, in any order, several things at a 
           return seen.length === here.length - 1 && seen.every((p) => p.link === 'connected' && p.remote);
         });
       };
-      await app.until(whole, 90_000);
+      // (a closed tab that could not be reached is on the list for two minutes: it takes no place)
+      await app.until(whole, 180_000);
       await pass(25_000);
       expect(whole(), app.describe()).toBe(true);
       // the room is one of the three, with the rules it was opened with
       const rules = people.map((v) => v.session.policy.peek());
       expect(new Set(rules.map((r) => `${r.host} ${r.limit}`)).size, app.describe()).toBe(1);
-      expect([people.some((v) => v.session.selfId === rules[0].host), rules[0].limit], app.describe()).toEqual([
-        true,
-        3,
-      ]);
+      expect(rules[0].limit, app.describe()).toBe(3);
+      // (the host's closed tab was the host, not their new one: the shared controls are everyone's then)
+      if (!tabs)
+        expect(
+          people.map((v) => v.session.selfId),
+          app.describe(),
+        ).toContain(rules[0].host);
       // the phone films for all of them, unless its owner said that they were leaving
       if (stopped()) expect(left, app.describe()).toBe(true);
       else {

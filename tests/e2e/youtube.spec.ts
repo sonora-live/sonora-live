@@ -159,3 +159,29 @@ test('YouTube out of reach for a moment: it says so, and Try again plays the vid
   await expect.poll(made).toBe(2);
   await expect(p.getByTestId('youtube')).not.toContainText('YouTube could not be reached');
 });
+
+test('a video is shared with someone whose phone lies sideways: it is no strip under its buttons, and files dropped on it are shared', async ({
+  browser,
+}) => {
+  const p = await inRoom(browser);
+  await p.setViewportSize({ width: 844, height: 390 });
+  await p.evaluate(() => {
+    const w = window as unknown as { sonora: { video: { open(link: string): void } } };
+    w.sonora.video.open('https://youtu.be/dQw4w9WgXcQ');
+  });
+  await expect(p.getByTestId('youtube')).toBeVisible();
+  await p.waitForTimeout(500);
+  expect((await p.getByTestId('youtube').boundingBox())!.height).toBeGreaterThan(200);
+  // (its frame is another page: it lets go of the mouse while a file is over the window)
+  const takes = await p.evaluate(async () => {
+    const frame = document.querySelector('[data-testid=youtube]')!.appendChild(document.createElement('iframe'));
+    const takes = () => getComputedStyle(frame).pointerEvents !== 'none';
+    const before = takes();
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(['x'], 'Etude.txt'));
+    window.dispatchEvent(new DragEvent('dragover', { dataTransfer, bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 100));
+    return [before, takes()];
+  });
+  expect(takes).toEqual([true, false]);
+});

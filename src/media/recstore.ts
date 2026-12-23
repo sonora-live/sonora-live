@@ -355,6 +355,11 @@ export async function removeRecording(id: string): Promise<void> {
 
 // =============================================================================================== what is kept
 
+/** The id of a lesson's recording. (Its last part begins with a letter of its own, so that it is never taken for the end
+ * of a voice's: "-v" and a number.) */
+export const newLessonId = (started: number): string =>
+  `rec-${started.toString(36)}-r${Math.random().toString(36).slice(2, 6)}`;
+
 /** The lesson a file was recorded in: a voice's id is its lesson's, and "-v" and a number. */
 export const lessonOf = (id: string): string => id.replace(/-v\d+$/, '');
 
