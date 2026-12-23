@@ -59,6 +59,8 @@ type Listener = (data: Uint8Array) => void;
 /** the first wait before trying a broker again, doubled after every attempt that fails, up to the longest one */
 const RETRY_MS = 1000;
 const RETRY_MAX_MS = 30_000;
+/** a broker that held this long works: when it drops, the wait is the first one again (some accept, and drop at once) */
+const HOLDS_MS = 10_000;
 
 /**
  * One broker, which is always in one of three states:
@@ -74,7 +76,10 @@ const RETRY_MAX_MS = 30_000;
  * One attempt or one wait at a time: with timers of their own, every return to the page added another endless round
  * of attempts at a broker the network blocks (a school's firewall).
  */
-type BrokerState = { at: 'trying' } | { at: 'up' } | { at: 'waiting'; timer: ReturnType<typeof setTimeout> };
+type BrokerState =
+  | { at: 'trying' }
+  | { at: 'up'; since: number }
+  | { at: 'waiting'; timer: ReturnType<typeof setTimeout> };
 
 interface Broker {
   client: MqttClient;
@@ -133,8 +138,7 @@ export class MqttRelay implements Relay {
       if (!this.closed) this.wait(b);
       return false;
     }
-    b.now = { at: 'up' };
-    b.delay = RETRY_MS;
+    b.now = { at: 'up', since: Date.now() };
     for (const t of this.subs.keys()) b.client.subscribe(t);
     const now = Date.now();
     for (const m of this.backlog.splice(0)) if (now - m.at < 20_000) b.client.publish(m.topic, m.data);
@@ -143,6 +147,7 @@ export class MqttRelay implements Relay {
   }
 
   private wait(b: Broker): void {
+    if (b.now.at === 'up' && Date.now() - b.now.since > HOLDS_MS) b.delay = RETRY_MS;
     b.now = { at: 'waiting', timer: setTimeout(() => void this.attempt(b), b.delay) };
     b.delay = Math.min(b.delay * 2, RETRY_MAX_MS);
   }

@@ -1,6 +1,15 @@
 // How large the page of a score is on the screen (src/ui/score-size-core.ts).
 import { describe, expect, it } from 'vitest';
-import { isWhole, larger, pageWidth, smaller, type PageSize, type Space } from '../../src/ui/score-size-core.ts';
+import {
+  inWindow,
+  isWhole,
+  larger,
+  pageWidth,
+  smaller,
+  type PageSize,
+  type Space,
+  type WindowSeen,
+} from '../../src/ui/score-size-core.ts';
 
 const A4 = Math.SQRT2;
 const space = (w: number, h: number, tallest = h): Space => ({ w, h, tallest });
@@ -56,5 +65,37 @@ describe('a score made larger or smaller by hand', () => {
 
   it('back at the whole page where it came so, it goes on by itself', () => {
     expect(press(3, smaller, press(2, larger, 'auto', large), large)).toBe('auto');
+  });
+});
+
+describe('the most room a score has had, which decides how it comes', () => {
+  /** sizes one after the other: [across, down, the score's own height, a text field has the focus] */
+  const after = (...sizes: [number, number, number, boolean?][]) => {
+    let seen: WindowSeen | null = null;
+    for (const [across, down, h, typing = false] of sizes) seen = inWindow(seen, across, down, h, typing);
+    return seen!.tallest;
+  };
+
+  it('stays when a tool opens below it, and is another one in a window made lower or turned', () => {
+    expect(after([1366, 650, 424], [1366, 650, 220])).toBe(424);
+    // the full screen, and back, with the metronome open
+    expect(after([1366, 650, 424], [1366, 768, 542], [1366, 650, 313])).toBe(313);
+    expect(after([1280, 800, 574], [800, 1280, 1000], [1280, 800, 484])).toBe(484);
+  });
+
+  it('stays when a tablet’s keyboard comes out, and when it goes after the field has lost the focus', () => {
+    // the metronome is open below the score; a tempo is typed, and Enter pressed
+    const out: [number, number, number, boolean][] = [
+      [1280, 800, 574, false],
+      [1280, 800, 484, true],
+      [1280, 440, 124, true],
+    ];
+    expect(after(...out)).toBe(574);
+    expect(after(...out, [1280, 440, 124, false], [1280, 800, 484, false])).toBe(574);
+    // (it goes in steps, or another one comes out that is higher)
+    expect(after(...out, [1280, 600, 284, false], [1280, 800, 484, false])).toBe(574);
+    expect(after(...out, [1280, 400, 84, true], [1280, 800, 484, true])).toBe(574);
+    // and the full screen after that is another window
+    expect(after(...out, [1280, 800, 484, false], [1280, 740, 424, false])).toBe(424);
   });
 });

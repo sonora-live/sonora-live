@@ -28,6 +28,10 @@ export function PeerTile({
   // until the first picture arrives, their initials rather than a black box
   const [framed, setFramed] = useState(false);
   useEffect(() => setFramed(false), [stream]);
+  // (their camera off and on again: another picture to wait for)
+  useEffect(() => {
+    if (!showVideo) setFramed(false);
+  }, [showVideo]);
   const st = peer.stats;
   return (
     <div

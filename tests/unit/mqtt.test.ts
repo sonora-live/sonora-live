@@ -295,6 +295,32 @@ describe('the brokers of a page', () => {
     r.close();
   });
 
+  it('says so too when a broker lets everyone in and drops them at once, and does not try it every second', async () => {
+    const r = new MqttRelay(['wss://a']);
+    let said = false;
+    r.unreachable.subscribe((v) => void (said ||= v));
+    void r.start().catch(() => {});
+    const drops = async (after: number) => {
+      await answer(true);
+      await vi.advanceTimersByTimeAsync(after);
+      sockets.at(-1)!.dies();
+    };
+    await drops(0);
+    for (let s = 0; s < 120; s++) {
+      await vi.advanceTimersByTimeAsync(1000);
+      if (sockets.at(-1)!.readyState === 0) await drops(0);
+    }
+    expect(said).toBe(true);
+    expect(sockets.length).toBeLessThan(12);
+    // one that worked for a while is tried again at once
+    r.kick();
+    await drops(12_000);
+    const before = sockets.length;
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(sockets.length).toBe(before + 1);
+    r.close();
+  });
+
   it('does not say so while the connections are only being renewed', async () => {
     const r = new MqttRelay(urls);
     const started = r.start();

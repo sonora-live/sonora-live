@@ -161,6 +161,22 @@ describe.each(sounds)('%s', (sound) => {
     expect(audio.run(1).most).toBeLessThanOrEqual(1.01 * most);
   });
 
+  it('the middle pedal let go over a half pedal: the note fades as it does under the half pedal, and is not cut', () => {
+    const left = [false, true].map((middle) => {
+      const p = played(sound, 'teacher');
+      p.midi([0xb0, 64, 40], 'teacher'); // half down
+      p.midi([0x90, 60, 100], 'teacher');
+      if (middle) p.midi([0xb0, 66, 127], 'teacher');
+      p.midi([0x80, 60, 0], 'teacher');
+      if (middle) p.midi([0xb0, 66, 0], 'teacher');
+      const { level } = audio.run(0.3);
+      audio.reset();
+      return level;
+    });
+    expect(left[0]).toBeGreaterThan(0);
+    expect(left[1]).toBeGreaterThan(0.9 * left[0]);
+  });
+
   it('caught again from half pedal, it keeps what it has left, and no more', () => {
     const p = played(sound, 'teacher');
     p.midi([0xb0, 64, 90], 'teacher');

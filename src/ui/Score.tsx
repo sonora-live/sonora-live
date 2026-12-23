@@ -30,10 +30,10 @@ import { drawStroke, drawText, INK_COLORS, type InkTool, type Stroke, type TextN
 import { InkGesture } from '../media/ink-gesture.ts';
 import { pixelRatio } from '../media/canvas-size.ts';
 import { newId } from '../app/chat.ts';
-import { typesText } from './keys.ts';
+import { focused, typesText } from './keys.ts';
 import { HeldNote } from './Host.tsx';
 import { Recent } from './Library.tsx';
-import { isWhole, larger, pageWidth, smaller, type PageSize } from './score-size-core.ts';
+import { inWindow, isWhole, larger, pageWidth, smaller, type PageSize, type WindowSeen } from './score-size-core.ts';
 
 const score = session.score;
 
@@ -210,17 +210,12 @@ export function ScoreView() {
   useLayoutEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    let [across, down] = [0, 0];
-    let tallest = 0;
+    let win: WindowSeen | null = null;
     const ro = new ResizeObserver(() => {
-      // a phone turned round, a window made wider or lower: another screen. Not when the page alone is lower (a tool
-      // below it), nor when a tablet's keyboard comes out
       const { clientWidth, clientHeight } = document.documentElement;
-      const keyboard = matchMedia('(pointer: coarse)').matches && typesText(document.activeElement);
-      if (clientWidth !== across || (clientHeight !== down && !keyboard)) tallest = 0;
-      [across, down] = [clientWidth, clientHeight];
-      tallest = Math.max(tallest, el.clientHeight);
-      setBox({ w: el.clientWidth, h: el.clientHeight, tallest });
+      const typing = matchMedia('(pointer: coarse)').matches && typesText(focused());
+      win = inWindow(win, clientWidth, clientHeight, el.clientHeight, typing);
+      setBox({ w: el.clientWidth, h: el.clientHeight, tallest: win.tallest });
     });
     ro.observe(el);
     return () => ro.disconnect();

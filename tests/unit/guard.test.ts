@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LatencyGuard, MIN_VIDEO_BPS, QUEUE_MS } from '../../src/net/guard.ts';
+import { PeerLink } from '../../src/net/peer.ts';
 
 const WANT = 2_000_000;
 
@@ -41,6 +42,96 @@ describe('latency guard', () => {
     const g = new LatencyGuard();
     for (let t = 0; t < 60_000; t += 1000) g.sample(180 + ((t / 1000) % 5) * 6, t, WANT);
     expect(g.cap).toBe(Infinity);
+  });
+});
+
+describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', () => {
+  // what the browser measures: the way in use, the round trip on it, and the one the sound last reported
+  let [way, rtt, answers, reported] = ['wifi', 20, 0, 20];
+  let asked: number[] = [];
+  class Connection {
+    signalingState = 'stable';
+    connectionState = 'connected';
+    localDescription = { type: 'offer', sdp: '' };
+    remoteDescription = { type: 'answer', sdp: '' };
+    addTransceiver(kind: string) {
+      const encodings = [{} as { maxBitrate?: number; maxFramerate?: number }];
+      return {
+        mid: null,
+        sender: {
+          getParameters: () => ({ encodings }),
+          setParameters: async (p: { encodings: typeof encodings }) => {
+            const [e] = p.encodings;
+            if (kind === 'video' && e.maxFramerate) asked.push(e.maxBitrate!);
+          },
+        },
+      };
+    }
+    createDataChannel = () => ({ readyState: 'open', send() {}, close() {}, onopen: null });
+    getTransceivers = () => [];
+    close() {}
+    async getStats() {
+      answers++;
+      return new Map<string, object>([
+        ['t', { id: 't', type: 'transport', selectedCandidatePairId: way }],
+        [way, { id: way, type: 'candidate-pair', currentRoundTripTime: rtt / 1000, responsesReceived: answers }],
+        // (the sound's own report is late: the first after the change is still about the way before)
+        [
+          's',
+          {
+            id: 's',
+            type: 'remote-inbound-rtp',
+            kind: 'audio',
+            roundTripTime: reported / 1000,
+            roundTripTimeMeasurements: answers,
+          },
+        ],
+      ]);
+    }
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('the picture stays as good as it was, though the way is longer; and a queue on it still counts', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('RTCPeerConnection', Connection);
+    const params = { audioBitrate: 128_000, videoBitrate: WANT, extraBitrate: 1 };
+    const link = new PeerLink({
+      id: 'b',
+      selfId: 'a',
+      initiator: true,
+      iceServers: [],
+      tracks: { audio: null, video: null, extra: null, screenAudio: null },
+      streams: {} as never,
+      params,
+      tuning: { stereo: true, ptime: 10 },
+    });
+    const wait = async (s: number) => {
+      for (let i = 0; i < s; i += 2.5) {
+        await vi.advanceTimersByTimeAsync(2500);
+        await link.stats();
+        reported = rtt;
+      }
+    };
+    link.ctl.onopen!(new Event('open'));
+    link.setParams(params);
+    await wait(60);
+    expect(asked.at(-1)).toBe(WANT);
+    asked = [];
+    [way, rtt] = ['phone', 100];
+    await wait(60);
+    expect(asked.every((bps) => bps === WANT)).toBe(true);
+    // a queue there: twice its usual time
+    rtt = 200;
+    await wait(5);
+    expect(asked.at(-1)).toBeLessThan(WANT);
+    // and off to another network while the picture is held back: it starts there as asked
+    [way, rtt] = ['cable', 15];
+    await wait(2.5);
+    expect(asked.at(-1)).toBe(WANT);
+    link.close();
   });
 });
 

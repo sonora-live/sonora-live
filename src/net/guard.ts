@@ -18,6 +18,16 @@ export class LatencyGuard {
   /** since when the round trip has been calm (null: it is not) */
   private calmSince: number | null = null;
 
+  /** Another way to them (from the Wi-Fi to the phone's network): what was usual on the one before says nothing about
+   * this one, whose longer round trip is no queue. True when the cap changed. */
+  anew(): boolean {
+    const held = this.cap !== Infinity;
+    this.log = [];
+    this.calmSince = null;
+    this.cap = Infinity;
+    return held;
+  }
+
   /** A new round-trip measurement (ms; give each one once); true when the cap changed. `wanted`: the video
    * bitrate asked for. */
   sample(rtt: number, now: number, wanted: number): boolean {

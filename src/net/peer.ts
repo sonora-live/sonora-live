@@ -76,6 +76,8 @@ export interface LinkStats {
 
 /** round trips that `rttLeast` is taken from (the browser measures one every 2 or 3 s) */
 const TRIPS = 5;
+/** the sound's own round trip is reported at most this often, about, ms */
+const REPORT_MS = 6000;
 const RESTART_AFTER_MS = 2500;
 const GIVE_UP_MS = 45_000;
 /** a connection that never opens is given up after this */
@@ -174,7 +176,7 @@ export class PeerLink {
   /** measurement counters at the last poll: the guard only takes new measurements */
   private pairResponses = -1;
   /** the last round trips on the path in use */
-  private trips: { path: string; ms: number[] } = { path: '', ms: [] };
+  private trips: { path: string; ms: number[]; since: number } = { path: '', ms: [], since: -Infinity };
   /** the path in use goes through a TURN relay (the picture is kept small then) */
   private viaRelay = false;
   /** the path in use goes straight from one device to the other, within one home (undefined: it does not say) */
@@ -721,7 +723,10 @@ export class PeerLink {
       // a new measurement only when the pair received a new answer to its checks
       const responses = Number(pair.responsesReceived ?? 0);
       const path = String(pair.id);
-      if (path !== this.trips.path) this.trips = { path, ms: [] };
+      if (path !== this.trips.path) {
+        if (this.trips.path && this.guard.anew()) void this.applyParams();
+        this.trips = { path, ms: [], since: now };
+      }
       if (responses !== this.pairResponses && out.rtt !== null) fresh.push(out.rtt);
       // (a browser that does not count the answers: each look is one)
       const another = responses !== this.pairResponses || pair.responsesReceived === undefined;
@@ -753,7 +758,8 @@ export class PeerLink {
       ) {
         out.audioRtt = Math.round(v.roundTripTime * 1000);
         const n = Number(v.roundTripTimeMeasurements ?? 0);
-        if (n !== this.audioRttCount) fresh.push(out.audioRtt);
+        // (just after a change of path it may still be that of the one before)
+        if (n !== this.audioRttCount && now - this.trips.since > REPORT_MS) fresh.push(out.audioRtt);
         this.audioRttCount = n;
       }
     }

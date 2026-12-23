@@ -30,6 +30,13 @@ export function typesText(t: EventTarget | null): boolean {
   return false;
 }
 
+/** what has the focus, also inside a component with a document of its own (the emoji window's search) */
+export function focused(): Element | null {
+  let el = document.activeElement;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  return el;
+}
+
 /** whoever has not typed for this long has seen that the text is gone (ms) */
 const PAUSE_MS = 1000;
 

@@ -409,12 +409,17 @@ export class Piano {
     for (const v of this.voices) {
       if (v.note !== note || v.player !== player || !v.keyDown) continue;
       v.keyDown = false;
-      if (pedals.sustain >= 64 || v.sostenuto || v.damper === null) continue;
-      if (pedals.sustain > 20) {
-        v.halfDamped = true;
-        v.out.gain.setTargetAtTime(0, ctx.currentTime, halfPedalTau(pedals.sustain));
-      } else this.damp(v, ctx.currentTime);
+      if (!v.sostenuto) this.fall(v, pedals.sustain, ctx.currentTime);
     }
+  }
+
+  /** Nothing but the sustain pedal holds the damper up any more: it falls as far as that one lets it. */
+  private fall(v: Voice, sustain: number, now: number): void {
+    if (sustain >= 64 || v.damper === null) return;
+    if (sustain > 20) {
+      v.halfDamped = true;
+      v.out.gain.setTargetAtTime(0, now, halfPedalTau(sustain));
+    } else this.damp(v, now);
   }
 
   /** The damper falls on the string, if it has one. */
@@ -468,7 +473,7 @@ export class Piano {
       if (down && v.keyDown) v.sostenuto = true;
       if (!down && v.sostenuto) {
         v.sostenuto = false;
-        if (!v.keyDown && p.sustain < 64 && ctx) this.damp(v, ctx.currentTime);
+        if (!v.keyDown && ctx) this.fall(v, p.sustain, ctx.currentTime);
       }
     }
   }

@@ -241,6 +241,27 @@ test('on a phone, what one has opened is not covered: neither by someone who kno
   await c.close();
 });
 
+test('someone turns the camera off and on again: their initials until the first picture, not a dark box', async ({
+  browser,
+}) => {
+  const a = await inLesson(browser, 'Clara', { width: 1280 });
+  const b = await inLesson(browser, 'Leo', { width: 1280 }, await codeOf(a));
+  await expect(a.locator('.tile video:not(.pending):not(.backdrop)')).toBeVisible({ timeout: 20_000 });
+  await b.getByTestId('btn-cam').click();
+  await expect(a.locator('.tile')).toContainText('Camera off');
+  // what the tile shows at the moment the camera is there again
+  await a.evaluate(() => {
+    const seen = ((window as unknown as { seen: boolean[] }).seen = []);
+    const tile = document.querySelector('.tile')!;
+    new MutationObserver(() => {
+      if (tile.querySelector('video')) seen.push(!!tile.querySelector('.avatar') as never);
+    }).observe(tile, { childList: true, subtree: true });
+  });
+  await b.getByTestId('btn-cam').click();
+  await expect(a.locator('.tile video:not(.pending):not(.backdrop)')).toBeVisible({ timeout: 20_000 });
+  expect(await a.evaluate(() => (window as unknown as { seen: boolean[] }).seen[0])).toBe(true);
+});
+
 test('one’s own picture does not follow the mouse once the button is up, when a menu took the release', async ({
   browser,
 }) => {
