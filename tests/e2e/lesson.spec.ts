@@ -853,6 +853,17 @@ test('the Sound tab: everyone’s settings at a glance; the teacher turns off th
   ).toHaveAttribute('aria-pressed', 'true');
   // a short label explains itself on hover
   await expect(leo.getByText('Automatic level')).toHaveAttribute('title', /crescendo/);
+  // her own: which echo canceller
+  const cancelling = panel.getByTestId('sp-me').getByRole('group', { name: 'Echo cancelling' });
+  for (const [name, on] of [
+    ['Music-safe', true],
+    ['Standard', false],
+  ] as const) {
+    await cancelling.getByRole('button', { name }).click();
+    await expect(cancelling.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
+    type M = { sonora: { musicSafe: { value: boolean } } };
+    expect(await a.evaluate(() => (window as unknown as M).sonora.musicSafe.value)).toBe(on);
+  }
   // turn off his MIDI playback: changed on his side, and he is told
   await leo.getByRole('group', { name: 'Others’ notes on' }).getByRole('button', { name: 'Off' }).click();
   type W = { sonora: { midi: { playOn: { value: string } } } };

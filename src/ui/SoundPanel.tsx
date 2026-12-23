@@ -173,8 +173,9 @@ function Card({ peer }: { peer: PeerView | null }) {
   const locked = !me && (watching() || peer.info.role === 'observer' || session.controlsHeld.value);
   const set = (patch: TheirSettings) => {
     if (me) {
-      const { playOn, send, ...rest } = patch;
+      const { playOn, send, musicEcho, ...rest } = patch;
       if (Object.keys(rest).length) update(rest);
+      if (musicEcho !== undefined) update({ canceller: musicEcho ? 'music' : 'browser' });
       if (playOn !== undefined) updateMidi({ playOn });
       if (send !== undefined && watching()) session.observerPlays.value = send;
       else if (send !== undefined) updateMidi({ send });
