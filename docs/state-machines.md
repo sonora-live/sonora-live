@@ -108,7 +108,8 @@ one thing that is open. `closeAll()` when the lesson is left.
 - **Who is the same person** on another device: nobody can tell. A name is no proof (two students called Emma may follow
   each other), so the clock of the lesson goes on for them, but they are not handed its chat. Whoever joins from the
   second device before leaving on the first is in the same lesson, and has all of it. (Only for "is anybody with us?"
-  there is a proof that is good enough: our name, and our network. `src/net/nearby.ts`.)
+  there is a proof that is good enough: our name, and our network. `src/net/nearby.ts`. Until the network is known,
+  a moment after the connection opens, it counts as ours: what is given to somebody else cannot be taken back.)
 - **Whoever stays keeps the lesson going**, also a colleague who only listens all afternoon while the students change:
   those who listen are often the only ones there, and a lesson that began anew with each of them would be worse.
 - **What the browser remembers better than we do**: whether a data channel is open, a track has ended, the page is

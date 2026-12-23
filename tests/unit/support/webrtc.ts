@@ -6,8 +6,10 @@
 //    only a new negotiation helps); when it works again before that, so does the connection, and what was sent on a
 //    reliable channel arrives late, not never. A first attempt that finds no way fails after 15 s.
 //  - A page that sleeps notices nothing: at wake-up its connections still say "connected".
-//  - The descriptions name each page's public address: one for every home (Page.lan), or its own. Those of a closed
-//    connection cannot be read (Firefox).
+//  - The descriptions name each page's public address: one for every home (Page.lan), or its own; at once, or as soon as
+//    a server has told it (`asked`), which may be after the connection opened, or never. Those of a closed connection
+//    cannot be read (Firefox).
+//  - The statistics say which path is in use: from device to device within a home, over the internet otherwise.
 // It says nothing about media, codecs or real networks: that is what the browser tests are for.
 
 import { Track } from './browser.ts';
@@ -22,6 +24,8 @@ export class DirectPaths {
   /** one way, ms */
   latency = 15;
   readonly all: FakeConnection[] = [];
+  /** how long a server takes to tell a page its public address, ms (Infinity: none answers, as in some schools) */
+  asked = 0;
   /** no direct path between any two people (and no relay) */
   blocked = false;
   readonly RTCPeerConnection: typeof RTCPeerConnection;
@@ -109,7 +113,9 @@ export class FakeConnection {
   private ours: RTCSessionDescriptionInit | null = null;
   private theirs: RTCSessionDescriptionInit | null = null;
   onnegotiationneeded: (() => void) | null = null;
-  onicecandidate: ((e: { candidate: null }) => void) | null = null;
+  onicecandidate: ((e: { candidate: { toJSON(): RTCIceCandidateInit } | null }) => void) | null = null;
+  /** its public address, once it is known */
+  private address = '';
   ontrack: ((e: unknown) => void) | null = null;
   onconnectionstatechange: (() => void) | null = null;
   onsignalingstatechange: (() => void) | null = null;
@@ -194,16 +200,38 @@ export class FakeConnection {
   }
 
   async getStats(): Promise<Map<string, unknown>> {
-    return new Map();
+    if (this.connectionState !== 'connected') return new Map();
+    const candidateType = this.page.lan && this.page.lan === this.far?.page.lan ? 'host' : 'srflx';
+    return new Map<string, unknown>([
+      ['way', { type: 'transport', id: 'way', selectedCandidatePairId: 'pair' }],
+      ['pair', { type: 'candidate-pair', id: 'pair', localCandidateId: 'here', remoteCandidateId: 'there' }],
+      ['here', { type: 'local-candidate', id: 'here', candidateType }],
+      ['there', { type: 'remote-candidate', id: 'there', candidateType }],
+    ]);
   }
 
-  async addIceCandidate(): Promise<void> {}
+  async addIceCandidate(c: RTCIceCandidateInit): Promise<void> {
+    if (this.theirs) this.theirs = { ...this.theirs, sdp: `${this.theirs.sdp}a=${c.candidate}\r\n` };
+  }
+
+  /** Its public address is known: in its description from now on, and told to the other side. */
+  private learnAddress(): void {
+    if (this.address || this.closed) return;
+    this.address = `candidate:1 1 udp 1 ${this.net.address(this.page)} 9 typ srflx raddr 0.0.0.0 rport 0`;
+    if (!this.ours) return;
+    this.ours = { ...this.ours, sdp: `${this.ours.sdp}a=${this.address}\r\n` };
+    const candidate = this.address;
+    this.onicecandidate?.({ candidate: { toJSON: () => ({ candidate }) } });
+  }
 
   private describe(): string {
     const sections = this.media.filter((t) => t.mid !== null);
+    const { asked } = this.net;
+    if (!asked) this.learnAddress();
+    else if (asked < Infinity) setTimeout(() => this.learnAddress(), asked);
     return (
       `v=0\r\na=fingerprint:sha-256 ${this.fingerprint}\r\n` +
-      `a=candidate:1 1 udp 1 ${this.net.address(this.page)} 9 typ srflx raddr 0.0.0.0 rport 0\r\n` +
+      (this.address ? `a=${this.address}\r\n` : '') +
       sections.map((t) => `m=${t.receiver.track.kind} 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:${t.mid}\r\n`).join('')
     );
   }

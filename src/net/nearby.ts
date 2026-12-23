@@ -1,7 +1,7 @@
 // Are two devices on the same network, in one home? What each side knows of the other's addresses says it (the
 // descriptions the two exchange to connect): behind one router all have the same public IPv4 address, and IPv6 ones that
 // begin alike. The addresses in the home itself say nothing: every router gives out 192.168.1.x, and the browser hides
-// them where it can (a random name, ….local).
+// them where it can (a random name, ….local). Then only the path the two meet on says something (viaOf).
 
 /** The network behind an address: '' when it does not say (one of a home itself, or hidden). */
 export function networkOf(address: string): string {

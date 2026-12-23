@@ -89,8 +89,8 @@ export interface LessonHost<L> {
   present(id: string): boolean;
   /** and nothing is wrong with their connection */
   inReach(id: string): boolean;
-  /** their device is on our network, in the same home (as far as is known by now) */
-  nearby(id: string): boolean;
+  /** their device is on our network, in the same home (undefined: not known, or not yet) */
+  nearby(id: string): boolean | undefined;
   /** say it to them */
   say(to: L, word: LessonWord): void;
   /** another lesson begins for us, with `from`: `name`, the same for everyone in it. `clock`: they were in the one
@@ -104,10 +104,11 @@ export class Lesson<L extends { readonly id: string }> {
   private current = '';
   /** someone else has been in it */
   private shared = false;
-  /** the names of those who have, as far as this page knows */
+  /** the names of those who have, as far as this page knows (not our own) */
   private names = new Set<string>();
-  /** the devices seen on our network: ours, if they have our name (also while their connection is being repaired) */
-  private near = new Set<string>();
+  /** those who have our name: is their device on our network, and so ours? Once that is known it stays, also while the
+   * connection is being repaired */
+  private ours = new Map<string, boolean>();
   /** the lesson each person was in when they last said so, and when they were last heard. (`old`: a page of before
    * December 2026 does not speak of lessons: it is in ours, and comes along into the next) */
   private said = new Map<string, { id: string; at: number; on: L; old?: boolean; name?: string }>();
@@ -123,7 +124,7 @@ export class Lesson<L extends { readonly id: string }> {
     this.current = id || `0.${this.host.newId()}`;
     this.shared = !!id;
     this.names.clear();
-    this.near.clear();
+    this.ours.clear();
     this.said.clear();
   }
 
@@ -138,11 +139,18 @@ export class Lesson<L extends { readonly id: string }> {
   }
 
   /** Is that ourselves, on the tablet or in a second tab, which stay in the room all afternoon as we do? Whoever has our
-   * name and is in our home. (The name alone does not say it: Maria is taught by Maria.) */
+   * name and is in our home. (The name alone does not say it: Maria is taught by Maria. For the seconds in which the
+   * other thing is not known yet, it is ourselves: what is said to be somebody else's cannot be taken back.) */
   private ourselves(id: string, name?: string): boolean {
     if (!name || name !== this.host.name()) return false;
-    if (this.host.nearby(id)) this.near.add(id);
-    return this.near.has(id);
+    const near = this.host.nearby(id);
+    if (near !== undefined && !this.ours.get(id)) this.ours.set(id, near);
+    return this.ours.get(id) ?? true;
+  }
+
+  /** The same, by what they said of themselves. */
+  isOurs(id: string): boolean {
+    return this.ourselves(id, this.said.get(id)?.name);
   }
 
   /**
@@ -169,13 +177,10 @@ export class Lesson<L extends { readonly id: string }> {
     return !!s && key(s.id) === key(this.current) && this.host.now() - s.at < ALONE_MS && this.host.present(id);
   }
 
-  /** They said something, whatever it was. true: we had taken them for gone, and they are in our lesson after all */
-  heard(id: string): boolean {
+  /** They said something, whatever it was. (We may have taken them for gone.) */
+  heard(id: string): void {
     const s = this.said.get(id);
-    if (!s || s.at === -Infinity) return false;
-    const was = this.has(id);
-    s.at = this.host.now();
-    return !was && this.has(id);
+    if (s && s.at !== -Infinity) s.at = this.host.now();
   }
 
   /** On a new connection, before anything else: what ours is. What they said on an earlier one no longer counts. */
@@ -234,7 +239,8 @@ export class Lesson<L extends { readonly id: string }> {
     if (s.old) s.id = this.current;
     if (this.has(from.id)) {
       this.shared = true;
-      if (theirs.name) this.names.add(theirs.name);
+      // (our own tablet's name is not one of them: the next student may have it)
+      if (theirs.name && !this.ourselves(from.id, theirs.name)) this.names.add(theirs.name);
     }
     // they come over to ours, once they know what it is now
     else this.correct(from);

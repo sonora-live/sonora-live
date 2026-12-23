@@ -343,7 +343,7 @@ export class Session {
     name: () => settings.peek().name.trim().slice(0, 40),
     present: (id) => this.peers.peek().some((p) => p.id === id),
     inReach: (id) => this.parts.state(id) !== 'reconnecting',
-    nearby: (id) => this.parts.links().some((l) => l.id === id && l.nearby),
+    nearby: (id) => this.parts.link(id)?.nearby,
     say: (to, word) => to.sendControl({ t: 'lesson', ...word, name: settings.peek().name.trim() }),
     begins: (name, from, clock) => {
       const line = t('What was written above is not shown to those who join now.');
@@ -376,8 +376,8 @@ export class Session {
       },
     },
   );
-  /** chat files chosen while nobody was here, for whoever comes first (`had`: but our own tablet, which has it already) */
-  private waitingFiles: { head: FileHead; file: File; had: PeerLink[] }[] = [];
+  /** chat files chosen while nobody was here, for whoever comes first (`had`: our own devices that have them already) */
+  private waitingFiles: { head: FileHead; file: File; had: Set<string> }[] = [];
   /** when each connection opened */
   private connectedAt = new WeakMap<PeerLink, number>();
   /** the connections on which the other side has said who they are */
@@ -838,17 +838,22 @@ export class Session {
       this.hostSince = null;
       this.began.value = 0;
     }
-    if (from && this.lesson.heard(from)) this.arrived();
+    if (!from) return;
+    this.lesson.heard(from);
+    this.arrived();
   }
 
-  /** Is someone in the lesson with us now? Then what was waiting for them is theirs (our own tablet does not take it). */
+  /** Is someone in the lesson with us now? Then what was waiting for them is theirs. Our own tablet gets it as well, but
+   * does not take it. (Whether it is ours may be known only a moment after it came: this is asked again and again.) */
   private arrived(): void {
-    if (!this.lesson.company) return;
-    this.chat.heard();
-    for (const { head, file, had } of this.waitingFiles.splice(0)) {
-      const links = this.fileLinks().filter((l) => !had.some((x) => x.id === l.id));
-      if (links.length) this.sendChatFile(links, head, file);
+    const { company } = this.lesson;
+    if (company) this.chat.heard();
+    for (const f of this.waitingFiles) {
+      const links = this.fileLinks().filter((l) => !f.had.has(l.id) && (company || this.lesson.has(l.id)));
+      for (const l of links) f.had.add(l.id);
+      if (links.length) this.sendChatFile(links, f.head, f.file);
     }
+    if (company) this.waitingFiles = [];
   }
 
   /** Someone's phone, lent to them as a camera: it is nobody. */
@@ -1680,6 +1685,7 @@ export class Session {
           kind: 'text',
           text: msg.text.slice(0, 4000),
           mine: false,
+          waiting: msg.waiting === true,
         };
         if (this.chat.add(m)) this.onIncomingChat(m);
         break;
@@ -1960,9 +1966,10 @@ export class Session {
       text: t,
       mine: true,
     };
-    this.chat.add(this.lesson.company ? m : { ...m, lesson: '' });
+    const waiting = !this.lesson.company;
+    this.chat.add(waiting ? { ...m, lesson: '' } : m);
     for (const l of this.parts.links())
-      if (!this.isPhone(l.id)) l.sendControl({ t: 'chat', id: m.id, text: t, ts: m.ts });
+      if (!this.isPhone(l.id)) l.sendControl({ t: 'chat', id: m.id, text: t, ts: m.ts, waiting });
     this.typingSentAt = 0;
   }
 
@@ -2011,7 +2018,7 @@ export class Session {
       ...(company ? {} : { lesson: '' }),
     });
     if (links.length) this.sendChatFile(links, head, file);
-    if (!company || !links.length) this.waitingFiles.push({ head, file, had: links });
+    if (!company || !links.length) this.waitingFiles.push({ head, file, had: new Set(links.map((l) => l.id)) });
   }
 
   private sendChatFile(links: PeerLink[], head: FileHead, file: File): void {

@@ -42,6 +42,9 @@ export interface ChatMessage {
   mine: boolean;
   /** the lesson it was written in ('': alone here, for whoever comes first). Only this side's: it is told to nobody */
   lesson?: string;
+  /** (on our own tablet) whoever wrote it was alone with us, and it still waits for somebody: they learn it from here
+   * should they reload their page */
+  waiting?: boolean;
 }
 
 /** (what the others are sent of a message) */
@@ -115,7 +118,8 @@ export class Chat {
   /** Someone is in the lesson now: what was written while waiting is part of it. */
   heard(): void {
     const all = this.messages.peek();
-    if (all.some(isWaiting)) this.messages.value = all.map((m) => (m.lesson ? m : { ...m, lesson: this.lesson }));
+    if (all.some((m) => isWaiting(m) || m.waiting))
+      this.messages.value = all.map((m) => ({ ...m, lesson: m.lesson || this.lesson, waiting: false }));
   }
 
   /** What was written in this lesson, or some of it, in parts of a size that every browser takes as one message.
@@ -124,16 +128,17 @@ export class Chat {
   history(which: (m: ChatMessage) => boolean = () => true): Written[][] {
     const parts: Written[][] = [];
     let room = 0;
-    for (const { mine: _mine, lesson: _lesson, ...m } of this.messages
+    for (const m of this.messages
       .peek()
       .filter((x) => x.kind === 'text' && (x.lesson === this.lesson || isWaiting(x)) && which(x))
       .slice(-150)) {
+      const { mine: _mine, lesson: _lesson, ...said } = m;
       const size = 200 + 3 * (m.text?.length ?? 0);
       if (size > room) {
         parts.push([]);
         room = HISTORY_PART_BYTES;
       }
-      parts.at(-1)!.push(m);
+      parts.at(-1)!.push({ ...said, waiting: m.waiting || isWaiting(m) });
       room -= size;
     }
     return parts;
@@ -162,7 +167,9 @@ export class Chat {
         kind: 'text',
         text: m.text.slice(0, 4000),
         mine: m.from === selfId,
-        lesson: this.lesson,
+        // (ours, from before this page was loaded again)
+        lesson: m.waiting === true && m.from === selfId ? '' : this.lesson,
+        waiting: m.waiting === true,
       });
     }
     if (add.length) this.messages.value = [...this.messages.peek(), ...add].sort((a, b) => a.ts - b.ts).slice(-500);

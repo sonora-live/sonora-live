@@ -101,6 +101,8 @@ function noDirect(): boolean {
  * repair, which would offer the paths of this one, long gone.
  */
 const RESEND_OFFER_MS = 4000;
+/** a connection open for this long knows the addresses it will ever know (src/net/nearby.ts) */
+const SETTLED_MS = 3000;
 
 export class PeerLink {
   readonly id: string;
@@ -155,6 +157,10 @@ export class PeerLink {
   private trips: { path: string; ms: number[] } = { path: '', ms: [] };
   /** the path in use goes through a TURN relay (the picture is kept small then) */
   private viaRelay = false;
+  /** the path in use goes straight from one device to the other, within one home */
+  private atHome = false;
+  /** when it opened (0: not yet) */
+  private opened = 0;
   private audioRttCount = -1;
 
   constructor(opts: {
@@ -240,6 +246,7 @@ export class PeerLink {
 
     this.ctl.onopen = () => {
       this.everConnected = true;
+      this.opened = performance.now();
       if (this.connectTimer) clearTimeout(this.connectTimer);
       this.connectTimer = null;
       for (const m of this.first.splice(0)) this.ctl.send(m);
@@ -627,7 +634,8 @@ export class PeerLink {
       this.pairResponses = responses;
       const lc = all.get(String(pair.localCandidateId));
       const rc = all.get(String(pair.remoteCandidateId));
-      out.via = viaOf(lc, rc, this.nearby);
+      out.via = viaOf(lc, rc, this.sameNetwork);
+      this.atHome = out.via === 'local';
       out.relayed = out.via === 'relay';
       out.path = String(lc?.protocol ?? 'udp').toUpperCase();
     }
@@ -733,12 +741,21 @@ export class PeerLink {
     if (this.guard.sample(rtt, performance.now(), this.params.videoBitrate)) void this.applyParams();
   }
 
-  /** Their device is on our network, as far as is known by now (addresses may still be on their way). */
-  get nearby(): boolean {
+  private get sameNetwork(): boolean {
     // (Firefox: a closed connection has no descriptions, it throws)
     if (this.closed) return false;
     const { localDescription, remoteDescription } = this.pc;
     return sameNetwork(localDescription?.sdp ?? '', remoteDescription?.sdp ?? '');
+  }
+
+  /**
+   * Is their device on our network? undefined: that cannot be told yet. (The addresses that say so come one by one, our
+   * public one only once a server has answered. In a school that lets none answer they never do: but two devices there
+   * meet directly.)
+   */
+  get nearby(): boolean | undefined {
+    if (this.sameNetwork || this.atHome) return true;
+    return !this.closed && this.opened && performance.now() - this.opened > SETTLED_MS ? false : undefined;
   }
 
   close(): void {

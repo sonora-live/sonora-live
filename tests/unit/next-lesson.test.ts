@@ -206,20 +206,81 @@ describe('the next student', () => {
     expect.soft(clock(ana), 'Cleo').toBeLessThan(1);
   });
 
-  it('nor when the one before had the teacher’s name, and the teacher a tablet', async () => {
+  // (a page knows its public address, by which two devices are told to be in one home, only once a server has told it)
+  for (const asked of [0, 300])
+    it(`nor when the one before had the teacher’s name, and the teacher a tablet (addresses after ${asked} ms)`, async () => {
+      const app = new App();
+      app.paths.asked = asked;
+      const [t] = await withTablet(app, 'Maria');
+      await pass(30 * 60_000);
+      const s = await app.enter('S', t.code, { name: 'Maria' });
+      await app.until(() => t.session.peers.peek().filter((p) => p.link === 'connected').length === 2, 60_000);
+      await pass(10_000);
+      expect.soft(clock(t), 'Maria').toBeLessThan(1);
+      expect.soft(clock(s), 'Maria, on her side').toBeLessThan(1);
+      says(t, SECRET);
+      await pass(20 * 60_000);
+      leaves(app, s);
+      await pass(5 * 60_000);
+      const anna = await app.enter('Anna', t.code);
+      await app.until(() => connected(anna, 'Maria') && connected(t, 'Anna'), 60_000);
+      await pass(10_000);
+      expect.soft(anna.chat.join()).not.toContain('March');
+      expect.soft(clock(t), 'Anna').toBeLessThan(1);
+      // and once more a Maria
+      leaves(app, anna);
+      await pass(3 * 60_000);
+      await app.enter('S2', t.code, { name: 'Maria' });
+      await app.until(() => t.session.peers.peek().filter((p) => p.link === 'connected').length === 2, 60_000);
+      await pass(10_000);
+      expect.soft(clock(t), 'Maria again').toBeLessThan(1);
+    });
+
+  for (const asked of [0, 40, 100, 300, Infinity])
+    it(`finds what the teacher wrote, and only that, when their tablet came in between (addresses after ${asked} ms)`, async () => {
+      const app = new App();
+      app.paths.asked = asked;
+      app.brokers.latency = 20;
+      app.paths.latency = 5;
+      const ana = await app.enter('Ana', '', { roomLimit: 4 }, { lan: 'home' });
+      const ben = await next(app, 'Ben', ana);
+      says(ana, SECRET);
+      await pass(20 * 60_000);
+      leaves(app, ben);
+      await pass(3 * 60_000);
+      says(ana, 'Cleo, this is your new piece');
+      ana.do((s) => s.sendFile(new File([new Uint8Array(2000)], 'etude.pdf', { type: 'application/pdf' })));
+      const tablet = await app.enter('Tablet', ana.code, { name: 'Ana', roomLimit: 4 }, { lan: 'home' });
+      await app.until(() => connected(tablet, 'Ana') && connected(ana, 'Ana'));
+      await pass(60_000);
+      const cleo = await next(app, 'Cleo', ana);
+      await pass(20_000);
+      const file = (v: Visitor) => v.session.chat.messages.peek().find((m) => m.file)?.file?.state;
+      expect.soft(cleo.chat.join()).toContain('new piece');
+      expect.soft(cleo.chat.join()).not.toContain('March');
+      expect.soft([file(cleo), file(tablet)]).toEqual(['done', 'done']);
+      expect.soft(clock(ana)).toBeLessThan(1);
+    });
+
+  it('finds it also when the teacher has reloaded the page since, with their tablet in the room', async () => {
     const app = new App();
-    const [t] = await withTablet(app, 'Maria');
-    const s = await app.enter('S', t.code, { name: 'Maria' });
-    await app.until(() => t.session.peers.peek().filter((p) => p.link === 'connected').length === 2, 60_000);
-    says(t, SECRET);
-    await pass(20 * 60_000);
-    leaves(app, s);
-    await pass(5 * 60_000);
-    const anna = await app.enter('Anna', t.code);
-    await app.until(() => connected(anna, 'Maria') && connected(t, 'Anna'), 60_000);
-    await pass(10_000);
-    expect.soft(anna.chat.join()).not.toContain('March');
-    expect.soft(clock(t)).toBeLessThan(1);
+    const [ana, tablet] = await withTablet(app);
+    says(ana, 'Cleo, this is your new piece');
+    await pass(60_000);
+    await ana.reload();
+    await app.until(() => connected(tablet, 'Ana') && connected(ana, 'Ana'), 60_000);
+    await pass(60_000);
+    expect.soft(ana.chat.join()).toContain('new piece');
+    const cleo = await next(app, 'Cleo', ana);
+    await pass(20_000);
+    expect.soft(cleo.chat.join()).toContain('new piece');
+    says(ana, SECRET);
+    leaves(app, cleo);
+    await pass(3 * 60_000);
+    // and the one after Cleo does not
+    const dan = await next(app, 'Dan', ana);
+    await pass(20_000);
+    expect.soft(dan.chat.join()).not.toMatch(/new piece|March/);
   });
 
   for (const tablet of ['', ', with a tablet of the teacher’s in the room', ', that tablet reloads meanwhile'])
@@ -390,6 +451,18 @@ describe('the same lesson', () => {
     await pass(5000);
     expect(phone.chat).toContain('Leo: Does this work?');
     expect(clock(laptop)).toBeGreaterThan(0.1);
+  });
+
+  it('nor does it matter that the file was shared before the second device was opened', async () => {
+    const app = new App();
+    const laptop = await app.enter('Leo', '', { roomLimit: 4 }, { lan: 'home' });
+    laptop.do((s) => s.sendFile(new File([new Uint8Array(2000)], 'etude.pdf', { type: 'application/pdf' })));
+    await pass(60_000);
+    const phone = await app.enter('Phone', laptop.code, { name: 'Leo', roomLimit: 4 }, { lan: 'home' });
+    await app.until(() => connected(phone, 'Leo'));
+    await pass(10_000);
+    for (const v of [laptop, phone])
+      expect.soft(v.session.chat.messages.peek().find((m) => m.file)?.file?.state, v.name).toBe('done');
   });
 
   // (each took the other one for herself on another device, and their lesson for over: with the student's mother
