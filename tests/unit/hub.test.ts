@@ -377,3 +377,47 @@ describe('MIDI in time: hidden page and late messages', () => {
     }
   });
 });
+
+describe('a student’s page that stands still for a moment while they play', () => {
+  /** What the teacher's instrument is given of 24 notes, one every 100 ms (ms between them). `clock`: what the student's
+   * browser says of the time a note was played, for the page's time. */
+  function gaps(clock: (t: number) => number = (t) => t): number[] {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const [student, teacher] = [new MidiHub(), new MidiHub()];
+      const heard: number[] = [];
+      const send = (m: number[]) => (m[0] & 0xf0) === 0x90 && heard.push(performance.now());
+      const output = { name: 'FP', send } as unknown as MIDIOutput;
+      teacher.devices.selected.value = { kind: 'port', key: 'port:FP', name: 'FP', input: null, output };
+      teacher.playOn.value = 'instrument';
+      teacher.setDelay('s', 120); // in time with their sound
+      student.broadcast = (p) => void setTimeout(() => teacher.fromPeer('s', p.slice().buffer as ArrayBuffer), 20);
+      const from = performance.now() + 1000;
+      const busy = [
+        [1040, 1130],
+        [1540, 1610],
+        [1840, 1960],
+      ];
+      for (let i = 0; i < 24; i++) {
+        const at = i * 100;
+        const until = busy.find(([a, b]) => at >= a && at < b)?.[1] ?? at;
+        setTimeout(() => student.devices.onMessage([0x90, 40 + i, 80], clock(from + at)), 1000 + until);
+      }
+      vi.advanceTimersByTime(5000);
+      expect(heard).toHaveLength(24);
+      return heard.slice(1).map((t, i) => t - heard[i]);
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+  const uneven = (g: number[]) => Math.max(...g.map((x) => Math.abs(x - 100)));
+
+  it('the teacher hears the rhythm that was played, not a chord at its end', () => {
+    expect(uneven(gaps())).toBeLessThan(5);
+  });
+
+  it('also where the instrument’s driver has a clock of its own, that goes a little slower', () => {
+    expect(uneven(gaps((t) => t * 0.9999 - 700))).toBeLessThan(5);
+    expect(uneven(gaps((t) => t + 5000))).toBeLessThan(5);
+  });
+});

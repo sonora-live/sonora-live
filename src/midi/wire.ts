@@ -29,6 +29,10 @@ export const SNAPSHOT_EVERY_MS = 1000;
  * others for a network that was gone when the player stopped) */
 export const LAST_SNAPSHOTS_MS = [120, 600, 2000, 5000, 15_000];
 export const LATE_NOTE_MS = 400;
+/** a busy page hears of a note this much later than usual at most, as far as the others are told (they skip what comes
+ * too late); and by more than this, the clock that stamps the notes was set anew */
+const HEARD_LATE_MS = 200;
+const STAMPS_MOVED_MS = 2000;
 /** a packet earlier than the usual transit by this much: this side's clock stood still */
 const CLOCK_BACK_MS = 1000;
 /** later by this much: the sender's clock restarted (a reload) or wrapped */
@@ -136,7 +140,9 @@ export function forwardable(m: ArrayLike<number>): boolean {
 
 interface Ev {
   seq: number;
+  /** when it was played, and when it was sent first */
   t: number;
+  sent: number;
   data: MidiBytes;
 }
 
@@ -144,11 +150,33 @@ type Clock = () => number;
 type Timer = (fn: () => void, ms: number) => unknown;
 type ClearTimer = (t: unknown) => void;
 
+/**
+ * How much later than usual this page hears of a note. The browser says when each was played, but some drivers' clocks
+ * are not the page's (off by anything, and drifting): the least delay of the last quarter to half minute is none.
+ */
+class HeardLate {
+  private least = Infinity;
+  private before = Infinity;
+  private since = -Infinity;
+
+  of(now: number, at: number): number {
+    if (now - this.since > 15_000) {
+      this.before = this.least;
+      this.least = Infinity;
+      this.since = now;
+    }
+    this.least = Math.min(this.least, now - at);
+    const late = now - at - Math.min(this.least, this.before);
+    return late > STAMPS_MOVED_MS ? 0 : Math.min(late, HEARD_LATE_MS);
+  }
+}
+
 export class MidiSender {
   /** where packets go (every connected peer) */
   send: (packet: Uint8Array) => void;
   private seq = 0;
   private history: Ev[] = [];
+  private heardLate = new HeardLate();
   readonly state = new NoteState();
   private now: Clock;
   private setTimer: Timer;
@@ -171,10 +199,18 @@ export class MidiSender {
     this.clearTimer = clear;
   }
 
-  push(data: MidiBytes): void {
+  /** `at`: when it was played, if the browser says so (a page that stood still for a moment would play the others a
+   * chord where there was a run). */
+  push(data: MidiBytes, at?: number): void {
     const now = this.now();
     this.seq = (this.seq + 1) >>> 0;
-    this.history.push({ seq: this.seq, t: now, data: data.slice(0, 3) });
+    const played = at === undefined ? now : now - this.heardLate.of(now, at);
+    this.history.push({
+      seq: this.seq,
+      t: Math.max(played, this.history.at(-1)?.t ?? played),
+      sent: now,
+      data: data.slice(0, 3),
+    });
     this.state.apply(data);
     this.trim(now);
     this.send(this.eventsPacket(now));
@@ -191,7 +227,7 @@ export class MidiSender {
   }
 
   private trim(now: number): void {
-    while (this.history.length > MAX_EVENTS || (this.history.length && now - this.history[0].t > REDUNDANCY_MS)) {
+    while (this.history.length > MAX_EVENTS || (this.history.length && now - this.history[0].sent > REDUNDANCY_MS)) {
       this.history.shift();
     }
   }

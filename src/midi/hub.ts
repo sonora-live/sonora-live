@@ -148,7 +148,7 @@ export class MidiHub {
     // the player's own release of a key they hold always goes through
     const heldHere = release && this.local.notes[(m[0] & 15) * 128 + m[1]] > 0;
     if (!heldHere && this.echo.isEcho(m, performance.now(), at)) return;
-    this.played(m);
+    this.played(m, at);
   }
 
   /** On-screen keys / computer keyboard: they make no sound of their own, so the built-in piano plays them. */
@@ -157,11 +157,11 @@ export class MidiHub {
     this.played(m);
   }
 
-  private played(m: MidiBytes): void {
+  private played(m: MidiBytes, at?: number): void {
     this.local.apply(m);
     if ((m[0] & 0xf0) === 0x90 && m[2] > 0) this.lastLocal.value = performance.now();
     this.bump();
-    if (this.sending.peek()) this.sender.push(m);
+    if (this.sending.peek()) this.sender.push(m, at);
   }
 
   private peer(id: string): PeerPlayback {
