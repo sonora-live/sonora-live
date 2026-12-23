@@ -13,7 +13,7 @@ export interface Toast {
   title: string;
   body?: string;
   action?: { label: string; run: () => void };
-  /** ms; 0 = until dismissed */
+  /** ms on the screen (counted there: `Toasts`); 0 = until dismissed */
   timeout: number;
 }
 
@@ -26,7 +26,6 @@ export function toast(t: Omit<Toast, 'id' | 'timeout'> & { timeout?: number; key
   // the same message again replaces the previous one
   // (looked at, not read: an effect that says something would run again at every other message)
   toasts.value = [...toasts.peek().filter((x) => x.title !== t.title || x.kind !== t.kind), item].slice(-4);
-  if (item.timeout > 0) setTimeout(() => dismiss(id), item.timeout);
   return id;
 }
 

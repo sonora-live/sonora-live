@@ -8,8 +8,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { find as findLinks } from 'linkifyjs';
 import { Download, FileMusic, FileText, Lock, Paperclip, SendHorizontal, Smile } from 'lucide-preact';
 import { session, roleLabel } from '../app/session.ts';
-import { emojiOnly, formatBytes, type ChatMessage } from '../app/chat.ts';
+import { emojiOnly, type ChatMessage } from '../app/chat.ts';
 import { clock, lang, t, tn } from '../app/i18n.ts';
+import { size } from './common.tsx';
 import { emojiData, pickerWords } from './emoji.ts';
 import { isWords } from './drop.ts';
 import { draft, takesWriting } from './state.ts';
@@ -55,7 +56,7 @@ function FileBubble({ m }: { m: ChatMessage }) {
       <span class="grow">
         <div class="fname">{f.name}</div>
         <div class="fsub">
-          {formatBytes(f.size)}
+          {size(f.size)}
           {' · '}
           {f.state === 'waiting'
             ? t('sent as soon as someone joins')

@@ -268,6 +268,26 @@ test('a long press on a word in the sound panel explains it on the screen, not b
   expect(low).toBeGreaterThan(400);
 });
 
+test('a score on a small laptop is wide enough to read again after the full screen, also while one writes in the chat', async ({
+  browser,
+}) => {
+  const p = await person(browser, 'Clara', 'teacher');
+  await p.setViewportSize({ width: 1366, height: 650 });
+  await enter(p);
+  await openScore(p);
+  await p.getByRole('button', { name: 'Hide the music tools' }).click();
+  if (!(await p.locator('.chat textarea').count())) await p.getByTestId('btn-chat').click();
+  await p.locator('.chat textarea').focus();
+  const width = () => p.evaluate(() => document.querySelector<HTMLElement>('.score-page-box')!.offsetWidth);
+  await expect.poll(width).toBeGreaterThan(500);
+  const before = await width();
+  // (F11, and back: as wide as before, and higher for a while)
+  await p.setViewportSize({ width: 1366, height: 900 });
+  await expect.poll(width).toBeLessThan(500);
+  await p.setViewportSize({ width: 1366, height: 650 });
+  await expect.poll(width).toBe(before);
+});
+
 test('a score made larger on a laptop keeps its size, and the line one reads, when a tool opens below it', async ({
   browser,
 }) => {
@@ -296,6 +316,7 @@ test('a score made larger on a laptop keeps its size, and the line one reads, wh
   await p.waitForTimeout(200);
   expect(await page()).toEqual(larger);
   // and all of it at a glance
+  await p.evaluate(() => (window as unknown as Page_).sonora.metronome.stop());
   await p.getByRole('button', { name: 'The whole page' }).click();
   await expect
     .poll(() =>

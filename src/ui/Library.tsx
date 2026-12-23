@@ -5,6 +5,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { FileMusic, FileText, Trash2 } from 'lucide-preact';
 import { t, tn } from '../app/i18n.ts';
 import { toast } from '../app/notify.ts';
+import { size } from './common.tsx';
 import {
   fetchItem,
   forget,
@@ -15,7 +16,6 @@ import {
   type LibItem,
   type LibKind,
 } from '../media/library.ts';
-import { size } from './Record.tsx';
 
 let loaded = false;
 function useLibrary(): LibItem[] {

@@ -14,10 +14,24 @@ import {
   ExternalLink,
 } from 'lucide-preact';
 import { encode } from 'uqr';
-import { dismiss, toasts, type ToastKind } from '../app/notify.ts';
-import { t } from '../app/i18n.ts';
+import { dismiss, toasts, type Toast, type ToastKind } from '../app/notify.ts';
+import { lang, t } from '../app/i18n.ts';
 import { keepTabIn } from './focus.ts';
-import { menu } from './state.ts';
+import { lowScreen, menu } from './state.ts';
+
+/** How large a file is: 1.2 GB, and in French 1,2 Go. */
+export function size(bytes: number): string {
+  const text = (n: number, unit: 'gigabyte' | 'megabyte' | 'kilobyte', digits = 0) =>
+    new Intl.NumberFormat(lang.value, {
+      style: 'unit',
+      unit,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    }).format(n);
+  if (bytes >= 1e9) return text(bytes / 1e9, 'gigabyte', 1);
+  if (bytes >= 1e6) return text(bytes / 1e6, 'megabyte', bytes < 1e7 ? 1 : 0);
+  return text(Math.max(1, bytes / 1e3), 'kilobyte');
+}
 
 /**
  * For what is played or drawn on with a finger, not pressed: on a touch screen, Chrome gives a touch near a button to
@@ -283,45 +297,56 @@ const TOAST_ICONS: Record<ToastKind, typeof Info> = {
   chat: MessageSquare,
 };
 
+/** One message. Its time runs while it is on the screen. */
+function ToastCard({ item }: { item: Toast }) {
+  const Ico = TOAST_ICONS[item.kind];
+  useEffect(() => {
+    if (!item.timeout) return;
+    const over = setTimeout(() => dismiss(item.id), item.timeout);
+    return () => clearTimeout(over);
+  }, [item]);
+  return (
+    <div class={`toast ${item.kind}`} role="status">
+      <div class="t-ico">
+        <Ico />
+      </div>
+      <div class="grow">
+        <b>{item.title}</b>
+        {item.body && <small>{item.body}</small>}
+      </div>
+      {item.action && (
+        <button
+          class="btn btn-sm btn-primary"
+          onClick={() => {
+            item.action!.run();
+            dismiss(item.id);
+          }}
+        >
+          {item.action.label}
+        </button>
+      )}
+      <button
+        class="icon-btn"
+        style="width:28px;height:28px"
+        onClick={() => dismiss(item.id)}
+        aria-label={t('Dismiss')}
+      >
+        <X size={16} />
+      </button>
+    </div>
+  );
+}
+
 export function Toasts() {
-  const list = toasts.value;
+  // on a phone held sideways a menu takes the whole height: what is told waits until it is closed
+  const list = lowScreen.value && menu.value ? [] : toasts.value;
   // at the end of the screen where no menu is open
   const at = menu.value === 'timer' ? 'bottom' : menu.value ? 'top' : '';
   return (
     <div class={`toasts ${at}`} aria-live="polite">
-      {list.map((item) => {
-        const Ico = TOAST_ICONS[item.kind];
-        return (
-          <div class={`toast ${item.kind}`} key={item.id} role="status">
-            <div class="t-ico">
-              <Ico />
-            </div>
-            <div class="grow">
-              <b>{item.title}</b>
-              {item.body && <small>{item.body}</small>}
-            </div>
-            {item.action && (
-              <button
-                class="btn btn-sm btn-primary"
-                onClick={() => {
-                  item.action!.run();
-                  dismiss(item.id);
-                }}
-              >
-                {item.action.label}
-              </button>
-            )}
-            <button
-              class="icon-btn"
-              style="width:28px;height:28px"
-              onClick={() => dismiss(item.id)}
-              aria-label={t('Dismiss')}
-            >
-              <X size={16} />
-            </button>
-          </div>
-        );
-      })}
+      {list.map((item) => (
+        <ToastCard item={item} key={item.id} />
+      ))}
     </div>
   );
 }

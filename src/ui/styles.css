@@ -4453,8 +4453,9 @@ kbd {
       'bar';
   }
 
-  /* (someone at the door is let in from there too) */
-  .banner-stack {
+  /* (someone at the door is let in from the chat too, which takes the whole screen here; with it closed, the menus are
+     above the banners) */
+  .room[data-chat='true'] .banner-stack {
     z-index: 55;
   }
 

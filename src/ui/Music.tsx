@@ -83,11 +83,11 @@ export const stripShown = computed(() => {
 
 /** One writes in a tool that opened by itself (the tempo): it stays, as if opened by hand. (The keyboard comes out, the
  * screen is low then, and the tool would go, and the field with it.) */
-function keep(e: FocusEvent): void {
+export function keep(e: Pick<FocusEvent, 'target'>): void {
   if (!typesText(e.target)) return;
-  const s = shown.peek();
-  if (s.track) trackOpen.value = true;
-  if (s.metronome) metroOpen.value = true;
+  // (that one only: a track panel beside it goes with its track)
+  if ((e.target as HTMLElement).closest('.metro')) metroOpen.value = true;
+  else if (shown.peek().track) trackOpen.value = true;
 }
 
 /** Something is heard, or could be seen, that has its buttons in the strip. */

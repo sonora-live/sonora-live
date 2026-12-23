@@ -30,6 +30,7 @@ import { drawStroke, drawText, INK_COLORS, type InkTool, type Stroke, type TextN
 import { InkGesture } from '../media/ink-gesture.ts';
 import { pixelRatio } from '../media/canvas-size.ts';
 import { newId } from '../app/chat.ts';
+import { typesText } from './keys.ts';
 import { HeldNote } from './Host.tsx';
 import { Recent } from './Library.tsx';
 import { isWhole, larger, pageWidth, smaller, type PageSize } from './score-size-core.ts';
@@ -209,13 +210,15 @@ export function ScoreView() {
   useLayoutEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    let across = 0;
+    let [across, down] = [0, 0];
     let tallest = 0;
     const ro = new ResizeObserver(() => {
-      // (a phone turned round, a window made wider: another screen. Lower only: a tool below, or the keyboard)
-      const now = document.documentElement.clientWidth;
-      if (now !== across) tallest = 0;
-      across = now;
+      // a phone turned round, a window made wider or lower: another screen. Not when the page alone is lower (a tool
+      // below it), nor when a tablet's keyboard comes out
+      const { clientWidth, clientHeight } = document.documentElement;
+      const keyboard = matchMedia('(pointer: coarse)').matches && typesText(document.activeElement);
+      if (clientWidth !== across || (clientHeight !== down && !keyboard)) tallest = 0;
+      [across, down] = [clientWidth, clientHeight];
       tallest = Math.max(tallest, el.clientHeight);
       setBox({ w: el.clientWidth, h: el.clientHeight, tallest });
     });

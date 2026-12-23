@@ -204,6 +204,43 @@ test('the lesson timer’s menu: on the screen, closed by Escape and by a tap el
   expect(w.y).toBeGreaterThan(m.y + m.height);
 });
 
+test('on a phone, what one has opened is not covered: neither by someone who knocks nor by a message', async ({
+  browser,
+}) => {
+  const a = await inLesson(browser, 'Clara', { width: 390, height: 664, timer: true });
+  const b = await inLesson(browser, 'Leo', { width: 1360 }, await codeOf(a));
+  await expect(a.locator('.tile video').first()).toBeVisible();
+  const c = await inLesson(browser, 'Max', { width: 1360 }, await codeOf(a));
+  const knock = a.getByTestId('knock');
+  await expect(knock).toBeVisible({ timeout: 20_000 });
+  /** what one meets in the middle of the top, the middle and the end of the open menu */
+  const free = (menu: string) =>
+    a.evaluate((menu) => {
+      const el = document.querySelector(menu)!;
+      const r = el.getBoundingClientRect();
+      return [r.top + 12, (r.top + r.bottom) / 2, r.bottom - 12].map((y) =>
+        el.contains(document.elementFromPoint((r.left + r.right) / 2, y)),
+      );
+    }, menu);
+  await a.getByTestId('lesson-timer').click();
+  expect(await free('.timer-menu')).toEqual([true, true, true]);
+  await a.keyboard.press('Escape');
+  await knock.getByRole('button', { name: 'Ignore' }).click();
+  // held sideways, a menu takes the whole height: a message waits until it is closed
+  await a.setViewportSize({ width: 740, height: 360 });
+  await expect(a.locator('.toast')).toHaveCount(0, { timeout: 20_000 });
+  await a.getByTestId('btn-sound').click();
+  await b.evaluate(() => (window as unknown as { sonora: { leave(): void } }).sonora.leave());
+  await a.waitForTimeout(6000);
+  expect(await free('.sound-menu')).toEqual([true, true, true]);
+  await expect(a.locator('.toast')).toHaveCount(0);
+  await a.keyboard.press('Escape');
+  await expect(a.locator('.toast', { hasText: 'Leo' })).toBeVisible();
+  // (and goes by itself, in its time)
+  await expect(a.locator('.toast', { hasText: 'Leo' })).toHaveCount(0, { timeout: 8000 });
+  await c.close();
+});
+
 test('one’s own picture does not follow the mouse once the button is up, when a menu took the release', async ({
   browser,
 }) => {

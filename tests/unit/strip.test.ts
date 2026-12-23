@@ -49,6 +49,24 @@ describe('a tool opened by hand', () => {
   );
 });
 
+describe('a tempo typed in a metronome someone else started', () => {
+  it(
+    'keeps the metronome, and not the panel of a track that is taken away',
+    inPage(() => {
+      const metronome = session.metronome.shared;
+      const track = session.backing.shared;
+      track.value = { ...track.value, id: 'etude' };
+      metronome.value = { ...metronome.value, running: true };
+      const field = { tagName: 'INPUT', type: 'number', closest: (what: string) => (what === '.metro' ? {} : null) };
+      strip.keep({ target: field as unknown as EventTarget });
+      track.value = { ...track.value, id: null };
+      metronome.value = { ...metronome.value, running: false };
+      expect(strip.shown.value).toMatchObject({ metronome: true, track: false });
+      strip.closeMusic();
+    }),
+  );
+});
+
 describe('the strip, once closed', () => {
   const metronome = (running: boolean) => {
     const { shared } = session.metronome;
