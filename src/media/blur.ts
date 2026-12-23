@@ -78,6 +78,16 @@ export async function setSystemBlur(track: MediaStreamTrack, on: boolean): Promi
 const canFilter = (): boolean =>
   typeof CanvasRenderingContext2D !== 'undefined' && 'filter' in CanvasRenderingContext2D.prototype;
 
+/** Has this browser WebGL? The segmentation needs it, and without it opens an alert of its own, in English, that stops
+ * the page until it is closed: MIDI, the chat, everything. (Graphics acceleration turned off, an old graphics card.) */
+function canDraw3d(): boolean {
+  const c = document.createElement('canvas');
+  const gl = c.getContext('webgl2') ?? c.getContext('webgl');
+  // (a browser allows only so many at a time)
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  return !!gl;
+}
+
 /** no frame for this long: not a slow device, but one that slept (a laptop closed for a moment) */
 const SLEPT_MS = 10_000;
 
@@ -132,13 +142,19 @@ export class Blurred {
 
   /** Blur `source` (loads the segmentation the first time). */
   static async create(source: MediaStreamTrack): Promise<Blurred> {
-    const b = new Blurred(source);
+    if (!canDraw3d()) throw new Error('no WebGL');
     const Seg = await loadLib();
+    const b = new Blurred(source);
     const seg = new Seg({ locateFile: (f) => FILES[f] ?? f });
-    seg.setOptions({ modelSelection: 1, selfieMode: false });
-    seg.onResults((r) => b.keepMask(r.segmentationMask));
-    await seg.initialize();
     b.seg = seg;
+    try {
+      seg.setOptions({ modelSelection: 1, selfieMode: false });
+      seg.onResults((r) => b.keepMask(r.segmentationMask));
+      await seg.initialize();
+    } catch (e) {
+      b.stop();
+      throw e;
+    }
     await b.video.play().catch(() => {});
     const fps = Math.min(30, source.getSettings().frameRate ?? 30);
     // a worker's timer: the picture keeps going while the tab is in the background

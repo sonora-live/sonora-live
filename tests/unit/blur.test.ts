@@ -13,24 +13,30 @@ let now = 0;
 /** how long the page is held by one mask, ms */
 let maskMs = 0;
 const page = Object.assign(new EventTarget(), { hidden: false, createElement: () => element() });
+/** what this browser's canvas can be drawn with */
+let draws = ['2d', 'webgl'];
 const anything = new Proxy({}, { get: () => () => {}, set: () => true });
 const element = () => ({
   width: 0,
   height: 0,
-  getContext: () => anything,
+  getContext: (kind: string) => (draws.includes(kind) ? anything : null),
   play: async () => {},
   readyState: 4,
   videoWidth: 640,
   videoHeight: 360,
 });
 
+/** how often the segmentation was started */
+let started = 0;
 class Segmentation {
   private done: (r: unknown) => void = () => {};
   setOptions() {}
   onResults(f: (r: unknown) => void) {
     this.done = f;
   }
-  async initialize() {}
+  async initialize() {
+    started++;
+  }
   async close() {}
   async send() {
     now += maskMs;
@@ -42,6 +48,8 @@ beforeEach(() => {
   now = 1000;
   maskMs = 10;
   page.hidden = false;
+  draws = ['2d', 'webgl'];
+  started = 0;
   vi.stubGlobal('window', { SelfieSegmentation: Segmentation });
   vi.stubGlobal('document', page);
   vi.stubGlobal('MediaStream', class {});
@@ -128,4 +136,10 @@ describe('the lesson comes first', () => {
     }
     expect(seen.gaveUp).toBeGreaterThan(0);
   });
+});
+
+it('without graphics acceleration it is not even tried (it would stop the whole page with an alert)', async () => {
+  draws = ['2d'];
+  await expect(blurred()).rejects.toThrow('no WebGL');
+  expect(started).toBe(0);
 });
