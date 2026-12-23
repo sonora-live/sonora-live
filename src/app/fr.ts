@@ -883,6 +883,7 @@ export const FR: Record<string, string> = spaced({
   'Headphones are best: a browser cannot take YouTube’s sound out of the microphone.':
     'Le casque est préférable : un navigateur ne peut pas retirer le son de YouTube du micro.',
   'Hide the video': 'Masquer la vidéo',
+  'Show the video': 'Afficher la vidéo',
   'Lesson length': 'Durée du cours',
   'Lesson time': 'Temps du cours',
   'Lesson timer': 'Minuteur du cours',

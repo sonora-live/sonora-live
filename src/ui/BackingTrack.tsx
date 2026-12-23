@@ -108,7 +108,8 @@ export function BackingPlayer() {
             <TvMinimalPlay /> YouTube
           </button>
         )}
-        {can && tr && (
+        {/* (also one that never came: whoever had it may be gone) */}
+        {can && (tr || s.id) && (
           <button
             class="icon-btn sm"
             onClick={() => b.remove()}

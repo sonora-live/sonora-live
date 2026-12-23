@@ -863,6 +863,7 @@ export const PT: Record<string, string> = {
   'Headphones are best: a browser cannot take YouTube’s sound out of the microphone.':
     'Melhor com fones: um navegador não consegue tirar o som do YouTube do microfone.',
   'Hide the video': 'Ocultar o vídeo',
+  'Show the video': 'Mostrar o vídeo',
   'Lesson length': 'Duração da aula',
   'Lesson time': 'Tempo de aula',
   'Lesson timer': 'Cronômetro da aula',

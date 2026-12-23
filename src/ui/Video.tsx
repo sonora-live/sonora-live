@@ -4,7 +4,7 @@
 
 import { computed, effect, signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { Pause, Play, TvMinimalPlay as Youtube, X } from 'lucide-preact';
+import { Eye, Pause, Play, TvMinimalPlay as Youtube, X } from 'lucide-preact';
 import { session } from '../app/session.ts';
 import { loadYouTube, YT_RATES, youtubeId, type WhyNot, type YtPlayer } from '../app/youtube.ts';
 import { clockOf } from '../media/backing-core.ts';
@@ -143,6 +143,11 @@ export function VideoControls() {
   }
   const dur = video.duration.value;
   const pos = video.position.value;
+  const closes = can
+    ? t('Close the video for everyone')
+    : videoHidden.value
+      ? t('Show the video')
+      : t('Hide the video');
   return (
     <div class="yt-ctl" data-testid="yt-controls">
       <Youtube size={17} class="track-ico" />
@@ -181,10 +186,10 @@ export function VideoControls() {
       <button
         class="icon-btn sm"
         onClick={() => (can ? video.close() : (videoHidden.value = !videoHidden.value))}
-        aria-label={can ? t('Close the video for everyone') : t('Hide the video')}
-        title={can ? t('Close the video for everyone') : t('Hide the video')}
+        aria-label={closes}
+        title={closes}
       >
-        <X size={16} />
+        {!can && videoHidden.value ? <Eye size={16} /> : <X size={16} />}
       </button>
       {/* on speakers only: the microphone hears the video and cannot take it out */}
       {session.listening.value === 'speakers' && (
