@@ -150,10 +150,13 @@ test('in a group with a score open, nobody’s picture lies over another’s nam
   const gaps = await a.evaluate(async () => {
     const { peers } = (window as unknown as Page_).sonora;
     const [leo] = peers.value;
-    peers.value = [leo, ...['b', 'c', 'd', 'e'].map((id) => ({ ...leo, id }))];
-    await new Promise((r) => setTimeout(r, 100));
-    const tiles = [...document.querySelectorAll('.tiles .tile')].map((t) => t.getBoundingClientRect());
-    return tiles.slice(1).map((t, i) => t.top - tiles[i].bottom);
+    for (;;) {
+      peers.value = [leo, ...['b', 'c', 'd', 'e'].map((id) => ({ ...leo, id }))];
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+      const tiles = [...document.querySelectorAll('.tiles .tile')].map((t) => t.getBoundingClientRect());
+      // (what is measured of Leo meanwhile puts the real list back: once more)
+      if (tiles.length > 4) return tiles.slice(1).map((t, i) => t.top - tiles[i].bottom);
+    }
   });
   expect(gaps.length).toBeGreaterThanOrEqual(4);
   expect(Math.min(...gaps)).toBeGreaterThan(0);

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Settings } from '../../src/app/settings.ts';
 import { App, type Visitor } from './support/app.ts';
 import { audioGlobals, FakeContext } from './support/audio.ts';
-import { pass } from './support/pages.ts';
+import { pass, seeded } from './support/pages.ts';
 
 afterEach(() => App.over());
 
@@ -215,4 +215,105 @@ describe('the phone is there first, before the next lesson', () => {
     await app.until(() => ben.sees('Cleo', 'Ana', 'Ana') && cleo.sees('Ben', 'Ana', 'Ana'), 30_000);
     expect(ana.session.policy.peek().limit).toBe(3);
   });
+});
+
+// (SEQUENCES=500 FROM=1000 for more of them, and others)
+describe('three people and a phone: anything, in any order, several things at a time', () => {
+  const NAMES = ['Ana', 'Ben', 'Cleo'];
+  const from = Number(process.env.FROM ?? 1);
+  for (let seed = from; seed < from + Number(process.env.SEQUENCES ?? 8); seed++)
+    it(`sequence ${seed}`, { timeout: 60_000 }, async () => {
+      const app = new App(seed);
+      const random = seeded(seed * 7919);
+      const upTo = (n: number) => Math.floor(random() * n);
+      app.brokers.latency = 20 + upTo(150);
+      app.paths.latency = 10 + upTo(100);
+      const settings = { roomLimit: NAMES.length };
+      const { code } = await app.enter(NAMES[0], '', settings);
+      for (const name of NAMES.slice(1)) {
+        await pass(upTo(3000));
+        await app.enter(name, code, settings);
+      }
+      const people = NAMES.map((n) => app.people.get(n)!);
+      const owner = people[upTo(3)];
+      await pass(upTo(6000));
+      const phone = await app.phone('Phone', owner);
+      await pass(upTo(6000));
+      /** the phone was told that its owner has left */
+      let left = false;
+      /** what begins, and how it ends a while later */
+      const away: [string, (v: Visitor) => () => unknown][] = [
+        ['closes the page', (v) => (v.close(random() < 0.5), () => v.load())],
+        [
+          'leaves',
+          (v) => {
+            if (v === phone) return () => {};
+            left ||= v === owner;
+            v.do((s) => s.leave());
+            return async () => {
+              v.comeBack();
+              // (join is pressed before anything else happens to the page)
+              await pass(1000);
+            };
+          },
+        ],
+        ['sleeps', (v) => (v.hide(), v.page.sleep(), () => (v.page.wake(), v.back()))],
+        ['is offline', (v) => ((v.page.online = false), () => ((v.page.online = true), v.tell('window', 'online')))],
+      ];
+      const things: [string, (v: Visitor) => unknown][] = [
+        ['reloads', (v) => v.reload(random() < 0.5)],
+        ['changes networks', (v) => (app.paths.move(v.page), app.brokers.lose(v.page))],
+        ['gives up a connection', (v) => app.paths.giveUp(v.page, people[upTo(3)].page)],
+      ];
+      const ends = new Map<Visitor, { at: number; end: () => unknown }>();
+      const wait = async (ms: number) => {
+        for (let t = 0; t < ms; t += 200) {
+          await pass(200);
+          for (const [v, e] of [...ends])
+            if (Date.now() >= e.at) {
+              ends.delete(v);
+              app.log('***', v.name, 'is back');
+              await e.end();
+            }
+        }
+      };
+      for (let i = 0; i < 14; i++) {
+        const v = [...people, phone][upTo(4)];
+        if (!ends.has(v)) {
+          const [what, begins] = random() < 0.6 ? away[upTo(away.length)] : things[upTo(things.length)];
+          app.log('***', v.name, what);
+          const end = begins(v);
+          if (typeof end === 'function')
+            ends.set(v, { at: Date.now() + upTo(random() < 0.7 ? 15_000 : 90_000), end: end as () => unknown });
+          else await end;
+        }
+        await wait(upTo(5000));
+      }
+      while (ends.size) await wait(500);
+      app.log('*** quiet');
+      const stopped = () => phone.session.camState.peek() === 'stopped';
+      const whole = () => {
+        const here = [...people, ...(stopped() ? [] : [phone])];
+        return here.every((v) => {
+          const seen = v.session.peers.peek();
+          return seen.length === here.length - 1 && seen.every((p) => p.link === 'connected' && p.remote);
+        });
+      };
+      await app.until(whole, 90_000);
+      await pass(25_000);
+      expect(whole(), app.describe()).toBe(true);
+      // the room is one of the three, with the rules it was opened with
+      const rules = people.map((v) => v.session.policy.peek());
+      expect(new Set(rules.map((r) => `${r.host} ${r.limit}`)).size, app.describe()).toBe(1);
+      expect([people.some((v) => v.session.selfId === rules[0].host), rules[0].limit], app.describe()).toEqual([
+        true,
+        3,
+      ]);
+      // the phone films for all of them, unless its owner said that they were leaving
+      if (stopped()) expect(left, app.describe()).toBe(true);
+      else {
+        expect(phone.session.camState.peek(), app.describe()).toBe('live');
+        expect(people.map((v) => picture(app, v, phone))).toEqual(['filmed', 'filmed', 'filmed']);
+      }
+    });
 });
