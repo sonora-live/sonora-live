@@ -372,6 +372,8 @@ export class LocalMedia {
       this.lastTry = false;
       this.mic.value = { is: 'open', mic: was, silent: false };
       this.lookSilent();
+      // (someone may have begun to listen meanwhile: the tuner)
+      this.handOut();
       return next;
     }
     this.setMic(next);
@@ -673,12 +675,21 @@ export class LocalMedia {
     document.addEventListener('visibilitychange', again);
     navigator.mediaDevices?.addEventListener?.('devicechange', () => {
       again();
-      const m = this.mic.peek();
-      if (m.is !== 'open' || !m.mic.fallback) return;
-      void listDevices().then(({ mics }) => {
-        if (mics.some((d) => d.deviceId === this.micId)) void this.settle(true);
-      });
+      void this.lookForOurs();
     });
+  }
+
+  /** The microphone chosen, not there when it was asked for, may be plugged in now. Looked at in the queue: what is
+   * being opened at this moment may be the one that stands in for it (a loose cable, back within the second). */
+  private async lookForOurs(): Promise<void> {
+    await this.run(async () => {});
+    const missing = () => {
+      const m = this.mic.peek();
+      return m.is === 'open' ? m.mic.fallback : m.is === 'lost' && m.why === 'none';
+    };
+    if (!missing()) return;
+    const { mics } = await listDevices();
+    if (missing() && mics.some((d) => d.deviceId === this.micId)) void this.settle(true);
   }
 
   /** It opened and ended at once, for the third time in a row: not to be had now (never an endless loop). */

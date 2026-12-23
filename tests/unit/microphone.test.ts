@@ -387,3 +387,58 @@ describe('the sound check on a phone', () => {
     expect(cancelled(ana)).toEqual([true, false]);
   });
 });
+
+describe('the interface', () => {
+  /** As browsers do: a microphone that is not there is refused at once, one that is takes a while to open. */
+  const opensIn = (v: Visitor, ms: number) => {
+    const devices = v.page.run(() => navigator.mediaDevices);
+    const real = devices.getUserMedia;
+    devices.getUserMedia = async (want) => {
+      const { exact } = ((want?.audio as MediaTrackConstraints)?.deviceId ?? {}) as { exact?: string };
+      if (exact && !v.tab.mics.some((m) => m.deviceId === exact))
+        throw new DOMException('gone', 'OverconstrainedError');
+      await new Promise((r) => setTimeout(r, ms));
+      return real(want);
+    };
+  };
+
+  it.each([300, 1000])('on a loose cable, back after %i ms: heard again, not the laptop beside it', async (gone) => {
+    const { ana, tab } = await alone({ micId: 'interface' }, { mics: [LAPTOP, INTERFACE], mediaMs: 0 });
+    opensIn(ana, 400);
+    const [track] = tab.open;
+    tab.devices(ana.page, (t) => t.mics.pop());
+    ana.page.run(() => track.end());
+    await pass(gone);
+    tab.devices(ana.page, (t) => t.mics.push(INTERFACE));
+    await pass(5000);
+    expect(names(ana)).toEqual(['Interface']);
+  });
+
+  it('plugged in while the browser asks for the microphone: it is the one that is taken', async () => {
+    const app = new App();
+    audioGlobals();
+    const ana = await app.open(
+      'Ana',
+      '',
+      { calibration: KNOWN, micId: 'interface' },
+      { AudioContext: FakeContext, mics: [LAPTOP], mediaMs: 0 },
+    );
+    ana.do((s) => s.media.stopAll());
+    opensIn(ana, 8000);
+    void ana.do((s) => s.media.start({ mode: 'pure', micId: 'interface', camId: '', quality: 'hd', wantVideo: false }));
+    await pass(5000);
+    ana.tab.devices(ana.page, (t) => t.mics.push(INTERFACE));
+    await pass(30_000);
+    expect(names(ana)).toEqual(['Interface']);
+  });
+});
+
+it('the tuner, opened while another microphone is tried that cannot be had: it hears the one that stays', async () => {
+  const { ana } = await alone({}, { mics: [LAPTOP, { ...INTERFACE, busy: true }], mediaMs: 1000 });
+  void ana.do((s) => s.media.setMicrophone('interface'));
+  await pass(300);
+  let heard: MediaStreamTrack | null = null;
+  ana.do((s) => s.media.listen((t) => (heard = t)));
+  await pass(10_000);
+  expect((heard as MediaStreamTrack | null)?.readyState).toBe('live');
+});
