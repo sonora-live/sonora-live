@@ -88,7 +88,8 @@ export class MidiDevices {
   });
   /** the Bluetooth chooser is open, or the instrument chosen there is connecting (the one in use still is) */
   readonly bleBusy = signal(false);
-  onMessage: (m: number[]) => void = () => {};
+  /** (`at`: when it reached the computer, by the browser's clock, where it says so) */
+  onMessage: (m: number[], at?: number) => void = () => {};
   /** the instrument in use appeared or went away by itself */
   onPresence: (present: boolean, name: string) => void = () => {};
   /** it, or one of its two directions, goes away (unplugged, switched off, another one picked): still wired if it is */
@@ -203,7 +204,7 @@ export class MidiDevices {
       if (was.input) was.input.onmidimessage = null;
       if (is.input)
         is.input.onmidimessage = (e) => {
-          if (e.data?.length) this.onMessage(Array.from(e.data));
+          if (e.data?.length) this.onMessage(Array.from(e.data), e.timeStamp || undefined);
         };
     }
     if (is.output && was.output !== is.output) void is.output.open?.().catch(() => {});

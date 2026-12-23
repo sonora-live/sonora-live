@@ -96,6 +96,20 @@ describe('echo filter', () => {
     expect(f.isEcho([0x90, 60, 80], 500)).toBe(false);
   });
 
+  it('knows it also when the page stood still meanwhile, and saw it late', () => {
+    const f = new EchoFilter();
+    f.sent([0x90, 60, 80], 0);
+    f.sent([0x90, 64, 80], 400);
+    expect(f.isEcho([0x90, 60, 80], 410, 6)).toBe(true);
+    // (without the time of its arrival: this instrument is known to echo by now)
+    expect(f.isEcho([0x90, 64, 80], 650)).toBe(true);
+    // a real one, played long after, is no echo, whenever it is seen
+    f.sent([0x90, 67, 80], 1000);
+    expect(f.isEcho([0x90, 67, 80], 1700, 1690)).toBe(false);
+    // nor is one played before
+    expect(f.isEcho([0x90, 67, 80], 1700, 990)).toBe(false);
+  });
+
   it('forgets on reset (another instrument)', () => {
     const f = new EchoFilter();
     f.sent([0x90, 62, 77], 0);

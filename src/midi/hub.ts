@@ -66,7 +66,7 @@ export class MidiHub {
 
   constructor() {
     this.sender = new MidiSender((p) => this.broadcast(p));
-    this.devices.onMessage = (m) => this.fromInstrument(m);
+    this.devices.onMessage = (m, at) => this.fromInstrument(m, at);
     this.devices.onGone = () => {
       this.releaseLocal();
       // the others' notes it was sounding: released while it is still wired (a switch), forgotten if it is gone
@@ -141,13 +141,13 @@ export class MidiHub {
     });
   }
 
-  private fromInstrument(m: number[]): void {
+  private fromInstrument(m: number[], at?: number): void {
     if (!forwardable(m)) return;
     const type = m[0] & 0xf0;
     const release = type === 0x80 || (type === 0x90 && m[2] === 0);
     // the player's own release of a key they hold always goes through
     const heldHere = release && this.local.notes[(m[0] & 15) * 128 + m[1]] > 0;
-    if (!heldHere && this.echo.isEcho(m)) return;
+    if (!heldHere && this.echo.isEcho(m, performance.now(), at)) return;
     this.played(m);
   }
 

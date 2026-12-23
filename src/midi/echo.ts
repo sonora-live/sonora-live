@@ -3,7 +3,12 @@
 // would send the teacher's own notes back to the teacher. Every message written to the output is remembered for a
 // moment, and the same message coming back from the input in that window is dropped.
 
+/** an echo is back within this; and within this once the instrument has shown that it echoes (over Bluetooth, on a page
+ * that is busy) */
 export const ECHO_WINDOW_MS = 120;
+export const KNOWN_ECHO_MS = 300;
+/** what was sent is remembered for as long as the page may stand still */
+const KEPT_MS = 3000;
 
 function key(m: ArrayLike<number>): number {
   let type = m[0] & 0xf0;
@@ -33,13 +38,19 @@ export class EchoFilter {
     if (this.recent.length > 512) this.recent.shift();
   }
 
-  /** `m` came from the instrument: is it the echo of something we sent it? */
-  isEcho(m: ArrayLike<number>, now = performance.now()): boolean {
+  /**
+   * `m` came from the instrument: is it the echo of something we sent it? `at`: when it reached the computer, as far as
+   * the browser says. A page that stands still for a moment sees it later than that, and sent the teacher's note back to
+   * the teacher.
+   */
+  isEcho(m: ArrayLike<number>, now = performance.now(), at = now): boolean {
     this.prune(now);
     const noteOn = (m[0] & 0xf0) === 0x90 && (m[2] ?? 0) > 0;
     if (!noteOn && !this.echoes) return false;
     const k = key(m);
-    const i = this.recent.findIndex((r) => r.k === k);
+    const most = this.echoes ? KNOWN_ECHO_MS : ECHO_WINDOW_MS;
+    // (either will do: some drivers' clocks are not ours)
+    const i = this.recent.findIndex((r) => r.k === k && (now - r.t <= most || (at >= r.t && at - r.t <= most)));
     if (i < 0) return false;
     this.recent.splice(i, 1);
     if (noteOn) this.echoes = true;
@@ -53,6 +64,6 @@ export class EchoFilter {
   }
 
   private prune(now: number): void {
-    while (this.recent.length && now - this.recent[0].t > ECHO_WINDOW_MS) this.recent.shift();
+    while (this.recent.length && now - this.recent[0].t > KEPT_MS) this.recent.shift();
   }
 }

@@ -18,7 +18,9 @@ export function fakeMidiScript(name: string, thru = false): string {
       send(data) {
         const m = Array.from(data);
         window.__midiOut.push(m);
-        if (THRU) setTimeout(() => input.onmidimessage && input.onmidimessage({ data: new Uint8Array(m) }), 5);
+        // (5 ms later it is at the computer, however busy the page is)
+        const timeStamp = performance.now() + 5;
+        if (THRU) setTimeout(() => input.onmidimessage && input.onmidimessage({ data: new Uint8Array(m), timeStamp }), 5);
       },
       clear() {}, addEventListener() {}, removeEventListener() {}, open() { return Promise.resolve(this); }, close() { return Promise.resolve(this); },
     };
