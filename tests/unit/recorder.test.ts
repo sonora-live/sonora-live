@@ -814,6 +814,46 @@ describe('room on the device', () => {
     expect(folders().size).toBe(2);
   });
 
+  it('is not made of yesterday’s interrupted recording, saved a moment ago', async () => {
+    const { rec } = await tab();
+    await rec.start();
+    await wait(3000);
+    crash();
+    vi.setSystemTime(Date.now() + 86400_000);
+    const next = await tab();
+    await next.rec.refresh();
+    const [saved] = next.rec.kept.value;
+    await next.rec.save(saved);
+    h.left = 1e8;
+    await next.rec.start();
+    await wait(1000);
+    expect([...folders().keys()]).toContain(saved.id);
+  });
+
+  it('an interrupted recording found after the summer holidays, and saved: it stays another two weeks', async () => {
+    const { rec } = await tab();
+    await rec.start();
+    await wait(3000);
+    crash();
+    vi.setSystemTime(Date.now() + 60 * 86400_000);
+    const next = await tab();
+    await next.rec.refresh();
+    await next.rec.save(next.rec.kept.value[0]);
+    expect(h.saved).toHaveLength(1);
+    // (the browser may still be copying the file from it)
+    expect(next.rec.kept.value.map((k) => k.saved)).toEqual([true]);
+    expect(folders().size).toBe(1);
+    // saved once more in between: from then on
+    vi.setSystemTime(Date.now() + 10 * 86400_000);
+    await next.rec.save(next.rec.kept.value[0]);
+    vi.setSystemTime(Date.now() + 10 * 86400_000);
+    await next.rec.refresh();
+    expect(folders().size).toBe(1);
+    vi.setSystemTime(Date.now() + 5 * 86400_000);
+    await next.rec.refresh();
+    expect(folders().size).toBe(0);
+  });
+
   it('spare copies go after two weeks, interrupted recordings stay', async () => {
     const { rec } = await tab();
     await recorded(rec);

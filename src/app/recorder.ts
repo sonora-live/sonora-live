@@ -20,6 +20,7 @@ import {
   markDone,
   removable,
   removeRecording,
+  savedAt,
   storageLeft,
   type Kept,
   type RecMeta,
@@ -284,8 +285,9 @@ export class Recorder {
         log('recording without sound', meta.mime);
       }
       download(blob, fileName(meta));
-      // (from here on it is a spare copy; if that cannot be noted, it is offered again)
-      if (!meta.done) await markDone(meta, duration).catch((e) => log('recording: not noted as saved', e));
+      // (from here on it is a spare copy, for two weeks more: the browser may still be copying the file from it. If that
+      // cannot be noted, it is offered again)
+      await markDone(meta, duration).catch((e) => log('recording: not noted as saved', e));
       return true;
     } catch (e) {
       log('recording could not be saved', e);
@@ -316,7 +318,7 @@ export class Recorder {
     await this.refresh();
   }
 
-  /** What is on this device (spare copies older than two weeks go). */
+  /** What is on this device (spare copies go two weeks after they were saved). */
   refresh(): Promise<void> {
     this.reading = this.reading.then(() => this.read()).catch((e) => log('recordings: storage unavailable', e));
     return this.reading;
@@ -327,7 +329,7 @@ export class Recorder {
     const old = Date.now() - SAVED_DAYS * 86400_000;
     const list: Kept[] = [];
     for (const k of await listRecordings(live)) {
-      if (!k.saved || k.head.started >= old) list.push(k);
+      if (!k.saved || savedAt(k) >= old) list.push(k);
       else for (const m of k.files) await removeRecording(m.id);
     }
     this.kept.value = list;

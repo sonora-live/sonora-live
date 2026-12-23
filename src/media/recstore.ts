@@ -21,8 +21,9 @@ export interface RecMeta {
   kind: 'lesson' | 'voice';
   /** whose sound, for a voice */
   name?: string;
-  /** it was given to the browser as a file */
+  /** it was given to the browser as a file, and when that was, the last time (ms since 1970; not of older ones) */
   done: boolean;
+  savedAt?: number;
   /** how long, when known (ms): noted as it goes, exact once `ended` */
   durationMs?: number;
   /** it was stopped properly */
@@ -340,7 +341,7 @@ export async function assemble(meta: RecMeta): Promise<{ blob: Blob; pieces: num
 
 /** Given to the browser as a file, as far as it goes. */
 export async function markDone(meta: RecMeta, durationMs: number): Promise<void> {
-  await placeOf(meta.id).saveMeta({ ...meta, done: true, durationMs });
+  await placeOf(meta.id).saveMeta({ ...meta, done: true, savedAt: Date.now(), durationMs });
 }
 
 export async function removeRecording(id: string): Promise<void> {
@@ -412,6 +413,10 @@ export function grouped(files: RecMeta[]): Kept[] {
     .sort((a, b) => b.head.started - a.head.started);
 }
 
+/** When it was last saved as files (ms since 1970): it is a spare copy since then, however old the lesson is. */
+export const savedAt = (k: Kept): number =>
+  Math.max(...k.files.map((m) => m.savedAt ?? m.started + (m.durationMs ?? 0)));
+
 /** a recording saved a moment ago: its file may still be being written, or not be what was wanted */
 const FRESH_MS = 10 * 60_000;
 
@@ -419,7 +424,7 @@ const FRESH_MS = 10 * 60_000;
 export function removable(kept: Kept[], now: number): Kept[] {
   return kept
     .filter((k) => k.saved && !k.files.some((m) => m.full))
-    .filter((k) => now - k.head.started - (k.head.durationMs ?? 0) > FRESH_MS)
+    .filter((k) => now - savedAt(k) > FRESH_MS)
     .sort((a, b) => a.head.started - b.head.started);
 }
 
