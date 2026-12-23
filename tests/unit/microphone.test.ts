@@ -208,6 +208,26 @@ describe('the app’s own echo cancelling on a phone', () => {
     expect(media.sentAudio.peek()).toMatchObject({ readyState: 'live', label: 'processed' });
   });
 
+  it('headphones pulled out of a phone, which does not name them: it is told to learn the echo afresh', async () => {
+    const { ana, tab } = await alone({}, { ...PHONE });
+    const again = () =>
+      FakeContext.nodes
+        .filter((n) => n.kind === 'sonora-aec')
+        .flatMap((n) => n.told.filter((m) => 'again' in Object(m)));
+    await until(() => cancelled(ana)[0] === false);
+    expect(again()).toHaveLength(0);
+    // (a camera is plugged in: nothing to do with the sound)
+    tab.devices(ana.page, () => {});
+    await pass(1000);
+    expect(again()).toHaveLength(0);
+    tab.devices(ana.page, (t) => t.mics.push({ deviceId: 'wired', label: 'Wired headset' }));
+    await pass(1000);
+    expect(again()).toHaveLength(1);
+    tab.devices(ana.page, (t) => t.mics.pop());
+    await pass(1000);
+    expect(again()).toHaveLength(2);
+  });
+
   it('another app is looked at for a minute: the others go on hearing the piano', async () => {
     const { ana, media, tab } = await alone({}, { ...PHONE });
     expect(cancelled(ana)).toEqual([false]);

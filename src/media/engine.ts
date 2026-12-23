@@ -459,6 +459,11 @@ class AudioEngine {
     c?.level?.port.postMessage({ far: on });
   }
 
+  /** The sound may reach the microphone by another way from now on: the canceller learns it afresh. */
+  anotherWay(): void {
+    this.chain?.aec?.port.postMessage({ again: true });
+  }
+
   /** The automatic level on the microphone's frames, in a worker. */
   private frameChain(track: MediaStreamTrack, want: MicChain): MediaStreamTrack {
     const input = track.clone();

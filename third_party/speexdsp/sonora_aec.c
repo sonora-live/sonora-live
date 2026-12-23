@@ -68,13 +68,14 @@ static float mic[2 * 1024], ref[1024], out[2 * 1024];
 /* the caller's buffers, planar (channel after channel), in -1..1 */
 static float io_mic[2 * 1024], io_ref[1024], io_out[2 * 1024];
 
-/* aec_levels(): the seven numbers of speex_echo_levels(), then the power in each band of the microphone, then of the
- * reference, over the last two frames. The bands: about 190 Hz each at the bottom (at 48 kHz), wider and wider above. */
+/* aec_levels(): the seven numbers of speex_echo_levels(), then the power in each band of the microphone (all its channels
+ * together: on an audio interface it may be on the right one alone), then of the reference, over the last two frames.
+ * The bands: about 190 Hz each at the bottom (at 48 kHz), wider and wider above. */
 #define BANDS 13
 static const int edge[BANDS + 1] = {1, 2, 3, 4, 5, 7, 9, 12, 16, 21, 28, 37, 49, 65};
 static float levels[7 + 2 * BANDS];
 /* the microphone's last two frames, their window, and room to work */
-static float last[2 * 1024], hann[2 * 1024], wave[2 * 1024], spec[2 * 1024];
+static float last[2][2 * 1024], hann[2 * 1024], wave[2 * 1024], spec[2 * 1024];
 static void *fft;
 
 /* New state (drops the previous one). frame_size: samples per frame (≤1024); tail: filter length in samples. */
@@ -88,7 +89,7 @@ int aec_init(int frame_size, int tail, int nmic, int rate) {
   fft = spx_fft_init(2 * frame);
   for (int i = 0; i < 2 * frame; i++) {
     hann[i] = .5 - .5 * cos(6.283185307179586 * i / (2 * frame));
-    last[i] = 0;
+    last[0][i] = last[1][i] = 0;
   }
   return 1;
 }
@@ -126,25 +127,33 @@ static void measure(void) {
   const float scale = 8.f * size / 3.f;
   const float *in = speex_echo_near(st), *X = speex_echo_far(st), *e = speex_echo_levels(st);
   float *near = levels + 7, *far = levels + 7 + BANDS;
-  int i, b;
+  int i, b, c;
   for (i = 0; i < 7; i++) levels[i] = e[i];
-  for (i = 0; i < frame; i++) {
-    last[i] = last[i + frame];
-    last[i + frame] = in[i];
-  }
-  for (i = 0; i < size; i++) wave[i] = last[i] * hann[i];
-  spx_fft(fft, wave, spec);
   /* packed: the constant term, then real and imaginary parts, then the highest term (neither end is used alone) */
+  for (b = 0; b < BANDS; b++) near[b] = 0;
+  for (c = 0; c < channels; c++) {
+    float *l = last[c];
+    for (i = 0; i < frame; i++) {
+      l[i] = l[i + frame];
+      l[i + frame] = in[c * frame + i];
+    }
+    for (i = 0; i < size; i++) wave[i] = l[i] * hann[i];
+    spx_fft(fft, wave, spec);
+    for (b = 0; b < BANDS; b++) {
+      float n = 0;
+      for (i = edge[b]; i < edge[b + 1] && i < frame; i++)
+        n += spec[2 * i - 1] * spec[2 * i - 1] + spec[2 * i] * spec[2 * i];
+      near[b] += n * scale;
+    }
+  }
   for (b = 0; b < BANDS; b++) {
-    float n = 0, f = 0;
+    float f = 0;
     for (i = edge[b]; i < edge[b + 1] && i < frame; i++) {
       const float *x = X + 2 * i - 1;
-      n += spec[2 * i - 1] * spec[2 * i - 1] + spec[2 * i] * spec[2 * i];
       const float re = .5f * x[0] - .25f * ((i > 1 ? x[-2] : X[0]) + (i < frame - 1 ? x[2] : X[size - 1]));
       const float im = .5f * x[1] - .25f * ((i > 1 ? x[-1] : 0) + (i < frame - 1 ? x[3] : 0));
       f += re * re + im * im;
     }
-    near[b] = n * scale;
     far[b] = f * scale;
   }
 }

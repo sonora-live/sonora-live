@@ -10,7 +10,7 @@ depth: [README.md](README.md). How to report and contribute: [CONTRIBUTING.md](C
 npm ci
 npm run dev                  # http://localhost:5173; two tabs with ?relay=local meet without internet
 npm run typecheck            # seconds
-npm test                     # unit tests (Vitest), about ten seconds
+npm test                     # unit tests (Vitest), about a minute (without the echo canceller's: --exclude '**/aec-*')
 npx vitest run tests/unit/hub.test.ts          # one file
 npx prettier --write <files you changed>       # not README.md (its tables are laid out by hand)
 npm run e2e -- --project chromium --trace off  # real browsers, real WebRTC: 6 minutes; -g "part of a title" for one

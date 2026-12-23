@@ -814,6 +814,7 @@ EXPORT void speex_echo_cancellation(SpeexEchoState *st, const float *in, const f
    }
 
    Sff = 0;
+   st->level[3] = st->level[4] = st->level[5] = 0; /* Sonora Live */
    for (chan = 0; chan < C; chan++)
    {
 #ifdef TWO_PATH
@@ -838,32 +839,31 @@ EXPORT void speex_echo_cancellation(SpeexEchoState *st, const float *in, const f
          st->e[chan*N+i] = SUB16(st->input[chan*st->frame_size+i], st->e[chan*N+i+st->frame_size]);
       Sff += mdf_inner_prod(st->e+chan*N, st->e+chan*N, st->frame_size);
       /* Sonora Live */
-      if (chan == 0)
       {
-         float dy = 0, yy = 0;
+         const float *d = st->input+chan*st->frame_size, *e = st->e+chan*N;
+         float dy = 0, yy = 0, rr = 0;
          for (i=0;i<st->frame_size;i++)
          {
-            float y = st->input[i] - st->e[i];
-            dy += st->input[i]*y;
+            float y = d[i] - e[i];
+            dy += d[i]*y;
             yy += y*y;
          }
-         st->level[2] = Sff;
-         st->level[3] = dy;
-         st->level[4] = yy;
          /* and the copy on trial */
-         spectral_mul_accum16(st->X, st->proof, st->trial, N, M*K);
+         spectral_mul_accum16(st->X, st->proof+chan*N*K*M, st->trial, N, M*K);
          spx_ifft(st->fft_table, st->trial, st->trial+N);
-         yy = 0;
          for (i=0;i<st->frame_size;i++)
          {
-            float r = st->input[i] - st->trial[N+i+st->frame_size];
-            yy += r*r;
+            float r = d[i] - st->trial[N+i+st->frame_size];
+            rr += r*r;
          }
-         st->level[5] = yy;
+         st->level[3] += dy;
+         st->level[4] += yy;
+         st->level[5] += rr;
       }
 #endif
    }
 
+   st->level[2] = Sff; /* Sonora Live */
    st->swapped = 0; /* Sonora Live */
    st->louder = 1;
 
@@ -949,9 +949,8 @@ EXPORT void speex_echo_cancellation(SpeexEchoState *st, const float *in, const f
       for (i=0;i<st->frame_size;i++)
          st->e[chan*N+i] = SUB16(st->input[chan*st->frame_size+i], st->y[chan*N+i+st->frame_size]);
       See += mdf_inner_prod(st->e+chan*N, st->e+chan*N, st->frame_size);
-      if (chan == 0)
-         st->level[1] = See; /* Sonora Live */
    }
+   st->level[1] = See; /* Sonora Live */
 #endif
 
 #ifndef TWO_PATH
@@ -1067,8 +1066,6 @@ EXPORT void speex_echo_cancellation(SpeexEchoState *st, const float *in, const f
       Sey += mdf_inner_prod(st->e+chan*N+st->frame_size, st->y+chan*N+st->frame_size, st->frame_size);
       Syy += mdf_inner_prod(st->y+chan*N+st->frame_size, st->y+chan*N+st->frame_size, st->frame_size);
       Sdd += mdf_inner_prod(st->input+chan*st->frame_size, st->input+chan*st->frame_size, st->frame_size);
-      if (chan == 0)
-         st->level[0] = Sdd; /* Sonora Live */
 
       /* Convert error to frequency domain */
       spx_fft(st->fft_table, st->e+chan*N, st->E+chan*N);
@@ -1081,6 +1078,8 @@ EXPORT void speex_echo_cancellation(SpeexEchoState *st, const float *in, const f
       power_spectrum_accum(st->Y+chan*N, st->Yf, N);
 
    }
+
+   st->level[0] = Sdd; /* Sonora Live */
 
    /*printf ("%f %f %f %f\n", Sff, See, Syy, Sdd, st->update_cond);*/
 
@@ -1396,11 +1395,11 @@ void speex_echo_louder(SpeexEchoState *st, float louder)
    st->louder *= louder;
 }
 
-/* Sonora Live: energies in the last frame, of the first microphone channel (pre-emphasized): the microphone (d), what the
+/* Sonora Live: energies in the last frame, of all microphone channels together (pre-emphasized): the microphone (d), what the
    free filter leaves of it, what the filter in use leaves of it, and with y the echo as the filter in use has it: d*y,
    y*y; what the copy on trial leaves of it. And not 0 when the free filter is the one in use from now on. */
 const float *speex_echo_levels(SpeexEchoState *st) { return st->level; }
-/* Sonora Live: the last frame of the first microphone channel (pre-emphasized), and the spectrum of the last two frames of
+/* Sonora Live: the last frame of each microphone channel (pre-emphasized), and the spectrum of the last two frames of
    the far end (likewise). */
 const float *speex_echo_near(SpeexEchoState *st) { return st->input; }
 const float *speex_echo_far(SpeexEchoState *st) { return st->X; }

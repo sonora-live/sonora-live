@@ -610,13 +610,20 @@ export class LocalMedia {
   }
 
   private outputLook = 0;
+  /** the devices sound can take at the last look, and the output chosen among them */
+  private way = '';
 
   /** Which outputs there are, and are those headphones? (Again after permission, a device plugged in or out.) */
   async checkOutput(): Promise<void> {
     const look = ++this.outputLook;
-    const { speakers } = await listDevices();
+    const { mics, speakers } = await listDevices();
     // (a later look has the later answer, whichever arrives first)
     if (look !== this.outputLook) return;
+    // headphones pulled out: the echo is there from one moment to the next, and the app's canceller has just learned
+    // that there is none. (Where a browser does not name the outputs, the headset's microphone says so)
+    const way = [...mics, ...speakers].map((d) => `${d.deviceId} ${d.label}`).join('\n') + this.output.peek();
+    if (this.way && way !== this.way) engine.anotherWay();
+    this.way = way;
     this.outputs.value = speakers;
     const out =
       speakers.find((d) => d.deviceId === this.output.peek()) ??

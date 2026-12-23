@@ -48,8 +48,9 @@ class AecProcessor extends AudioWorkletProcessor {
     } catch (e) {
       this.fail(e);
     }
-    this.port.onmessage = (ev: MessageEvent<{ stop?: boolean }>) => {
+    this.port.onmessage = (ev: MessageEvent<{ stop?: boolean; again?: boolean }>) => {
       if (ev.data?.stop) this.alive = false;
+      if (ev.data?.again) for (const s of this.stages) s.again();
     };
   }
 
