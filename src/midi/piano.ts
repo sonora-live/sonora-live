@@ -268,16 +268,19 @@ export class Piano {
     const gain = velocityGain(vel);
     // very soft playing is also darker
     const cutoff = vel < 56 ? 900 + Math.pow(vel / 56, 1.6) * 9000 : pedals.soft ? 6500 : 0;
-    let played = false;
-    for (const { layer, gain: lg } of layersFor(vel)) {
+    // Between two layers both are played, each a little softer. Where one stands in for the other (a phone loads one only)
+    // it is the same recording twice, which would add up to more than was meant: it is played once.
+    const picks = new Map<AudioBuffer, { offset: number; sample: number; share: number }>();
+    for (const { layer, gain: share } of layersFor(vel)) {
       const pick = this.pickBuffer(layer, note);
-      if (!pick) continue;
-      played = true;
+      if (pick) picks.set(pick.buf, { ...pick, share: Math.hypot(share, picks.get(pick.buf)?.share ?? 0) });
+    }
+    for (const [buf, pick] of picks) {
       const src = ctx.createBufferSource();
-      src.buffer = pick.buf;
+      src.buffer = buf;
       src.playbackRate.value = Math.pow(2, (note - pick.sample) / 12);
       const out = ctx.createGain();
-      out.gain.value = gain * lg;
+      out.gain.value = gain * pick.share;
       let head: AudioNode = src;
       if (cutoff) {
         const f = ctx.createBiquadFilter();
@@ -292,7 +295,7 @@ export class Piano {
       src.start(now, pick.offset);
       this.track(note, player, { src, out, damper: damperOf(note) });
     }
-    if (!played) this.fallbackNote(ctx, note, gain, player);
+    if (!picks.size) this.fallbackNote(ctx, note, gain, player);
   }
 
   /**

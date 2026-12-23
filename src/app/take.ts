@@ -339,7 +339,9 @@ export class Take {
     for (const p of peers) {
       if (p.remote?.extra && p.extra) {
         used.add(p.extra);
-        out.push({ el: this.video(p.extra), label: t("{name}'s screen", { name: p.info.name }), main: true });
+        const { name } = p.info;
+        const label = p.remote.extra === 'camera' ? `${name} · ${t('second camera')}` : t("{name}'s screen", { name });
+        out.push({ el: this.video(p.extra), label, main: true });
       }
       const cam = p.video && p.remote?.cam !== false ? p.video : null;
       if (cam) used.add(cam);

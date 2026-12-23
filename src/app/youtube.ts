@@ -126,6 +126,9 @@ const MAX_TRIES = 3;
 const TRIED_MS = 20_000;
 /** what a player loads is waited for this long, then it is sent there once more */
 const PATIENCE_MS = 20_000;
+/** the player is a page of its own, and answers by messages: sent somewhere, it may say for this long that it plays where
+ * it was */
+const STALE_MS = 1000;
 /** a player that has not started is asked this often */
 const ASK_MS = 1000;
 /** the one the others are in time with said that theirs is loading: true this long (they say it again and again) */
@@ -475,7 +478,8 @@ export class SharedVideo {
 
   /** The video plays, for everyone, and is at `target` here: the player (at `cur`, in state `at`) too. */
   private keepUp(p: YtPlayer, s: VideoShared, target: number, is: { cur: number; at: number; now: number }): void {
-    const { cur, at, now } = is;
+    const { cur, now } = is;
+    const at = is.at === PLAYING && this.leaving(cur, s.rate, now) ? BUFFERING : is.at;
     // (it ran dry in the middle: it goes on by itself)
     if (at === BUFFERING && this.way.at === 'there')
       this.way = { at: 'loading', to: cur, since: now, again: false, learn: null };
@@ -534,6 +538,15 @@ export class SharedVideo {
       const learn = send || way.at === 'early' ? { by, ahead } : null;
       this.way = { at: 'loading', to, since: now, again, learn };
     }
+  }
+
+  /** The player was sent elsewhere, and what it says is still from before. (Taken for where it has got to, it would be
+   * sent on once more, too far.) */
+  private leaving(cur: number, rate: number, now: number): boolean {
+    if (this.way.at !== 'loading') return false;
+    const { to, since } = this.way;
+    const on = cur - to;
+    return now - since < STALE_MS && (on < -0.1 || on > ((now - since) / 1000) * rate + 0.1);
   }
 
   private tried(now: number): void {

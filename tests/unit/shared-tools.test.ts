@@ -985,7 +985,19 @@ describe('the video', () => {
 describe('the video, as YouTube’s player really is: it takes seconds to load', () => {
   /** Measured on the real one: what it has not loaded takes `far` ms, a seek within what it has 300 ms; sent somewhere
    * while it loads, it begins again from nothing. */
-  const attach = (v: Person['video'], far: number) => {
+  const attach = (v: Person['video'], far: number, lag = 0) => {
+    /** what it said last: it is a page of its own, and hears and answers `lag` ms later */
+    let said = { state: -1, pos: 0, since: 0 };
+    const say = () => {
+      const now = { state, pos, since };
+      const heard = () => {
+        said = now;
+        setTimeout(() => v.stateChanged());
+      };
+      if (lag) setTimeout(heard, lag);
+      else heard();
+    };
+    const told = (what: () => void) => (lag ? void setTimeout(what, lag) : what());
     let state = -1;
     let pos = 0;
     let since = 0;
@@ -1009,7 +1021,7 @@ describe('the video, as YouTube’s player really is: it takes seconds to load',
       pos = at;
       since = performance.now();
       state = s;
-      setTimeout(() => v.stateChanged());
+      say();
     };
     const load = (ms?: number) => {
       clearTimeout(timer);
@@ -1026,29 +1038,33 @@ describe('the video, as YouTube’s player really is: it takes seconds to load',
       );
     };
     v.attach({
-      playVideo() {
-        plays = true;
-        if (state !== 1 && state !== 3) load();
-      },
-      pauseVideo() {
-        plays = false;
-        if (state === 1) become(2);
-      },
-      seekTo(s: number) {
-        p.seeks++;
-        if (state === 1) become(2);
-        plays ||= state < 0;
-        pos = s;
-        load();
-      },
-      getCurrentTime: p.at,
+      playVideo: () =>
+        told(() => {
+          plays = true;
+          if (state !== 1 && state !== 3) load();
+        }),
+      pauseVideo: () =>
+        told(() => {
+          plays = false;
+          if (state === 1) become(2);
+        }),
+      seekTo: (s: number) =>
+        told(() => {
+          p.seeks++;
+          if (state === 1) become(2);
+          plays ||= state < 0;
+          pos = s;
+          load();
+        }),
+      getCurrentTime: () => (said.state === 1 ? said.pos + ((performance.now() - said.since) / 1000) * rate : said.pos),
       getDuration: () => 600,
       getVideoLoadedFraction: () => has[1] / 600,
-      getPlayerState: () => state,
+      getPlayerState: () => said.state,
       setPlaybackRate(r: number) {
         pos = p.at();
         since = performance.now();
         rate = r;
+        said = { state, pos, since };
       },
       mute() {},
       unMute() {},
@@ -1066,6 +1082,23 @@ describe('the video, as YouTube’s player really is: it takes seconds to load',
     return { t, s, tp: attach(t.video, teacher), sp: attach(s.video, student) };
   };
   type Player = ReturnType<typeof attach>;
+  it('a jump while it plays: the player answers a moment later that it is there, and is not sent on once more', async () => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    t.video.open('dQw4w9WgXcQ');
+    await wait(100);
+    const [tp, sp] = [attach(t.video, 800, 60), attach(s.video, 1500, 60)];
+    t.video.play();
+    await wait(30_000);
+    // (at any moment of the clock that looks after it)
+    for (let i = 0; i < 25; i++) {
+      t.video.seek(60 + ((i * 97) % 400));
+      await wait(6000);
+      expect(t.video.position.value).toBeGreaterThan(60 + ((i * 97) % 400));
+      together(s, tp, sp);
+      await wait(24_010);
+    }
+  });
   /** the student’s is where the teacher’s is, as the student hears the teacher */
   const together = (s: Person, tp: Player, sp: Player) => {
     expect([tp.plays(), sp.plays()]).toEqual([true, true]);

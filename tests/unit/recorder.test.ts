@@ -32,6 +32,8 @@ const h = await vi.hoisted(async () => {
     db: fakeIndexedDb(),
     locks: null as any,
     onclick: null as null | (() => void),
+    /** what the recorded picture shows */
+    pictures: (() => []) as () => { label: string }[],
   };
 
   let link: Blob | null = null;
@@ -181,6 +183,9 @@ const h = await vi.hoisted(async () => {
 vi.mock('../../src/media/compositor.ts', () => ({
   Compositor: class {
     stream = new (globalThis as any).MediaStream([{ kind: 'video' }]);
+    constructor(_w: number, _h: number, _fps: number, sources: () => { label: string }[]) {
+      h.pictures = sources;
+    }
     start() {}
     stop() {}
   },
@@ -323,6 +328,22 @@ describe('a recording', () => {
     // and again, from Settings
     await rec.save(rec.kept.value[0]);
     expect(await text(1)).toBe(pieces(5));
+  });
+
+  it('says whose picture is whose: a second camera is no screen', async () => {
+    const { rec, peers } = await tab();
+    await rec.start();
+    const extra = new MediaStream([{ kind: 'video' }] as never);
+    const labels = (extra: string | null, more: object) => {
+      peers.value = [{ ...person('ana', 'Ana'), ...more, remote: { extra } }];
+      return h.pictures().map((x) => x.label);
+    };
+    expect(labels('camera', { extra })).toEqual(['Ana · second camera', 'Ana', 'Clara']);
+    expect(labels('screen', { extra })).toEqual(["Ana's screen", 'Ana', 'Clara']);
+    expect(labels(null, {})).toEqual(['Ana', 'Clara']);
+    const stopped = rec.stop();
+    await wait(500);
+    await stopped;
   });
 
   it('of someone who left the lesson is saved without a word in the chat', async () => {
