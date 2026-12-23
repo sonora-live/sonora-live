@@ -159,8 +159,11 @@ export class Tab {
   mediaMs = 50;
   /** another app holds the camera */
   cameraTaken = false;
-  /** the microphones; `busy`: another app has it */
-  mics: { deviceId: string; label: string; busy?: boolean }[] = [{ deviceId: 'default', label: 'audio' }];
+  /** the microphones; `busy`: another app has it; `refused`: the browser asks for each one, and the answer is "Not now"
+   * (Firefox) */
+  mics: { deviceId: string; label: string; busy?: boolean; refused?: boolean }[] = [
+    { deviceId: 'default', label: 'audio' },
+  ];
   /** the cameras, the first one unless another is asked for; `facing`: which side of a phone (it says so) */
   cams: { deviceId: string; label: string; busy?: boolean; facing?: 'user' | 'environment' }[] = [
     { deviceId: 'camera', label: 'video' },
@@ -222,6 +225,7 @@ export class Tab {
     const id = (want.deviceId as { exact?: string } | undefined)?.exact;
     const mic = id ? this.mics.find((d) => d.deviceId === id) : this.mics[0];
     if (!mic) throw new DOMException('no such microphone', id ? 'OverconstrainedError' : 'NotFoundError');
+    if (mic.refused) throw new DOMException('not now', 'NotAllowedError');
     if (mic.busy || Date.now() - this.closedAt < this.lettingGoMs) throw new DOMException('in use', 'NotReadableError');
     const before = this.oneCapture ? this.open.find((t) => t.label === mic.label) : undefined;
     const echoCancellation = before?.settings.echoCancellation ?? want.echoCancellation !== false;

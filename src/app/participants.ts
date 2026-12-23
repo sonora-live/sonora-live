@@ -498,6 +498,9 @@ export class Participants<L extends LinkLike> {
     this.known.set(info.id, info);
     this.publish();
     if (first) {
+      // (who could not be reached a moment ago, their browser was just crashing: not beside themselves)
+      for (const q of [...this.people.values()])
+        if (q.state === 'unreachable' && !q.link && sameInNewTab(q.info, info)) this.remove(q, null);
       const back = [...this.leaving.values()].find((x) => x.info.id === p.id || sameInNewTab(x.info, info));
       if (back) {
         // the same person, back from a reload: as if nothing happened

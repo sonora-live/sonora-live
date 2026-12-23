@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { closeAll, media } from './media.ts';
 import { codeOf, connected, enter, person, Q } from './people.ts';
+import { burstsWav, openTool } from './sim.ts';
 
 test.afterEach(closeAll);
 
@@ -34,6 +35,33 @@ async function openScore(p: Page): Promise<void> {
   await expect(p.getByTestId('score-page')).toHaveText('1 of 3', { timeout: 20_000 });
 }
 
+test('a file with a long name and no space in it: what is said of it stays on the screen', async ({ browser }) => {
+  const at = async (width: number, height: number, code = '') => {
+    const ctx = await browser.newContext({ permissions: media(), viewport: { width, height } });
+    const page = await ctx.newPage();
+    await page.goto(`/${Q}#${code}`);
+    await enter(page);
+    return page;
+  };
+  const p = await at(1366, 768);
+  const q = await at(390, 664, await codeOf(p));
+  await connected(p, 1);
+  await openTool(p, 'track');
+  const name = 'Rachmaninoff_Piano_Concerto_No_2_orchestra_only_karaoke.wav';
+  await p
+    .getByTestId('backing-track')
+    .locator('input[type=file]')
+    .setInputFiles({ name, mimeType: 'audio/wav', buffer: burstsWav(3) });
+  const said = q.locator('.toast', { hasText: 'Rachmaninoff' });
+  await expect(said).toBeVisible({ timeout: 20_000 });
+  const ends = (el: Element) => [el.getBoundingClientRect().left >= 0, el.getBoundingClientRect().right <= innerWidth];
+  expect(await said.evaluate(ends)).toEqual([true, true]);
+  expect(await said.locator('.icon-btn').last().evaluate(ends)).toEqual([true, true]);
+  await q.getByTestId('btn-chat').click();
+  await expect(q.locator('.msg-sys', { hasText: 'Rachmaninoff' })).toBeVisible();
+  expect(await q.locator('.chat-list').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+});
+
 test('someone whose camera is off, beside the score: their initial is whole, and their name is not on it', async ({
   browser,
 }) => {
@@ -44,8 +72,10 @@ test('someone whose camera is off, beside the score: their initial is whole, and
   await enter(q);
   const tile = p.locator('.tiles .tile');
   await expect(tile.locator('video').first()).toBeAttached({ timeout: 30_000 });
-  await q.getByTestId('btn-cam').click();
+  // (and one's own: the small picture)
+  for (const page of [p, q]) await page.getByTestId('btn-cam').click();
   await expect(tile.locator('.avatar')).toBeVisible();
+  await expect(p.locator('.pip .avatar')).toBeVisible();
   for (const [width, height] of [
     [390, 664],
     [820, 1180],
@@ -53,22 +83,23 @@ test('someone whose camera is off, beside the score: their initial is whole, and
     [1366, 650],
   ] as const) {
     await p.setViewportSize({ width, height });
-    await expect
-      .poll(
-        () =>
-          tile.evaluate((el) => {
-            const box = el.getBoundingClientRect();
-            const [face, name] = ['.avatar', '.tile-label > *'].map((q) =>
-              el.querySelector(q)!.getBoundingClientRect(),
-            );
-            const said = [...el.querySelectorAll('.tile-center > span')].map((s) => s.getBoundingClientRect());
-            const cut = [face!, ...said].filter((r) => r.height && (r.top < box.top || r.bottom > box.bottom));
-            const under = [face!, ...said].filter((r) => r.height && r.bottom > name!.top + 1);
-            return { cut: cut.length, under: under.length };
-          }),
-        `${width} × ${height}`,
-      )
-      .toEqual({ cut: 0, under: 0 });
+    for (const who of [tile, p.locator('.pip')])
+      await expect
+        .poll(
+          () =>
+            who.evaluate((el) => {
+              const box = el.getBoundingClientRect();
+              const [face, name] = ['.avatar', '.tile-label > *, .pip-label'].map((q) =>
+                el.querySelector(q)!.getBoundingClientRect(),
+              );
+              const said = [...el.querySelectorAll('.tile-center > span')].map((s) => s.getBoundingClientRect());
+              const cut = [face!, ...said].filter((r) => r.height && (r.top < box.top || r.bottom > box.bottom));
+              const under = [face!, ...said].filter((r) => r.height && r.bottom > name!.top + 1);
+              return { cut: cut.length, under: under.length };
+            }),
+          `${width} × ${height}`,
+        )
+        .toEqual({ cut: 0, under: 0 });
   }
 });
 

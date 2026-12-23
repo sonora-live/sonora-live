@@ -105,6 +105,20 @@ describe('another microphone', () => {
 });
 
 describe('a microphone that was lost', () => {
+  it('its cable slipped, and the one in its place was refused (Firefox asks): plugged in again, it is heard', async () => {
+    const mics = [{ ...LAPTOP, refused: true }, INTERFACE];
+    const { ana, media, tab } = await alone({ micId: 'interface' }, { mics });
+    expect(names(ana)).toEqual(['Interface']);
+    const [track] = tab.open;
+    tab.devices(ana.page, (t) => (t.mics = [mics[0]]));
+    ana.page.run(() => track.end());
+    await pass(5000);
+    expect([names(ana), media.audioProblem.peek()]).toEqual([[], 'denied']);
+    tab.devices(ana.page, (t) => (t.mics = mics));
+    await pass(5000);
+    expect([names(ana), media.audioProblem.peek()]).toEqual([['Interface'], null]);
+  });
+
   it('a phone that needs a second to let go of it: heard again, without a word', async () => {
     const app = new App();
     audioGlobals();

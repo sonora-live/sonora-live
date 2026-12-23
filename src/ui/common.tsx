@@ -17,7 +17,7 @@ import { encode } from 'uqr';
 import { dismiss, toasts, type Toast, type ToastKind } from '../app/notify.ts';
 import { lang, t } from '../app/i18n.ts';
 import { keepTabIn } from './focus.ts';
-import { lowScreen, menu } from './state.ts';
+import { lowScreen, menu, sheet } from './state.ts';
 
 /** How large a file is: 1.2 GB, and in French 1,2 Go. */
 export function size(bytes: number): string {
@@ -351,8 +351,8 @@ function ToastCard({ item }: { item: Toast }) {
 export function Toasts() {
   // on a phone held sideways a menu takes the whole height: what is told waits until it is closed
   const list = lowScreen.value && menu.value ? [] : toasts.value;
-  // at the end of the screen where no menu is open
-  const at = menu.value === 'timer' ? 'bottom' : menu.value ? 'top' : '';
+  // at the end of the screen where no menu is open (a sheet has its title, its tabs and its ✕ at the top)
+  const at = menu.value === 'timer' || sheet.value ? 'bottom' : menu.value ? 'top' : '';
   return (
     <div class={`toasts ${at}`} aria-live="polite">
       {list.map((item) => (

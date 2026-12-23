@@ -508,8 +508,15 @@ a:hover {
 }
 
 .hint-bad {
+  /* (its button under the text where both are too wide) */
+  flex-wrap: wrap;
   background: var(--red-soft);
   border-color: rgba(255, 93, 85, 0.3);
+}
+
+.hint-bad > span {
+  flex: 1 1 150px;
+  min-width: 0;
 }
 
 .hint-bad svg {
@@ -683,13 +690,27 @@ a:hover {
   transform: scaleX(-1);
 }
 
+/* (what it says when there is no picture has to be read: allow the camera, or why there is none, and its button
+   pressed. It stands between the microphone's level and the buttons, which lie over the box, and the box, as high as a
+   picture, grows with it) */
+.preview[data-empty='true'] {
+  display: grid;
+  aspect-ratio: auto;
+}
+
+.preview[data-empty='true']::before {
+  content: '';
+  grid-area: 1 / 1;
+  padding-top: 62.5%;
+}
+
 .preview-empty {
-  position: absolute;
-  inset: 0;
+  grid-area: 1 / 1;
+  min-width: 0;
   display: grid;
   place-items: center;
   text-align: center;
-  padding: 24px;
+  padding: 48px 24px 80px;
   color: var(--muted);
 }
 
@@ -1504,10 +1525,16 @@ a:hover {
   height: 11px;
 }
 
+/* (no camera: the initial, whole, above the name; small where the picture is) */
+.pip .tile-center {
+  padding: 4px 6px 32px;
+}
+
 .pip .tile-center .avatar {
-  width: 52px;
-  height: 52px;
-  font-size: 22px;
+  --a: clamp(34px, calc(var(--w) * 0.56 - 38px), 52px);
+  width: var(--a);
+  height: var(--a);
+  font-size: calc(var(--a) * 0.42);
 }
 
 .pip-flip {
@@ -2427,6 +2454,8 @@ a:hover {
   right: calc(16px + var(--safe-r));
   bottom: calc(96px + var(--safe-b));
   display: grid;
+  /* (not as wide as a file's name without a space in it) */
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   width: min(380px, calc(100vw - 32px));
   pointer-events: none;
@@ -2445,6 +2474,7 @@ a:hover {
   gap: 11px;
   padding: 12px 12px 12px 14px;
   border-radius: 16px;
+  overflow-wrap: anywhere;
   background: rgba(36, 33, 44, 0.96);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
@@ -2672,6 +2702,7 @@ a:hover {
   font-size: 12.5px;
   color: var(--muted);
   text-align: center;
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3619,6 +3650,15 @@ emoji-picker {
   display: none;
 }
 
+/* (no direct way to them: what to do about it has to be read, so the tile is as high as that) */
+.stage.with-score .tiles .tile:has(.no-path) {
+  aspect-ratio: auto;
+}
+
+.stage.with-score .tile-overlay.no-path {
+  position: relative;
+}
+
 /* (no camera: the initials say it, whole, and above the name) */
 .stage.with-score .tiles .tile-center {
   padding: 6px 6px 44px;
@@ -3915,6 +3955,20 @@ emoji-picker {
 
 /* a phone, held either way */
 @media (max-width: 640px), (max-height: 560px) {
+  /* no direct way to them, and a score open: that much is said in the small tile, and the rest without the score */
+  .stage.with-score .tile-overlay.no-path {
+    padding: 6px;
+  }
+
+  .stage.with-score .no-path-card b {
+    font-size: 12px;
+    line-height: 1.25;
+  }
+
+  .stage.with-score .no-path-card > :not(b) {
+    display: none;
+  }
+
   /* the score's tools in one row that scrolls sideways, not two or three */
   .score-bar {
     flex-wrap: nowrap;
@@ -4766,15 +4820,15 @@ kbd {
     height: min(36vh, 300px);
   }
 
-  /* (what it says when there is no picture has to be read: allow the camera, or why there is none. It stands between
-     the microphone's level and the buttons, which lie over the box, and the box grows with it) */
   .preview[data-empty='true'] {
     height: auto;
   }
 
+  .preview[data-empty='true']::before {
+    padding-top: min(36vh, 300px);
+  }
+
   .preview-empty {
-    position: static;
-    min-height: min(36vh, 300px);
     padding: 48px 16px 80px;
   }
 

@@ -4,8 +4,8 @@
 export interface FakeDb {
   /** what is stored: database/store → key → value */
   stores: Map<string, Map<string, unknown>>;
-  /** the disk is full; the browser refuses it altogether */
-  full: boolean;
+  /** the disk is full (a function: looked at when something is written); the browser refuses it altogether */
+  full: boolean | (() => boolean);
   refused: boolean;
   /** the browser closes every connection (`told`: the page hears of it) */
   close(told: boolean): void;
@@ -35,7 +35,8 @@ export function fakeIndexedDb(): FakeDb {
     const t: any = { error: null };
     const acts: (() => void)[] = [];
     queueMicrotask(() => {
-      if (fake.full && mode === 'readwrite') {
+      const full = typeof fake.full === 'function' ? fake.full() : fake.full;
+      if (full && mode === 'readwrite') {
         t.error = new Error('QuotaExceededError');
         return t.onabort?.();
       }

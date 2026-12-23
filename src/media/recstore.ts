@@ -7,6 +7,13 @@
 //
 //   being made (its lock is held, by this tab or another) ──► saved (`done`: given to the browser as a file)
 //        └── the tab closed, a crash, the disk full: interrupted, until the person saves or deletes it ──┘
+//
+// A full disk. How much room there is, no page can know: Chrome says 10 GB, always (since version 133), Firefox a part
+// of the whole disk. Below about 2 GB free, Chrome also clears what sites store, the ones used longest ago first, now
+// and then and as soon as a piece cannot be written: also the site that is open, and with it the recording being made
+// (seen on a full disk, and in its source: quota_temporary_storage_evictor.cc). Only a site it was asked to keep is
+// spared, and it grants that to those it finds important. So: the spare copies are few (`outdated`), they go first when
+// a piece finds no room (`RecWriter.room`), and what the browser has cleared is never said to be kept (`isStored`).
 
 import { database } from './idb.ts';
 import { lazy } from './lazy.ts';
@@ -47,10 +54,14 @@ export interface Kept {
 }
 
 interface Backend {
+  /** it is there (looked at afresh: the browser may have cleared everything meanwhile) */
+  has(id: string): Promise<boolean>;
   /** every recording there is */
   ids(): Promise<string[]>;
   /** its description (null: none that can be read) */
   meta(id: string): Promise<RecMeta | null>;
+  /** make its place, or note what is known of it now (in a place that is gone, nothing is noted: it would look stored) */
+  open(m: RecMeta): Promise<void>;
   saveMeta(m: RecMeta): Promise<void>;
   put(id: string, n: number, data: Blob): Promise<void>;
   /** its first piece (null: none) */
@@ -62,12 +73,26 @@ interface Backend {
 const pad = (n: number) => String(n).padStart(6, '0');
 
 class OpfsBackend implements Backend {
-  private root = lazy(async () => {
+  private outdated = () => {};
+  private root = lazy(async (gone) => {
+    this.outdated = gone;
     const d = await navigator.storage.getDirectory();
     return d.getDirectoryHandle('recordings', { create: true });
   });
-  private async dir(id: string, create = true): Promise<FileSystemDirectoryHandle> {
-    return (await this.root()).getDirectoryHandle(id, { create });
+  async has(id: string): Promise<boolean> {
+    try {
+      const d = await navigator.storage.getDirectory();
+      await (await d.getDirectoryHandle('recordings')).getDirectoryHandle(id);
+      return true;
+    } catch (e) {
+      if ((e as Error).name !== 'NotFoundError') return true;
+      // (the folder known until now may be gone with it)
+      this.outdated();
+      return false;
+    }
+  }
+  private async dir(id: string): Promise<FileSystemDirectoryHandle> {
+    return (await this.root()).getDirectoryHandle(id);
   }
   private async write(dir: FileSystemDirectoryHandle, name: string, data: Blob | string): Promise<void> {
     const f = await dir.getFileHandle(name, { create: true });
@@ -86,11 +111,17 @@ class OpfsBackend implements Backend {
   }
   async meta(id: string): Promise<RecMeta | null> {
     try {
-      const f = await (await this.dir(id, false)).getFileHandle('meta.json');
+      const f = await (await this.dir(id)).getFileHandle('meta.json');
       return JSON.parse(await (await f.getFile()).text()) as RecMeta;
     } catch {
       return null;
     }
+  }
+  async open(m: RecMeta): Promise<void> {
+    // (the folders known from before may have been cleared since)
+    await this.has(m.id);
+    await (await this.root()).getDirectoryHandle(m.id, { create: true });
+    await this.saveMeta(m);
   }
   async saveMeta(m: RecMeta): Promise<void> {
     await this.write(await this.dir(m.id), 'meta.json', JSON.stringify(m));
@@ -99,14 +130,14 @@ class OpfsBackend implements Backend {
     await this.write(await this.dir(id), `${pad(n)}.part`, data);
   }
   async first(id: string): Promise<Blob | null> {
-    const dir = await this.dir(id, false);
+    const dir = await this.dir(id);
     let first: string | null = null;
     for await (const name of this.names(dir, 'file'))
       if (name.endsWith('.part') && (!first || name < first)) first = name;
     return first ? (await dir.getFileHandle(first)).getFile() : null;
   }
   async parts(id: string): Promise<Blob[]> {
-    const dir = await this.dir(id, false);
+    const dir = await this.dir(id);
     const names: string[] = [];
     for await (const name of this.names(dir, 'file')) if (name.endsWith('.part')) names.push(name);
     names.sort();
@@ -129,11 +160,17 @@ class IdbBackend implements Backend {
   private range(id: string): IDBKeyRange {
     return IDBKeyRange.bound(`${id}/`, `${id}/￿`);
   }
+  async has(id: string): Promise<boolean> {
+    return !!(await this.meta(id).catch(() => true));
+  }
   async ids(): Promise<string[]> {
     return (await this.tx('meta', 'readonly', (s) => s.getAllKeys())).map(String);
   }
   async meta(id: string): Promise<RecMeta | null> {
     return (await this.tx('meta', 'readonly', (s) => s.get(id) as IDBRequest<RecMeta | undefined>)) ?? null;
+  }
+  async open(m: RecMeta): Promise<void> {
+    await this.saveMeta(m);
   }
   async saveMeta(m: RecMeta): Promise<void> {
     await this.tx('meta', 'readwrite', (s) => s.put(m));
@@ -208,7 +245,11 @@ export class RecWriter {
   failed = false;
   onfail: (() => void) | null = null;
 
-  constructor(readonly meta: RecMeta) {}
+  /** `room`: there is none for the next piece: does anything else go? (Asked once for a piece.) */
+  constructor(
+    readonly meta: RecMeta,
+    private room: () => Promise<boolean> = () => Promise.resolve(false),
+  ) {}
 
   /** Make its place (it fails when there is nowhere to write). */
   open(): Promise<void> {
@@ -216,19 +257,20 @@ export class RecWriter {
     return (this.opened ??= this.settle());
   }
 
-  private async settle(): Promise<void> {
-    let why: unknown = new Error('no storage');
+  private async settle(asked = false): Promise<void> {
+    let why: unknown = null;
     for (const b of backends()) {
       try {
-        await b.saveMeta(this.meta);
+        await b.open(this.meta);
         home.set(this.meta.id, b);
         return;
       } catch (e) {
-        why = e;
+        why ??= e;
         await b.remove(this.meta.id).catch(() => {});
       }
     }
-    throw why;
+    if (why && !asked && (await this.room())) return this.settle(true);
+    throw why ?? new Error('no storage');
   }
 
   /** Store the next piece (in order, after the ones before it). */
@@ -256,14 +298,21 @@ export class RecWriter {
     }
   }
 
-  /** One piece: a storage that fails for a moment is not a full one, and ends no recording. */
+  /** One piece: a storage that fails for a moment is not a full one, and ends no recording. Nor does a full one, while
+   * something else can go. */
   private async put(data: Blob): Promise<void> {
+    const { id } = this.meta;
+    let asked = false;
     for (let tries = 1; ; tries++) {
       try {
-        return await placeOf(this.meta.id).put(this.meta.id, this.stored + 1, data);
+        return await placeOf(id).put(id, this.stored + 1, data);
       } catch (e) {
-        if (tries === TRIES || this.unwanted) throw e;
-        await new Promise((r) => setTimeout(r, AGAIN_MS));
+        if (this.unwanted) throw e;
+        if (tries < TRIES) await new Promise((r) => setTimeout(r, AGAIN_MS));
+        else if (!asked && (await isStored(id)) && (await this.room())) {
+          asked = true;
+          tries = 0;
+        } else throw e;
       }
     }
   }
@@ -302,6 +351,8 @@ export class RecWriter {
     // (a piece still being stored is both: counted once)
     const rest = [...this.queue];
     const n = this.stored;
+    // (looked at first: from a folder that the browser has cleared, an answer may take ten seconds)
+    if (n && !(await isStored(this.meta.id))) throw new Error('the browser has cleared it');
     const parts = n ? (await placeOf(this.meta.id).parts(this.meta.id)).slice(0, n) : [];
     return join(this.meta, [...parts, ...rest]);
   }
@@ -339,10 +390,13 @@ export async function assemble(meta: RecMeta): Promise<{ blob: Blob; pieces: num
   return join(meta, await placeOf(meta.id).parts(meta.id));
 }
 
-/** Given to the browser as a file, as far as it goes. */
-export async function markDone(meta: RecMeta, durationMs: number): Promise<void> {
-  await placeOf(meta.id).saveMeta({ ...meta, done: true, savedAt: Date.now(), durationMs });
+/** Given to the browser as a file (of this length, and size), as far as it goes. */
+export async function markDone(meta: RecMeta, durationMs: number, bytes: number): Promise<void> {
+  await placeOf(meta.id).saveMeta({ ...meta, done: true, savedAt: Date.now(), durationMs, bytes });
 }
+
+/** What was stored of it is still in this browser. */
+export const isStored = async (id: string): Promise<boolean> => placeOf(id).has(id);
 
 export async function removeRecording(id: string): Promise<void> {
   try {
@@ -424,6 +478,21 @@ export const savedAt = (k: Kept): number =>
 
 /** a recording saved a moment ago: its file may still be being written, or not be what was wanted */
 const FRESH_MS = 10 * 60_000;
+
+/** Spare copies stay this long, and no more of them than this (about three hours of 720p; the last one always). They are
+ * there to save a file again that did not arrive, which is noticed soon; a disk that they fill costs the recording being
+ * made. */
+const SPARE_MS = 14 * 86400_000;
+const SPARE_BYTES = 3 * 1024 ** 3;
+
+/** The spare copies that go by themselves. */
+export function outdated(kept: Kept[], now: number): Kept[] {
+  const last = [...kept].filter((k) => k.saved).sort((a, b) => savedAt(b) - savedAt(a));
+  let bytes = 0;
+  const over = last.filter((k, i) => (bytes += keptBytes(k)) > SPARE_BYTES && i > 0);
+  const may = removable(kept, now);
+  return last.filter((k) => now - savedAt(k) > SPARE_MS || (over.includes(k) && may.includes(k)));
+}
 
 /** The recordings that may go when a new one needs the room, the oldest first: spare copies of files already saved. */
 export function removable(kept: Kept[], now: number): Kept[] {

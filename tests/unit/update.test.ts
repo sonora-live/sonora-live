@@ -70,6 +70,33 @@ describe('a new release', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it('waits in the lobby while another tab is in a lesson: it would take files from under that one', async () => {
+    /** the lessons in this browser */
+    const held: { name: string }[] = [];
+    const locks = {
+      query: async () => ({ held }),
+      request: async (name: string, _: unknown, during: () => Promise<void>) => {
+        const lock = { name };
+        held.push(lock);
+        await during();
+        held.splice(held.indexOf(lock), 1);
+      },
+    };
+    vi.stubGlobal('navigator', { locks });
+    online = 'old';
+    // (two pages of the site: each has its own copy of the code)
+    const lesson = await open('room');
+    vi.resetModules();
+    await open('lobby');
+    online = 'new';
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(reload).not.toHaveBeenCalled();
+    lesson.value = 'lobby';
+    await vi.advanceTimersByTimeAsync(60_000 + refreshMs);
+    expect(reload).toHaveBeenCalled();
+    expect(held).toEqual([]);
+  });
+
   it('that comes during a lesson waits for its end, and for a hand that has left the page', async () => {
     online = 'old';
     const where = await open('room');

@@ -940,10 +940,13 @@ export class Session {
     const rules = this.policy.peek();
     const away = this.away();
     this.inTouch = Date.now();
-    if (away >= LESSON_KEPT_MS && rules.opened) {
-      this.policy.value = { ...rules, opened: undefined };
-      this.hostSince = null;
+    if (away >= LESSON_KEPT_MS) {
+      // (also for whoever came back to the room early, and waited: the clock came with them)
       this.began.value = 0;
+      if (rules.opened) {
+        this.policy.value = { ...rules, opened: undefined };
+        this.hostSince = null;
+      }
     }
     if (!from) return;
     this.lesson.heard(from);

@@ -2,6 +2,7 @@
 // development server (the public MQTT brokers are replaced by server/relay.ts), with fake camera and microphone.
 
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { media, closeAll } from './media.ts';
 import { Q, codeOf, connected, enter, peers, person, urlFor, type Role } from './people.ts';
@@ -554,6 +555,31 @@ test('when the networks block a direct path, the tile explains it calmly and con
     await a.waitForTimeout(2000);
     await expect(a.getByTestId('no-direct-path')).toBeVisible();
     await expect(a.locator('.toast')).toHaveCount(0);
+  }
+  // the teacher has opened the score already: all of it can still be read, in the smaller tile
+  await a.getByTestId('btn-music').click();
+  await a.getByTestId('chip-score').click();
+  const chooser = a.waitForEvent('filechooser');
+  await a.getByTestId('score-open').click();
+  await (await chooser).setFiles(fileURLToPath(new URL('files/scanned-score.pdf', import.meta.url)));
+  await expect(a.getByTestId('score-page')).toBeVisible();
+  const cut = () =>
+    a.locator('.tile').evaluate((tile) => {
+      const box = tile.getBoundingClientRect();
+      const lines = [...tile.querySelectorAll('.no-path-card > *')].filter((x) => x.getBoundingClientRect().height);
+      const out = lines.filter(
+        (x) => x.getBoundingClientRect().top < box.top || x.getBoundingClientRect().bottom > box.bottom,
+      );
+      return out.map((x) => x.textContent).concat(lines.length ? [] : ['nothing is said']);
+    });
+  for (const [width, height] of [
+    [1366, 768],
+    [1024, 768],
+    [844, 390],
+    [390, 664],
+  ] as const) {
+    await a.setViewportSize({ width, height });
+    await expect.poll(cut, `${width} × ${height}`).toEqual([]);
   }
   // the network allows it now (both on the same Wi-Fi): the retries connect
   for (const p of [a, b])

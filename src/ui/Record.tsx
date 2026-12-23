@@ -222,7 +222,9 @@ export function RecordingsSection() {
       />
       {kept.length > 0 && (
         <>
-          <p class="hint">{t('Kept on this device for two weeks, in case a file needs saving again:')}</p>
+          <p class="hint">
+            {t('The last ones stay on this device for up to two weeks, in case a file needs saving again:')}
+          </p>
           <ul class="rec-list" data-testid="rec-list">
             {kept.map((k) => (
               <li key={k.id}>

@@ -13,11 +13,12 @@ const h = await vi.hoisted(async () => {
     saved: [] as { name: string; blob: Blob }[],
     toasts: [] as { title: string; body?: string }[],
     recorders: [] as any[],
-    /** the disk is full */
+    /** the disk is full (a function: looked at when something is written) */
     get full(): boolean {
-      return this.db.full;
+      const { full } = this.db;
+      return typeof full === 'function' ? full() : full;
     },
-    set full(full: boolean) {
+    set full(full: boolean | (() => boolean)) {
       this.db.full = full;
     },
     /** the encoder cannot start; never says that it stopped */
@@ -109,7 +110,7 @@ const h = await vi.hoisted(async () => {
       let data: Blob | string = '';
       return {
         write: async (x: Blob | string) => {
-          if (h.full) throw new Error('QuotaExceededError');
+          if (h.full) throw new DOMException('no room', 'QuotaExceededError');
           data = x;
         },
         close: async () => void (this.blob = new Blob([data])),
@@ -121,7 +122,7 @@ const h = await vi.hoisted(async () => {
     m = new Map<string, any>();
     get(n: string, make: boolean | undefined, f: () => any) {
       if (!this.m.has(n)) {
-        if (!make) throw new Error('NotFoundError');
+        if (!make) throw new DOMException('not there', 'NotFoundError');
         this.m.set(n, f());
       }
       return this.m.get(n);
@@ -129,7 +130,7 @@ const h = await vi.hoisted(async () => {
     getDirectoryHandle = async (n: string, o: any = {}) => this.get(n, o.create, () => new Dir());
     getFileHandle = async (n: string, o: any = {}) => this.get(n, o.create, () => new g.FileSystemFileHandle());
     async removeEntry(n: string) {
-      if (!this.m.delete(n)) throw new Error('NotFoundError');
+      if (!this.m.delete(n)) throw new DOMException('not there', 'NotFoundError');
     }
     async *[Symbol.asyncIterator]() {
       yield* [...this.m];
@@ -411,6 +412,18 @@ describe('a recording', () => {
   });
 });
 
+/** The spare copy of a lesson of last week. */
+async function anOldOne(rec: Recorder): Promise<string> {
+  await rec.start();
+  await wait(3000);
+  void rec.stop();
+  await wait(500);
+  await rec.refresh();
+  vi.setSystemTime(Date.now() + 7 * 86400_000);
+  h.toasts.length = 0;
+  return rec.kept.value[0].id;
+}
+
 describe('when something goes wrong', () => {
   it('a full disk ends it, and the file has everything up to that moment', async () => {
     const { rec, sent } = await tab();
@@ -428,6 +441,64 @@ describe('when something goes wrong', () => {
     await rec.refresh();
     expect(rec.kept.value.map((k) => k.saved)).toEqual([false]);
     expect(await rec.start()).toBe(true);
+  });
+
+  it('a full disk: the spare copy of an older lesson goes, and it goes on with no piece missing', async () => {
+    // (Chrome says that there are 10 GB, whatever there is)
+    h.left = 10 * 2 ** 30;
+    const { rec } = await tab();
+    const spare = await anOldOne(rec);
+    await rec.start();
+    await wait(65_000);
+    h.full = () => folders().has(spare);
+    await wait(5000);
+    expect(rec.state.value).toBe('recording');
+    expect(folders().has(spare)).toBe(false);
+    // (it was a small one)
+    expect(h.toasts.map((x) => x.title)).toEqual([
+      'An older recording was removed to make room for this one',
+      'Little space left on this device: the recording may stop early.',
+    ]);
+    void rec.stop();
+    await wait(500);
+    expect(await text(1)).toBe(pieces(70));
+  });
+
+  it('a disk that is full before it starts: the same; and with nothing to remove, the reason is said', async () => {
+    const { rec } = await tab();
+    const spare = await anOldOne(rec);
+    h.full = () => folders().has(spare);
+    expect(await rec.start()).toBe(true);
+    void rec.stop();
+    await wait(500);
+    h.full = true;
+    h.toasts.length = 0;
+    expect(await rec.start()).toBe(false);
+    expect(rec.error.value).toBe('There is no room left on this device. Free some space, then record again.');
+    expect(h.toasts).toEqual([]);
+  });
+
+  it('a full disk, and the browser clears everything (Chrome): not said to be kept, and the next one works', async () => {
+    const { rec, chat } = await tab(true);
+    const spare = await anOldOne(rec);
+    const files = h.saved.length; // (its picture, and the sound of one)
+    await rec.start();
+    await wait(3000);
+    h.full = () => (h.disk.m.clear(), true);
+    await wait(2000);
+    expect(rec.state.value).toBe('idle');
+    expect(h.saved).toHaveLength(files);
+    expect(h.toasts.map((x) => x.title)).toEqual(['This recording is gone: the browser has deleted it']);
+    expect(chat.at(-1)).toBe('You started recording. Everyone is told.');
+    expect(rec.kept.value).toEqual([]);
+    // (there is room again now)
+    h.full = false;
+    expect(await rec.start()).toBe(true);
+    await wait(3000);
+    void rec.stop();
+    await wait(500);
+    expect(await text(files)).toBe(pieces(3));
+    expect(folders().has(spare)).toBe(false);
   });
 
   it('a storage that fails for a moment does not end it, and no piece is missing', async () => {
@@ -873,6 +944,33 @@ describe('room on the device', () => {
     vi.setSystemTime(Date.now() + 5 * 86400_000);
     await next.rec.refresh();
     expect(folders().size).toBe(0);
+  });
+
+  it('no more than a few GB of spare copies are kept: the last ones, and every interrupted one', async () => {
+    const { rec } = await tab();
+    await rec.start();
+    await wait(2000);
+    crash();
+    const next = await tab();
+    for (let i = 0; i < 5; i++) {
+      vi.setSystemTime(Date.now() + 3600_000);
+      await recorded(next.rec);
+    }
+    const [interrupted, ...spare] = [...folders().keys()];
+    // (an hour each, at 720p)
+    for (const id of spare) {
+      const f = folders().get(id).m.get('meta.json');
+      f.blob = new Blob([JSON.stringify({ ...JSON.parse(await f.blob.text()), bytes: 1.2e9 })]);
+    }
+    await next.rec.refresh();
+    vi.setSystemTime(Date.now() + 3600_000);
+    await next.rec.refresh();
+    expect([...folders().keys()]).toEqual([interrupted, ...spare.slice(-2)]);
+    // (a single one larger than that stays)
+    const f = folders().get(spare[4]).m.get('meta.json');
+    f.blob = new Blob([JSON.stringify({ ...JSON.parse(await f.blob.text()), bytes: 5e9 })]);
+    await next.rec.refresh();
+    expect([...folders().keys()]).toEqual([interrupted, spare[4]]);
   });
 
   it('spare copies go after two weeks, interrupted recordings stay', async () => {

@@ -144,7 +144,7 @@ const recordingSaid = (page: Page) =>
     return said.length === 1 && whole;
   });
 
-test('on a phone, what the lobby says while there is no picture can be read, and its button pressed', async ({
+test('what the lobby says while there is no picture can be read, and its button pressed, on any screen', async ({
   browser,
 }) => {
   /** the words, and the button, that lie under the round buttons or the microphone's level, or outside the box */
@@ -169,6 +169,7 @@ test('on a phone, what the lobby says while there is no picture can be read, and
       }
       const button = document.querySelector('.preview-empty .btn');
       if (button) look('(the button)', button.getBoundingClientRect());
+      if (document.querySelector('.lobby')!.scrollWidth > innerWidth) out.push('(the lobby is wider than the screen)');
       return out;
     });
   for (const state of ['asking', 'refused', 'busy', 'off']) {
@@ -202,6 +203,9 @@ test('on a phone, what the lobby says while there is no picture can be read, and
         [390, 664],
         [430, 800],
         [768, 1024],
+        [901, 700],
+        [932, 430],
+        [1024, 768],
         [1366, 650],
       ]) {
         await p.setViewportSize({ width, height });
@@ -330,10 +334,9 @@ test('on a phone held sideways, recording with the timer on: one stops it from t
     }
     for (const p of [a, b]) expect(await recordingSaid(p), `${width} px`).toBe(true);
   }
-  // its square, at the end of it
+  // its square, at the end of it (pressed once the bar has settled what fits)
   await a.setViewportSize({ width: 667, height: 330 });
-  const square = (await chip.locator('svg').boundingBox())!;
-  await a.mouse.click(square.x + square.width / 2, square.y + square.height / 2);
+  await chip.locator('svg').click();
   await expect(chip).toHaveCount(0, { timeout: 15_000 });
   await expect(a.locator('.timer-menu')).toHaveCount(0);
 });
@@ -375,12 +378,12 @@ test('recording with the timer on, on a tablet or beside the chat: the others re
         expect(await past(p, '.topbar'), at).toBe(0);
         expect(await recordingSaid(p), at).toBe(true);
       }
-      const square = (await a.getByTestId('rec-chip').locator('svg').boundingBox())!;
-      const under = await a.evaluate(
-        ([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.dataset.testid,
-        [square.x + square.width / 2, square.y + square.height / 2],
-      );
-      expect([Math.round(square.width), under]).toEqual([13, 'rec-chip']);
+      const square = await a.locator('[data-testid=rec-chip] svg').evaluate((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        const under = document.elementFromPoint(x + width / 2, y + height / 2);
+        return [Math.round(width), under?.closest('button')?.dataset.testid];
+      });
+      expect(square).toEqual([13, 'rec-chip']);
     }
   }
   // and all of it is said where there is room

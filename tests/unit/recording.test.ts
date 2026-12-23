@@ -8,29 +8,55 @@ const inside = (r: { x: number; y: number; w: number; h: number }, w: number, h:
 const overlap = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
+const LAPTOP = 16 / 9;
+const PHONE = 9 / 16;
+const PAGE = 1 / Math.SQRT2;
+
 describe('recording layout', () => {
-  it('fits everyone in the frame without overlap, from one to nine people', () => {
-    for (let n = 1; n <= 9; n++) {
-      const rects = layout(n, -1, 1280, 720);
-      expect(rects).toHaveLength(n);
-      for (const r of rects) expect(inside(r, 1280, 720)).toBe(true);
-      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) expect(overlap(rects[i], rects[j])).toBe(false);
+  it('everyone is seen whole, without overlap, from one to nine people with laptops and phones', () => {
+    for (let n = 1; n <= 9; n++)
+      for (const kinds of [[LAPTOP], [PHONE], [LAPTOP, PHONE], [PHONE, 4 / 3, LAPTOP]])
+        for (const main of [-1, 0, n - 1]) {
+          const shapes = Array.from({ length: n }, (_, i) => (i === main ? PAGE : kinds[i % kinds.length]));
+          const rects = layout(shapes, main, 1280, 720);
+          expect(rects).toHaveLength(n);
+          rects.forEach((r, i) => {
+            expect(inside(r, 1280, 720)).toBe(true);
+            expect(r.w / r.h).toBeCloseTo(shapes[i], 5);
+          });
+          for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) expect(overlap(rects[i], rects[j])).toBe(false);
+        }
+  });
+
+  it('two people beside each other, and as large as they go: two laptops, two phones, one of each', () => {
+    for (const [shapes, high] of [
+      [[LAPTOP, LAPTOP], 353],
+      [[PHONE, PHONE], 704],
+      [[PHONE, LAPTOP], 537],
+    ] as const) {
+      const [a, b] = layout([...shapes], -1, 1280, 720);
+      expect(a.x + a.w).toBeLessThan(b.x);
+      for (const r of [a, b]) expect(Math.abs(r.h - high)).toBeLessThan(2);
     }
   });
 
   it('a shared screen large, the cameras in a column beside it', () => {
-    const rects = layout(4, 1, 1920, 1080);
+    const rects = layout([LAPTOP, LAPTOP, PHONE, LAPTOP], 1, 1920, 1080);
     expect(rects[1].w).toBeGreaterThan(1300);
-    for (const i of [0, 2, 3]) {
-      expect(rects[i].x).toBeGreaterThan(rects[1].x + rects[1].w);
-      expect(inside(rects[i], 1920, 1080)).toBe(true);
-    }
+    for (const i of [0, 2, 3]) expect(rects[i].x).toBeGreaterThan(rects[1].x + rects[1].w);
+  });
+
+  it('a score as high as the frame, and its people as large as it leaves room for', () => {
+    const [student, page, teacher] = layout([PHONE, PAGE, LAPTOP], 1, 1280, 720);
+    expect(page.h).toBeCloseTo(704, 0);
+    expect(teacher.w).toBeGreaterThan(500);
+    expect(student.h).toBeGreaterThan(300);
   });
 
   it('a short last row is centred', () => {
-    const rects = layout(3, -1, 1280, 720);
-    const last = rects[2];
+    const last = layout([LAPTOP, LAPTOP, LAPTOP], -1, 1280, 720)[2];
     expect(Math.abs(last.x + last.w / 2 - 640)).toBeLessThan(1);
+    expect(last.y).toBeGreaterThan(300);
   });
 });
 

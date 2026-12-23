@@ -636,15 +636,22 @@ describe('the same lesson', () => {
       }
   });
 
-  it('(not when they meet again an hour later: that is another lesson)', async () => {
-    const app = new App();
-    const [ana, ben] = await lesson(app);
-    for (const v of [ben, ana]) v.do((s) => s.leave());
-    await pass(60 * 60_000);
-    for (const v of [ana, ben]) v.comeBack();
-    await app.until(() => ana.sees('Ben') && ben.sees('Ana'), 60_000);
-    await pass(5000);
-    for (const v of [ana, ben]) expect(clock(v), v.name).toBeLessThan(2);
+  it('(not when they tried the connection, and meet for the lesson later, one of them early or not)', async () => {
+    for (const early of [0, 2, 15, 58])
+      for (const first of ['Ana', 'Ben']) {
+        const app = new App();
+        const both = await lesson(app);
+        for (const v of both) v.do((s) => s.leave());
+        await pass((60 - early) * 60_000);
+        const [a, b] = first === 'Ana' ? both : [...both].reverse();
+        a.comeBack();
+        await pass(early * 60_000);
+        b.comeBack();
+        await app.until(() => a.sees(b.name) && b.sees(a.name), 60_000);
+        await pass(5000);
+        for (const v of both) expect(clock(v), `${first} is ${early} minutes early: ${v.name}'s`).toBeLessThan(2);
+        App.over();
+      }
   });
 
   it('from another device: the clock goes on, but a name alone is no proof, so not the chat', async () => {

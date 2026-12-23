@@ -66,6 +66,8 @@ export interface TakeOptions {
   voices: boolean;
   /** a large picture besides the cameras (the shared score) */
   sheet(): HTMLCanvasElement | null;
+  /** the disk is full: does anything else go? */
+  room(): Promise<boolean>;
   /** it cannot go on: the storage is full, or the encoder stopped by itself */
   onend(why: 'full' | 'died'): void;
 }
@@ -199,7 +201,7 @@ export class Take {
   }
 
   private file(meta: RecMeta): RecWriter {
-    const w = new RecWriter(meta);
+    const w = new RecWriter(meta, () => this.o.room());
     this.writers.push(w);
     return w;
   }

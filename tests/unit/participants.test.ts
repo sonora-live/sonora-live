@@ -191,6 +191,19 @@ describe('the people in a lesson', () => {
     expect(w.events.filter((e) => e.startsWith('joined'))).toEqual(['joined Leo']);
   });
 
+  it('who could not be reached while their browser crashed, and is back in a new tab, is not there twice', async () => {
+    await w.parts.open({ ...info('leo', 'Leo'), browser: 'b1' }, true);
+    w.parts.lost(w.last());
+    expect(w.views()[0]).toMatchObject({ link: 'closed', failures: 1 });
+    const back = { ...info('leo2', 'Leo'), browser: 'b1' };
+    await w.parts.open(back, true);
+    w.last().everConnected = true;
+    w.parts.linkState(w.last(), 'connected');
+    w.parts.introduced(w.last(), back, STATE);
+    expect(w.views().map((v) => v.id)).toEqual(['leo2']);
+    expect(w.events).toEqual(['connected leo2', 'gone leo', 'joined Leo']);
+  });
+
   it('forgets an unreachable person after a while without attempts, silently', async () => {
     await w.parts.open(info('leo', 'Leo'), true);
     w.parts.lost(w.last());

@@ -8,7 +8,8 @@
 //    away what that lesson had not loaded yet, such as the echo cancelling of a track that is opened later.)
 //  - the build id written into index.html is compared with version.json on the server at start-up, every
 //    5 minutes and whenever the app comes back to the foreground or online. A newer build is loaded at once in
-//    the lobby; never during a lesson, where it waits for the lobby (after leaving, rejoining or a new room).
+//    the lobby; never during a lesson, where it waits for the lobby (after leaving, rejoining or a new room). Nor while
+//    another tab is in one: loading this page again would take the old build's files from under it.
 
 import { effect } from '@preact/signals';
 
@@ -18,6 +19,10 @@ const RETRY_SAME_BUILD_MS = 10 * 60_000;
 const TRIED_PROBE_KEY = 'sonora.update.probe';
 /** in the lobby, an update waits until nobody has touched the page for this long */
 const IDLE_MS = 20_000;
+/** held by every tab that is in a lesson */
+const LESSON_LOCK = 'sonora.lesson';
+/** another tab is in a lesson: looked at again after this */
+const ELSEWHERE_MS = 60_000;
 
 /**
  * What this page knows of a newer build.
@@ -98,12 +103,38 @@ async function look(startup: boolean, inLesson: () => boolean): Promise<void> {
   else installWhenQuiet(inLesson);
 }
 
+let letGo: (() => void) | null = null;
+
+/** This tab is in a lesson, or not: the others can tell. */
+function sayInLesson(yes: boolean): void {
+  if (!yes) {
+    letGo?.();
+    letGo = null;
+  } else if (!letGo) {
+    const over = new Promise<void>((r) => (letGo = r));
+    void navigator.locks?.request(LESSON_LOCK, { mode: 'shared' }, () => over).catch(() => {});
+  }
+}
+
+/** Another tab of this browser is in a lesson (this one is in the lobby). */
+async function lessonElsewhere(): Promise<boolean> {
+  try {
+    return !!(await navigator.locks?.query())?.held?.some((l) => l.name === LESSON_LOCK);
+  } catch {
+    return false;
+  }
+}
+
 /** In the lobby, once nobody has touched the page for a while. */
 function installWhenQuiet(inLesson: () => boolean): void {
   clearTimeout(quiet);
   if (now.at !== 'waiting' || inLesson()) return;
   if (Date.now() - lastTouch < IDLE_MS) quiet = setTimeout(() => installWhenQuiet(inLesson), IDLE_MS);
-  else void install(inLesson);
+  else
+    void lessonElsewhere().then((yes) => {
+      if (yes) quiet = setTimeout(() => installWhenQuiet(inLesson), ELSEWHERE_MS);
+      else void install(inLesson);
+    });
 }
 
 async function install(inLesson: () => boolean): Promise<void> {
@@ -145,6 +176,7 @@ export function watchForUpdates(phase: () => string): void {
   window.addEventListener('online', () => void look(false, inLesson));
   // back in the lobby after a lesson: the waiting update goes in
   effect(() => {
-    if (phase() === 'lobby') installWhenQuiet(inLesson);
+    sayInLesson(inLesson());
+    if (!inLesson()) installWhenQuiet(inLesson);
   });
 }

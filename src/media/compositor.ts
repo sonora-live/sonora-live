@@ -26,37 +26,83 @@ interface Rect {
 const GAP = 8;
 const BG = '#0f0e13';
 
-/** Where each source goes in a w×h frame: one large and the rest in a column, or an even grid. */
-export function layout(n: number, mainIndex: number, w: number, h: number): Rect[] {
-  if (n <= 0) return [];
-  if (mainIndex >= 0 && n > 1) {
-    const side = Math.round(w * 0.24);
-    const rects: Rect[] = [];
-    const others = n - 1;
-    const ch = Math.min((h - GAP * (others + 1)) / others, ((side - GAP) * 9) / 16);
-    let k = 0;
-    for (let i = 0; i < n; i++) {
-      if (i === mainIndex) rects.push({ x: GAP, y: GAP, w: w - side - GAP * 2, h: h - GAP * 2 });
-      else {
-        rects.push({ x: w - side, y: GAP + k * (ch + GAP), w: side - GAP, h: ch });
-        k++;
-      }
-    }
+/** a tile without a picture (an initial) has the shape of most cameras */
+const USUAL = 16 / 9;
+/** beside a screen or a score, the others have at least this part of the width */
+const BESIDE = 0.24;
+
+const sum = (a: number[]) => a.reduce((n, x) => n + x, 0);
+
+/** Heights that fit into `room` together: the tallest are cut down to one height, the others stay as wanted. */
+function fit(wanted: number[], room: number): number[] {
+  const up = [...wanted].sort((a, b) => a - b);
+  let left = room;
+  for (let i = 0; i < up.length; i++) {
+    const share = left / (up.length - i);
+    if (up[i] > share) return wanted.map((x) => Math.min(x, share));
+    left -= up[i];
+  }
+  return wanted;
+}
+
+/** Rows of `per` pictures, as large as they go, in the middle of the frame. */
+function inRows(shapes: number[], per: number, w: number, h: number): Rect[] {
+  const rows: number[][] = [];
+  for (let i = 0; i < shapes.length; i += per) rows.push(shapes.slice(i, i + per));
+  const heights = fit(
+    rows.map((r) => (w - GAP * (r.length + 1)) / sum(r)),
+    h - GAP * (rows.length + 1),
+  );
+  let y = (h - sum(heights) - GAP * (rows.length - 1)) / 2;
+  return rows.flatMap((r, i) => {
+    let x = (w - heights[i] * sum(r) - GAP * (r.length - 1)) / 2;
+    const rects = r.map((shape) => {
+      const rect = { x, y, w: heights[i] * shape, h: heights[i] };
+      x += rect.w + GAP;
+      return rect;
+    });
+    y += heights[i] + GAP;
     return rects;
-  }
-  const cols = n === 1 ? 1 : n <= 4 ? 2 : 3;
-  const rows = Math.ceil(n / cols);
-  const cw = (w - GAP * (cols + 1)) / cols;
-  const ch = (h - GAP * (rows + 1)) / rows;
-  const rects: Rect[] = [];
-  for (let i = 0; i < n; i++) {
-    const r = Math.floor(i / cols);
-    const inRow = r === rows - 1 ? n - r * cols : cols;
-    // a short last row is centred
-    const offset = ((cols - inRow) * (cw + GAP)) / 2;
-    rects.push({ x: GAP + offset + (i % cols) * (cw + GAP), y: GAP + r * (ch + GAP), w: cw, h: ch });
-  }
+  });
+}
+
+/** One of them large, the others in a column beside it (as wide as the large one leaves it: a page of a score is
+ * narrow). */
+function beside(shapes: number[], main: number, w: number, h: number): Rect[] {
+  const mw = Math.min(w * (1 - BESIDE) - 2 * GAP, (h - 2 * GAP) * shapes[main]);
+  const others = shapes.filter((_, i) => i !== main);
+  const heights = fit(
+    others.map((shape) => (w - mw - 3 * GAP) / shape),
+    h - GAP * (others.length + 1),
+  );
+  const column = Math.max(...others.map((shape, i) => heights[i] * shape));
+  const x = (w - mw - GAP - column) / 2;
+  let y = (h - sum(heights) - GAP * (others.length - 1)) / 2;
+  const rects = others.map((shape, i) => {
+    const rect = { x: x + mw + GAP, y, w: heights[i] * shape, h: heights[i] };
+    y += rect.h + GAP;
+    return rect;
+  });
+  const mh = mw / shapes[main];
+  rects.splice(main, 0, { x, y: (h - mh) / 2, w: mw, h: mh });
   return rects;
+}
+
+/**
+ * Where each picture goes in a w×h frame: whole, as on screen (a teacher looks at the hands, and they are at its edge),
+ * so each tile has its picture's shape (width by height). One of them large (`main`; -1: none), or all in the rows
+ * that show the most of them.
+ */
+export function layout(shapes: number[], main: number, w: number, h: number): Rect[] {
+  if (main >= 0 && shapes.length > 1) return beside(shapes, main, w, h);
+  let best: Rect[] = [];
+  let most = 0;
+  for (let per = shapes.length; per > 0; per--) {
+    const rects = inRows(shapes, per, w, h);
+    const area = sum(rects.map((r) => r.w * r.h));
+    if (area > most) [best, most] = [rects, area];
+  }
+  return best;
 }
 
 export class Compositor {
@@ -99,9 +145,12 @@ export class Compositor {
     g.fillStyle = BG;
     g.fillRect(0, 0, w, h);
     // a person without a picture keeps a tile (their initial); a screen or score only once it shows something
-    const list = this.sources().filter((s) => !s.main || (s.el && ready(s.el)));
+    const list = this.sources().filter((s) => !s.main || sizeOf(s).h);
     const rects = layout(
-      list.length,
+      list.map((s) => {
+        const { w: pw, h: ph } = sizeOf(s);
+        return ph ? pw / ph : USUAL;
+      }),
       list.findIndex((s) => s.main),
       w,
       h,
@@ -112,31 +161,21 @@ export class Compositor {
 
   private tile(s: CompSource, r: Rect): void {
     const g = this.g;
-    if (!s.el || !ready(s.el)) {
+    if (!s.el || !sizeOf(s).h) {
       this.initial(s, r);
       if (s.label) this.label(s, r);
       return;
     }
-    const sw = s.el instanceof HTMLVideoElement ? s.el.videoWidth : s.el.width;
-    const sh = s.el instanceof HTMLVideoElement ? s.el.videoHeight : s.el.height;
     g.save();
     roundRect(g, r, Math.min(14, r.w * 0.03));
     g.clip();
-    g.fillStyle = '#18161d';
-    g.fillRect(r.x, r.y, r.w, r.h);
-    // a camera fills its tile (cropped); a screen or score is shown whole
-    const scale = s.main ? Math.min(r.w / sw, r.h / sh) : Math.max(r.w / sw, r.h / sh);
-    const dw = sw * scale;
-    const dh = sh * scale;
-    const dx = r.x + (r.w - dw) / 2;
-    const dy = r.y + (r.h - dh) / 2;
     if (s.mirror) {
-      g.translate(dx + dw, dy);
+      g.translate(r.x + r.w, r.y);
       g.scale(-1, 1);
-      g.drawImage(s.el, 0, 0, dw, dh);
+      g.drawImage(s.el, 0, 0, r.w, r.h);
       g.setTransform(1, 0, 0, 1, 0, 0);
     } else {
-      g.drawImage(s.el, dx, dy, dw, dh);
+      g.drawImage(s.el, r.x, r.y, r.w, r.h);
     }
     g.restore();
     if (s.label) this.label(s, r);
@@ -167,9 +206,13 @@ export class Compositor {
     const g = this.g;
     const size = Math.max(12, Math.round(Math.min(r.w, r.h) * 0.045));
     g.font = `600 ${size}px "Instrument Sans", system-ui, sans-serif`;
-    const tw = g.measureText(s.label).width;
     const pad = size * 0.55;
     const dot = s.color ? size * 0.7 : 0;
+    // (a long name on the narrow picture of a phone: as much of it as fits)
+    const room = r.w - size * 1.2 - pad * 2 - (dot ? dot + pad * 0.6 : 0);
+    let text = s.label;
+    while (text.length > 1 && g.measureText(text).width > room) text = `${text.replace(/…$/, '').slice(0, -1)}…`;
+    const tw = g.measureText(text).width;
     const bw = tw + pad * 2 + (dot ? dot + pad * 0.6 : 0);
     const bh = size * 1.7;
     const x = r.x + size * 0.6;
@@ -188,14 +231,16 @@ export class Compositor {
     g.fillStyle = '#f2eef5';
     g.textAlign = 'left';
     g.textBaseline = 'middle';
-    g.fillText(s.label, tx, y + bh / 2 + 1);
+    g.fillText(text, tx, y + bh / 2 + 1);
   }
 }
 
-function ready(el: HTMLVideoElement | HTMLCanvasElement): boolean {
-  if (el instanceof HTMLVideoElement) return el.readyState >= 2 && el.videoWidth > 0;
-  return el.width > 0 && el.height > 0;
+/** The picture's own size; nothing while there is none yet. */
+function sizeOf({ el }: CompSource): { w: number; h: number } {
+  if (el instanceof HTMLVideoElement) return el.readyState >= 2 ? { w: el.videoWidth, h: el.videoHeight } : NONE;
+  return el?.width ? { w: el.width, h: el.height } : NONE;
 }
+const NONE = { w: 0, h: 0 };
 
 function roundRect(g: CanvasRenderingContext2D, r: Rect, rad: number): void {
   g.beginPath();

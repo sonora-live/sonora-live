@@ -13,14 +13,16 @@ import { batch, computed, signal } from '@preact/signals';
 import { withDuration } from '../media/webm-duration.ts';
 import {
   assemble,
+  isStored,
   keptBytes,
+  lessonOf,
   listRecordings,
   liveOver,
   liveRecordings,
   markDone,
+  outdated,
   removable,
   removeRecording,
-  savedAt,
   storageLeft,
   type Kept,
   type RecMeta,
@@ -47,7 +49,6 @@ const LOW_SPACE = 400 * 1024 * 1024;
 const ROOM_EVERY_MS = 60_000;
 const TICK_MS = 500;
 const NOTE_EVERY_MS = 2000;
-const SAVED_DAYS = 14;
 
 export function extensionOf(mime: string): string {
   return mime.startsWith('audio/webm')
@@ -112,6 +113,10 @@ export class Recorder {
   private watched = new Set<string>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private toldLow = false;
+  /** room is being made at this moment */
+  private making: Promise<boolean> | null = null;
+  /** the recording that was said to be gone last */
+  private toldGone = '';
 
   /** a large picture besides the cameras (the shared score), set by its view */
   extraPicture: (() => HTMLCanvasElement | null) | null = null;
@@ -144,10 +149,14 @@ export class Recorder {
     try {
       const { quality, voices } = settings.peek().record;
       const sheet = () => this.extraPicture?.() ?? null;
-      take = await Take.start(this.host, { quality, voices, sheet, onend: (why) => this.over(why) });
+      const room = () => this.makeRoom(true);
+      take = await Take.start(this.host, { quality, voices, sheet, room, onend: (why) => void this.over(why) });
     } catch (e) {
       log('recording failed to start', e);
-      this.error.value = t('The recording could not start.');
+      this.error.value =
+        (e as Error).name === 'QuotaExceededError'
+          ? t('There is no room left on this device. Free some space, then record again.')
+          : t('The recording could not start.');
       this.phase.value = { at: 'idle' };
       return false;
     }
@@ -179,7 +188,7 @@ export class Recorder {
     };
     this.timer = setInterval(tick, TICK_MS);
     tick();
-    if (take.over) this.over(take.over);
+    if (take.over) void this.over(take.over);
     return true;
   }
 
@@ -204,8 +213,12 @@ export class Recorder {
   }
 
   /** It ended by itself. */
-  private over(why: 'full' | 'died'): void {
-    if (this.phase.peek().at !== 'recording') return;
+  private async over(why: 'full' | 'died'): Promise<void> {
+    const p = this.phase.peek();
+    if (p.at !== 'recording') return;
+    // (when the browser has cleared it, that is said instead, as it cannot be saved)
+    if (why === 'full' && !(await isStored(p.take.id))) return this.stop();
+    if (this.phase.peek() !== p) return;
     if (why === 'full')
       toast({
         kind: 'warn',
@@ -220,7 +233,7 @@ export class Recorder {
         body: t('What was recorded until then is saved. You can start another one.'),
         timeout: 20_000,
       });
-    void this.stop();
+    return this.stop();
   }
 
   private async saveAll(take: Take, left: boolean): Promise<void> {
@@ -287,10 +300,25 @@ export class Recorder {
       download(blob, fileName(meta));
       // (from here on it is a spare copy, for two weeks more: the browser may still be copying the file from it. If that
       // cannot be noted, it is offered again)
-      await markDone(meta, duration).catch((e) => log('recording: not noted as saved', e));
+      await markDone(meta, duration, blob.size).catch((e) => log('recording: not noted as saved', e));
       return true;
     } catch (e) {
       log('recording could not be saved', e);
+      if (!(await isStored(meta.id))) {
+        // (each person's own sound goes with it: said once)
+        if (this.toldGone !== lessonOf(meta.id))
+          toast({
+            kind: 'warn',
+            title: t('This recording is gone: the browser has deleted it'),
+            body: t(
+              'When a disk is full, browsers may delete what sites keep on it, all at once. Free some space (a few GB), then record again.',
+            ),
+            timeout: 30_000,
+          });
+        this.toldGone = lessonOf(meta.id);
+        void this.refresh();
+        return false;
+      }
       toast({
         kind: 'warn',
         title: t('The recording could not be saved as a file'),
@@ -318,7 +346,7 @@ export class Recorder {
     await this.refresh();
   }
 
-  /** What is on this device (spare copies go two weeks after they were saved). */
+  /** What is on this device (spare copies go by themselves, in time). */
   refresh(): Promise<void> {
     this.reading = this.reading.then(() => this.read()).catch((e) => log('recordings: storage unavailable', e));
     return this.reading;
@@ -326,13 +354,10 @@ export class Recorder {
 
   private async read(): Promise<void> {
     const live = await liveRecordings();
-    const old = Date.now() - SAVED_DAYS * 86400_000;
-    const list: Kept[] = [];
-    for (const k of await listRecordings(live)) {
-      if (!k.saved || savedAt(k) >= old) list.push(k);
-      else for (const m of k.files) await removeRecording(m.id);
-    }
-    this.kept.value = list;
+    const list = await listRecordings(live);
+    const old = outdated(list, Date.now()).filter((k) => !this.resaving.peek().has(k.id));
+    for (const k of old) for (const m of k.files) await removeRecording(m.id);
+    this.kept.value = list.filter((k) => !old.includes(k));
     // another tab is recording: once it is over (saved, or closed halfway) its recording is seen here
     const mine = this.phase.peek();
     for (const id of live) {
@@ -348,18 +373,26 @@ export class Recorder {
   }
 
   /** A recording needs room: the spare copies of those already saved go first, the oldest first, and the person is told
-   * (of an interrupted one, never: it is all there is of it). */
-  private async makeRoom(): Promise<void> {
-    let left = await storageLeft();
-    if (left === null) return;
+   * (of an interrupted one, never: it is all there is of it). `full`: a piece was refused, so there is none, whatever
+   * the browser says. True when something went. (The video and each person's own sound may ask at the same time.) */
+  private async makeRoom(full = false): Promise<boolean> {
+    if (this.making && (await this.making)) return true;
+    return (this.making ??= this.clearSpare(full).finally(() => (this.making = null)));
+  }
+
+  private async clearSpare(full: boolean): Promise<boolean> {
+    let left = full ? 0 : await storageLeft();
+    if (left === null) return false;
+    let gone = 0;
     if (left < ROOM_WANTED) {
       await this.refresh();
-      let gone = 0;
+      const busy = this.resaving.peek();
       for (const k of removable(this.kept.peek(), Date.now())) {
         if (left >= ROOM_WANTED) break;
+        if (busy.has(k.id)) continue;
         await this.remove(k);
         // (what the browser says may take a while to follow)
-        left = Math.max(left + keptBytes(k), (await storageLeft()) ?? 0);
+        left = Math.max(left + keptBytes(k), full ? 0 : ((await storageLeft()) ?? 0));
         gone++;
       }
       if (gone)
@@ -374,13 +407,16 @@ export class Recorder {
           timeout: 12_000,
         });
     }
-    if (left >= LOW_SPACE || this.toldLow) return;
-    this.toldLow = true;
-    toast({
-      kind: 'warn',
-      title: t('Little space left on this device: the recording may stop early.'),
-      timeout: 12_000,
-    });
+    // (full, and nothing went: it ends now, and that is said)
+    if (left < LOW_SPACE && !this.toldLow && !(full && !gone)) {
+      this.toldLow = true;
+      toast({
+        kind: 'warn',
+        title: t('Little space left on this device: the recording may stop early.'),
+        timeout: 12_000,
+      });
+    }
+    return gone > 0;
   }
 
   // =========================================================================================== the others

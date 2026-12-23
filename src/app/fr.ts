@@ -789,8 +789,13 @@ export const FR: Record<string, string> = spaced({
     '{when}, {length} : tout a été gardé jusqu’à la dernière seconde.',
   'Save it': 'Le sauvegarder',
   Recording: 'Enregistrement',
-  'Kept on this device for two weeks, in case a file needs saving again:':
-    'Gardés sur cet appareil pendant deux semaines, au cas où un fichier serait à sauvegarder de nouveau :',
+  'The last ones stay on this device for up to two weeks, in case a file needs saving again:':
+    'Les derniers restent sur cet appareil jusqu’à deux semaines, au cas où un fichier serait à sauvegarder de nouveau :',
+  'There is no room left on this device. Free some space, then record again.':
+    'Il n’y a plus de place sur cet appareil. Libérez de l’espace, puis enregistrez de nouveau.',
+  'This recording is gone: the browser has deleted it': 'Cet enregistrement est perdu : le navigateur l’a supprimé',
+  'When a disk is full, browsers may delete what sites keep on it, all at once. Free some space (a few GB), then record again.':
+    'Quand un disque est plein, les navigateurs peuvent supprimer d’un coup tout ce que les sites y gardent. Libérez de l’espace (quelques Go), puis enregistrez de nouveau.',
   '1 sound file': '1 fichier son',
   '{n} sound files': '{n} fichiers son',
   interrupted: 'interrompu',

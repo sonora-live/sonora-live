@@ -777,8 +777,13 @@ export const IT: Record<string, string> = {
     '{when}, {length}: è stato salvato tutto fino all’ultimo secondo.',
   'Save it': 'Salvala',
   Recording: 'Registrazione',
-  'Kept on this device for two weeks, in case a file needs saving again:':
-    'Conservati su questo dispositivo per due settimane, nel caso serva salvare di nuovo un file:',
+  'The last ones stay on this device for up to two weeks, in case a file needs saving again:':
+    'Le ultime restano su questo dispositivo fino a due settimane, nel caso un file vada salvato di nuovo:',
+  'There is no room left on this device. Free some space, then record again.':
+    'Non c’è più spazio su questo dispositivo. Libera un po’ di spazio, poi registra di nuovo.',
+  'This recording is gone: the browser has deleted it': 'Questa registrazione è perduta: il browser l’ha cancellata',
+  'When a disk is full, browsers may delete what sites keep on it, all at once. Free some space (a few GB), then record again.':
+    'Quando un disco è pieno, i browser possono cancellare in un colpo solo tutto ciò che i siti vi conservano. Libera spazio (qualche GB), poi registra di nuovo.',
   '1 sound file': '1 file audio',
   '{n} sound files': '{n} file audio',
   interrupted: 'interrotta',

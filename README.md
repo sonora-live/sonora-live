@@ -172,14 +172,16 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
   Undo (also for closing a score with writing on it), an eraser, your own zoom, and a PDF saved with everyone's
   annotations (pdf.js and pdf-lib, loaded only then). Scans show in every format scanners use (CCITT, JBIG2,
   JPEG 2000), and whoever leaves last is asked to save what was written.
-- **Record the lesson** on your own device: everyone's picture laid out as on screen (a shared screen or the score
-  large) with everyone's sound, written a second at a time into the browser's storage, so a closed tab or a crash
+- **Record the lesson** on your own device: everyone's picture, whole, as on screen (a shared screen or the score
+  large), with everyone's sound, written a second at a time into the browser's storage, so a closed tab or a crash
   loses at most a second and the next visit offers the recording back. MP4 (H.264 and Opus) where the browser offers
   it, WebM otherwise; optionally each person's sound in a file of its own, for editing: from the moment they are first
   heard (written in the name when that is later than the video) to the end, silent while they are muted. Everyone sees
-  a red chip while anyone records. No length limit of its own: about 1.2 GB an hour at 720p (2.3 GB at 1080p), as
-  much as the browser lets a site store (Chrome and Edge: up to about 60 % of the free disk), with a warning before it
-  runs short. If it does run out, the file has everything up to that moment.
+  a red chip while anyone records. No length limit of its own: about 1.2 GB an hour at 720p (2.3 GB at 1080p), twice
+  that while the file is being saved, so leave the disk a few GB of room. The last recordings also stay in the browser
+  for up to two weeks (3 GB of them at most), to save a file again, and make room for a new one when the disk is full.
+  If it is full all the same, the file has everything up to that moment; except in Chrome and Edge, which may then
+  delete at once all that sites have stored (they tell a page nothing beforehand; the app says so when it happens).
 - **A phone as a camera**: scan a QR code and the phone becomes your camera on the hands, the bow or the pedals: no
   sound, nothing to set up, shown next to you, up to four. It joins a full room without taking a place.
 - **Share your screen with its sound** (a video, a recording, a score editor): the sound goes out in stereo on a
