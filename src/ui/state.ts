@@ -55,8 +55,19 @@ export function showPanel(tab: PanelTab | null): void {
   panel.value = tab;
   update({ chatOpen: tab !== null });
 }
+/** the chat is being opened by whoever wants to write in it now */
+let toWrite = false;
 /** The Chat button and its key: to the chat, from the Sound tab too; away when the chat is there already. */
-export const toggleChat = () => showPanel(panel.peek() === 'chat' ? null : 'chat');
+export function toggleChat(): void {
+  toWrite = panel.peek() !== 'chat';
+  showPanel(toWrite ? 'chat' : null);
+}
+/** (asked once, by the message box) */
+export function takesWriting(): boolean {
+  const now = toWrite;
+  toWrite = false;
+  return now;
+}
 
 /** what is typed in the chat and not sent yet: there again when the panel is */
 export const draft = signal('');

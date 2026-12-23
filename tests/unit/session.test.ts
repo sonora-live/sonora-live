@@ -148,6 +148,44 @@ describe('a lesson', () => {
     expect(all.map((v) => v.chat.length)).toEqual(said);
   });
 
+  it('a long text pasted into the chat arrives whole', async () => {
+    const app = new App();
+    const { ana, ben } = await pair(app);
+    const plan = Array.from({ length: 2000 }, (_, i) => `Day ${i}: scales`).join('\n');
+    ana.do((s) => s.sendChat(plan));
+    await pass(2000);
+    const got = (v: Visitor) => v.session.chat.messages.peek().filter((m) => m.kind === 'text');
+    expect(got(ben).map((m) => m.text)).toEqual(got(ana).map((m) => m.text));
+    expect(
+      got(ben)
+        .map((m) => m.text)
+        .join('\n'),
+    ).toBe(plan);
+  });
+
+  it('the link of another room, opened in the page of this one', async () => {
+    const app = new App();
+    const { ana, ben } = await pair(app);
+    const cleo = await app.enter('Cleo');
+    const opens = async (v: Visitor, code: string) => {
+      v.tab.location.hash = `#${code}`;
+      v.tell('window', 'hashchange');
+      await pass(3000);
+      return [v.session.phase.peek(), v.code, v.tab.location.hash];
+    };
+    const [here, there] = [ana.code, cleo.code];
+    // (in a lesson: one stays in it, and the address says so again)
+    expect(await opens(ben, there)).toEqual(['room', here, `#${here}`]);
+    expect(ben.toasts.at(-1)).toBe('To go to another room, leave this one first.');
+    expect(ana.sees('Ben') && ben.sees('Ana')).toBe(true);
+    // (waiting alone in the wrong one: not while a score with writing on it would be lost)
+    const note = { kind: 'text' as const, id: 'n', by: 'c', page: 0, color: '#c00000', x: 0.1, y: 0.1, text: 'slower' };
+    cleo.do((s) => (s.score.ink.value = [note]));
+    expect(await opens(cleo, here)).toEqual(['room', there, `#${there}`]);
+    cleo.do((s) => (s.score.ink.value = []));
+    expect(await opens(cleo, here)).toEqual(['lobby', here, `#${here}`]);
+  });
+
   it('muted before a reload: still muted after it', async () => {
     const app = new App();
     const { ana, ben } = await pair(app);

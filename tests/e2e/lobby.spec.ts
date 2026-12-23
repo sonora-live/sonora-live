@@ -55,7 +55,7 @@ test('“Start with the camera off” stays so, though the camera was on in a le
     // (a reload in the middle of the lesson: still off)
     await next.reload();
     await expect(next.getByTestId('room')).toBeVisible();
-    await expect(next.getByTestId('btn-cam')).toHaveAttribute('aria-pressed', 'true');
+    await expect(next.getByTestId('btn-cam')).toHaveAccessibleName('Turn camera on');
     expect(await cam(next)).toBe('off');
     await next.getByTestId('btn-cam').click();
     await expect.poll(() => cam(next)).toBe('open');

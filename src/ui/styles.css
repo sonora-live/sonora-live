@@ -2824,15 +2824,16 @@ emoji-picker {
 }
 
 .drop-hint {
-  position: absolute;
+  position: fixed;
   inset: 8px;
-  z-index: 25;
+  z-index: 70;
   border-radius: 20px;
   border: 2px dashed var(--gold);
-  background: rgba(245, 181, 68, 0.08);
+  background: color-mix(in oklab, var(--bg) 82%, transparent);
   display: grid;
   place-items: center;
   color: var(--gold-2);
+  font-size: 18px;
   font-weight: 600;
   pointer-events: none;
 }
@@ -3655,11 +3656,12 @@ emoji-picker {
   touch-action: pan-x pan-y pinch-zoom;
 }
 
+/* one finger writes; two still zoom (the tools may be out of the picture: it is the only way back to them) */
 .tool-pen .score-ink,
 .tool-marker .score-ink,
 .tool-eraser .score-ink,
 .tool-text .score-ink {
-  touch-action: none;
+  touch-action: pinch-zoom;
 }
 
 .tool-pen .score-ink,
@@ -3747,8 +3749,11 @@ emoji-picker {
   .stage.with-score .score {
     padding: 6px;
   }
+}
 
-  /* the score's tools in one row that scrolls sideways, not three */
+/* a phone, held either way */
+@media (max-width: 640px), (max-height: 560px) {
+  /* the score's tools in one row that scrolls sideways, not two or three */
   .score-bar {
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -3776,7 +3781,10 @@ emoji-picker {
   .score-colors {
     top: 52px;
   }
+}
 
+/* (zoomed with two fingers there) */
+@media (max-width: 640px), (max-height: 560px) and (pointer: coarse) {
   .score-bar .hide-xs {
     display: none;
   }
@@ -4447,6 +4455,12 @@ kbd {
   }
 }
 
+/* enlarged with two fingers, one finger moves the picture: also from within what scrolls by itself (these keep a scroll
+   to themselves otherwise, so that what is behind them does not move). The class comes from App.tsx */
+:root.enlarged :is(.score-scroll, .chat-list, .sheet-body, .music) {
+  overscroll-behavior: auto;
+}
+
 /* a small screen, or a phone held sideways on the music stand: several tools open scroll within the strip, and the
    picture and the bar below (mute, leave) keep their place */
 @media (max-width: 640px), (max-height: 560px) {
@@ -5026,5 +5040,48 @@ button.chip-btn:hover {
   select,
   textarea {
     font-size: 16px !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------- a phone held sideways */
+
+@media (max-height: 480px) {
+  /* the bars above and below take as little as a finger needs */
+  .topbar {
+    padding-top: calc(5px + var(--safe-t));
+    padding-bottom: 3px;
+  }
+
+  .stage {
+    padding-bottom: 5px;
+  }
+
+  .controls-row {
+    padding-top: 2px;
+    padding-bottom: calc(5px + var(--safe-b));
+  }
+
+  .bar-group {
+    padding: 3px 5px;
+  }
+
+  .ctl {
+    height: 46px;
+    gap: 1px;
+  }
+
+  .score {
+    gap: 5px;
+    padding: 5px;
+    border-radius: var(--r-lg);
+  }
+
+  /* the open tool lies over the lower part of the picture or the score instead of pressing them flat */
+  .music {
+    grid-area: stage;
+    align-self: end;
+    z-index: 20;
+    max-height: calc(100% - 8px);
+    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.5);
   }
 }

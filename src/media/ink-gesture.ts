@@ -6,6 +6,8 @@
 //     └────── text tool down ────────► typing ─── Enter; it loses the focus; same ───► idle   the words are kept
 //                                        └─────── Escape ──────────────────────────────► idle   nothing is
 //
+// A finger that the browser takes over a moment after it came down was the first of two that zoom: nothing is kept.
+//
 // The score itself changing under the hand (another one opened, closed for everyone) ends any of them with nothing
 // kept: it would land on music it was not meant for. What comes from another finger meanwhile (a resting palm, a
 // second person on the same tablet) is not part of it.
@@ -38,9 +40,9 @@ export interface Point {
 
 export type GestureState =
   | { at: 'idle' }
-  | { at: 'drawing'; sheet: Sheet; pointer: number; pen: boolean; stroke: Stroke }
-  | { at: 'erasing'; sheet: Sheet; pointer: number; pen: boolean; taken: Set<string> }
-  | { at: 'typing'; sheet: Sheet; note: TextNote };
+  | { at: 'drawing'; sheet: Sheet; pointer: number; pen: boolean; since: number; stroke: Stroke }
+  | { at: 'erasing'; sheet: Sheet; pointer: number; pen: boolean; since: number; taken: Set<string> }
+  | { at: 'typing'; sheet: Sheet; pointer: number; pen: boolean; since: number; note: TextNote };
 
 export interface GestureHost {
   /** who draws, and with what colour */
@@ -63,6 +65,8 @@ export interface GestureHost {
 const ERASER = 0.012;
 /** a stroke this long (numbers: two a point) goes on as the next one: each is sent whole, and a message has a limit */
 const LONGEST = 4000;
+/** two fingers that zoom come down within this (ms): the first is known for one of them only then */
+const TWO_FINGERS_MS = 600;
 
 const IDLE: GestureState = { at: 'idle' };
 
@@ -73,7 +77,15 @@ export class InkGesture {
   constructor(private host: GestureHost) {}
 
   /** The hand comes down on the page (false: it is not part of what is going on). */
-  down(o: { pointer: number; pen?: boolean; tool: InkTool | 'eraser' | 'text'; sheet: Sheet; at: Point }): boolean {
+  down(o: {
+    pointer: number;
+    pen?: boolean;
+    tool: InkTool | 'eraser' | 'text';
+    sheet: Sheet;
+    at: Point;
+    /** when, on the clock of cancel() (ms) */
+    time?: number;
+  }): boolean {
     this.look(o.sheet);
     const g = this.now.peek();
     // a palm that lay down first is not what is meant once the pen touches
@@ -81,16 +93,17 @@ export class InkGesture {
     else if (g.at === 'typing') this.finish();
     if (this.now.peek().at !== 'idle') return false;
     const { sheet, pointer, at, tool } = o;
+    const by = { sheet, pointer, pen: !!o.pen, since: o.time ?? -Infinity };
     const base = { id: this.host.newId(), by: this.host.selfId(), page: sheet.page, color: this.host.color() };
     if (tool === 'text') {
-      this.now.value = { at: 'typing', sheet, note: { ...base, ...at, text: '' } };
+      this.now.value = { at: 'typing', ...by, note: { ...base, ...at, text: '' } };
     } else if (tool === 'eraser') {
-      this.now.value = { at: 'erasing', sheet, pointer, pen: !!o.pen, taken: new Set() };
+      this.now.value = { at: 'erasing', ...by, taken: new Set() };
       this.eraseAt(at);
     } else {
       const width = tool === 'marker' ? MARKER_WIDTH : PEN_WIDTH;
       const stroke = { ...base, tool, width, pts: [at.x, at.y] };
-      this.now.value = { at: 'drawing', sheet, pointer, pen: !!o.pen, stroke };
+      this.now.value = { at: 'drawing', ...by, stroke };
       this.host.paint('stroke');
     }
     return true;
@@ -110,7 +123,16 @@ export class InkGesture {
     this.host.paint('stroke');
   }
 
-  /** It is lifted (or the system took it over). */
+  /** The browser or the system took it over: for a zoom with two fingers, a scroll, a call. */
+  cancel(pointer: number, sheet: Sheet, time: number): void {
+    this.look(sheet);
+    const g = this.now.peek();
+    if (g.at === 'idle' || g.pointer !== pointer) return;
+    if (!g.pen && time - g.since < TWO_FINGERS_MS) this.giveUp();
+    else this.up(pointer, sheet);
+  }
+
+  /** It is lifted. */
   up(pointer: number, sheet: Sheet): void {
     this.look(sheet);
     const g = this.now.peek();

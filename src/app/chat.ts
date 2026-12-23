@@ -55,6 +55,24 @@ export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 /** Written while nobody was here, for whoever comes first. */
 const isWaiting = (m: ChatMessage): boolean => m.lesson === '';
 
+/** a message is this long at most (characters): whoever gets a longer one cuts it */
+export const MAX_TEXT = 4000;
+
+/** A text as messages of that size, each ending where a line or a word does. */
+export function inMessages(text: string): string[] {
+  const out: string[] = [];
+  let rest = text.trim();
+  while (rest.length > MAX_TEXT) {
+    const most = rest.slice(0, MAX_TEXT + 1);
+    const at = [most.lastIndexOf('\n'), most.lastIndexOf(' ')].find((i) => i > MAX_TEXT / 2);
+    // (no space for that long: not through the middle of an emoji, which is two of these)
+    const end = at ?? (/[\uD800-\uDBFF]/.test(rest[MAX_TEXT - 1]) ? MAX_TEXT - 1 : MAX_TEXT);
+    out.push(rest.slice(0, end).trimEnd());
+    rest = rest.slice(end).trimStart();
+  }
+  return rest ? [...out, rest] : out;
+}
+
 /** (a message over 64 KB is more than some browsers take, over 256 KB more than any) */
 const HISTORY_PART_BYTES = 48 * 1024;
 

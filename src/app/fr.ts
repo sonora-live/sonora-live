@@ -1009,6 +1009,9 @@ export const FR: Record<string, string> = spaced({
   'This video cannot be played here.': 'Cette vidéo ne peut pas être lue ici.',
   'The YouTube video is not in the recording, neither its picture nor its sound: browsers keep it apart.':
     'La vidéo YouTube n’est pas dans l’enregistrement, ni l’image ni le son : les navigateurs la tiennent à part.',
+  'To go to another room, leave this one first.': 'Pour aller dans une autre salle, quittez d’abord celle-ci.',
+  '{name} did not connect. It can be connected to one device at a time: disconnect it from the other one, or turn it off and on, then try again.':
+    '{name} ne s’est pas connecté. Un instrument ne peut être connecté qu’à un seul appareil à la fois : déconnectez-le de l’autre, ou éteignez-le puis rallumez-le, et réessayez.',
   'Not now': 'Pas maintenant',
   'Not now: Settings, Room keeps it for you': 'Pas maintenant : il reste dans Réglages, Salle',
   'Delete it for good': 'Supprimer pour de bon',

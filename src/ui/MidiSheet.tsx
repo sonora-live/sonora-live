@@ -286,6 +286,17 @@ export function MidiSheet() {
               </button>
             )}
           </div>
+          {d.bleFailed.value && (
+            <div class="hint hint-warn" role="alert" data-testid="ble-failed">
+              <TriangleAlert />
+              <span>
+                {t(
+                  '{name} did not connect. It can be connected to one device at a time: disconnect it from the other one, or turn it off and on, then try again.',
+                  { name: d.bleFailed.value },
+                )}
+              </span>
+            </div>
+          )}
           <PlatformHelp />
         </div>
       )}

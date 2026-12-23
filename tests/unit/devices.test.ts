@@ -206,6 +206,26 @@ describe('a Bluetooth instrument', () => {
     expect(piano.gatt.connected).toBe(false);
   });
 
+  it('one that does not connect is named; a chooser closed again is not', async () => {
+    const { d } = lesson();
+    chosen.near = false;
+    expect(await d.connectBluetooth()).toBe(false);
+    expect([d.bleFailed.value, d.bleBusy.value]).toEqual(['FP-30X', false]);
+    // (it answers like a chooser that was closed: it has no such service)
+    chosen.near = true;
+    chosen.midi = false;
+    await d.connectBluetooth();
+    expect(d.bleFailed.value).toBe('FP-30X');
+    chosen.midi = true;
+    expect(await d.connectBluetooth()).toBe(true);
+    expect(d.bleFailed.value).toBe(null);
+    vi.stubGlobal('navigator', {
+      bluetooth: { requestDevice: () => Promise.reject(new DOMException('User cancelled', 'NotFoundError')) },
+    });
+    await d.connectBluetooth();
+    expect(d.bleFailed.value).toBe(null);
+  });
+
   it('picked again while it is connected, it stays connected', async () => {
     const { d, told } = lesson();
     await d.connectBluetooth();

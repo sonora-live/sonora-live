@@ -25,6 +25,13 @@ export function App() {
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, []);
+  // enlarged with two fingers (styles.css: what one finger moves then)
+  useEffect(() => {
+    const v = window.visualViewport;
+    const look = () => document.documentElement.classList.toggle('enlarged', v!.scale > 1.01);
+    v?.addEventListener('resize', look);
+    return () => v?.removeEventListener('resize', look);
+  }, []);
   // a phone used as someone's camera: that, and nothing else
   if (session.camOf.value) return <CameraMode />;
   return (

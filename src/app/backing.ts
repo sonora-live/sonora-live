@@ -121,6 +121,8 @@ export class BackingTrack {
   /** the track chosen on this device, in this visit: taken back for everyone if it cannot be played here */
   private loadedHere: string | null = null;
   private loads = 0;
+  /** a track that came from someone, and is not open yet: whose it is */
+  private from: { id: string; name: string } | null = null;
   private readonly later = new SoundDelay();
 
   /** `tempo`: the metronome everyone sees, for the count-in */
@@ -140,6 +142,7 @@ export class BackingTrack {
       free: (p) => p.dispose(),
       arrived: (f, from) => this.arrived(f, from),
       opened: () => {
+        this.playable();
         this.applyVolume();
         this.timer = setInterval(() => this.reconcile(), TICK_MS);
         this.reconcile();
@@ -179,7 +182,6 @@ export class BackingTrack {
     if (tooLong(await lengthOf(file))) return sayTooLong();
     // another one was chosen meanwhile, or the lesson is over
     if (load !== this.loads || !this.canControl) return;
-    void keep('track', file.name.slice(0, 120), file);
     const id = newId();
     this.loadedHere = id;
     this.files.give({ id, name: file.name.slice(0, 120), size: file.size, mime: file.type, blob: file });
@@ -400,8 +402,6 @@ export class BackingTrack {
   }
 
   private arrived(f: HeldFile, from: string): void {
-    // kept in this device's library, to open again next time
-    void keep('track', f.name, f.blob);
     // the others know that this side has it too
     this.state.tell();
     // said once, by the name of who chose it (whoever happened to send it to someone who joined later)
@@ -409,6 +409,16 @@ export class BackingTrack {
     const name = this.state.nameOf(owner || from);
     if (!name) return;
     this.host.note(t('{name} shared a backing track: {file}', { name, file: f.name }));
+    this.from = { id: f.id, name };
+  }
+
+  /** It opened: kept in this device's library, for the next time, and said to whoever was sent it. */
+  private playable(): void {
+    const f = this.files.file.peek()!;
+    void keep('track', f.name, f.blob);
+    const name = this.from?.id === f.id && this.from.name;
+    this.from = null;
+    if (!name) return;
     toast({
       kind: 'info',
       title: t('Backing track from {name}', { name }),

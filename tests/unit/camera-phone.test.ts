@@ -116,3 +116,48 @@ it('stopped while the camera is being tried again: it stays stopped', async () =
   expect([phone.session.camState.peek(), phone.session.phase.peek()]).toEqual(['stopped', 'left']);
   expect(phone.session.media.cam.peek().is).toBe('off');
 });
+
+/** What `v` is sent of the phone's picture. */
+const picture = (app: App, v: Visitor, phone: Visitor) => {
+  const p = v.session.peers.peek().find((x) => x.id === phone.session.selfId);
+  if (!p) return 'nothing';
+  const link = app.paths.of(phone.page).find((c) => c.far?.page === v.page)!;
+  const sent = link.getTransceivers().some((t) => t.sender.track?.kind === 'video');
+  expect(p.remote?.cam).toBe(sent);
+  return sent ? 'filmed' : 'camera off';
+};
+
+it('its owner presses Leave: the phone films for nobody any more, and says that it is stopped', async () => {
+  const app = new App();
+  const ana = await app.enter('Ana', '', { roomLimit: 4 });
+  const ben = await app.enter('Ben', ana.code);
+  const phone = await filming(app, ben);
+  expect(picture(app, ana, phone)).toBe('filmed');
+  ben.do((s) => s.leave());
+  await pass(1000);
+  expect(phone.session.camState.peek()).toBe('stopped');
+  expect(phone.tab.tracks.every((t) => t.readyState === 'ended')).toBe(true);
+  expect(picture(app, ana, phone)).toBe('nothing');
+});
+
+it('its owner’s page is gone without a word: no picture until they are back, and in the end the camera is off', async () => {
+  const app = new App();
+  const ana = await app.enter('Ana', '', { roomLimit: 4 });
+  const ben = await app.enter('Ben', ana.code);
+  const phone = await filming(app, ben);
+  // (a reload is no reason)
+  await ben.reload();
+  await app.until(() => ben.session.peers.peek().filter((p) => p.link === 'connected').length === 2, 20_000);
+  await pass(20_000);
+  expect([picture(app, ana, phone), picture(app, ben, phone)]).toEqual(['filmed', 'filmed']);
+  ben.close();
+  await pass(90_000);
+  expect(picture(app, ana, phone)).toBe('camera off');
+  await ben.load();
+  await app.until(() => ben.session.peers.peek().filter((p) => p.link === 'connected').length === 2, 20_000);
+  await pass(20_000);
+  expect([picture(app, ana, phone), picture(app, ben, phone)]).toEqual(['filmed', 'filmed']);
+  ben.close();
+  await pass(22 * 60_000);
+  expect([phone.session.camState.peek(), picture(app, ana, phone)]).toEqual(['stopped', 'nothing']);
+});

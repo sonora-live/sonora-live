@@ -41,6 +41,9 @@ type Tool = 'view' | InkTool | 'text' | 'eraser';
 export const tool = signal<Tool>('view');
 const color = signal<string | null>(null);
 const zoom = signal(1);
+/** a page less wide than this cannot be read, px; and how wide it is made then, where there is room */
+const SMALLEST_PAGE = 200;
+const WIDEST_PAGE = 640;
 /** hidden here by hand (until another score is opened) */
 export const scoreHidden = signal(false);
 
@@ -213,9 +216,11 @@ export function ScoreView() {
     return () => ro.disconnect();
   }, []);
 
-  // fit the whole page at zoom 1; wider when zoomed in
+  // at zoom 1 the whole page fits; wider when zoomed in
   const aspect = doc ? doc.aspect(page) : 1.414;
-  const fitW = Math.max(100, Math.min(box.w - 24, (box.h - 24) / aspect));
+  const whole = (box.h - 24) / aspect;
+  // (on a phone held sideways it would be the size of a stamp: there it is as wide as the screen, and scrolled)
+  const fitW = Math.max(100, Math.min(box.w - 24, whole < SMALLEST_PAGE ? WIDEST_PAGE : whole));
   const width = Math.round(fitW * zoom.value);
   const height = Math.round(width * aspect);
 
@@ -333,7 +338,8 @@ export function ScoreView() {
     if (tl === 'view' || e.button > 0 || turning) return;
     e.preventDefault();
     const [at] = points([e]);
-    const began = hand.down({ pointer: e.pointerId, pen: e.pointerType === 'pen', tool: tl, sheet: sheet(), at });
+    const by = { pointer: e.pointerId, pen: e.pointerType === 'pen', time: e.timeStamp };
+    const began = hand.down({ ...by, tool: tl, sheet: sheet(), at });
     if (began && tl !== 'text') (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
 
@@ -345,6 +351,7 @@ export function ScoreView() {
   };
 
   const up = (e: PointerEvent) => hand.up(e.pointerId, sheet());
+  const cancel = (e: PointerEvent) => hand.cancel(e.pointerId, sheet(), e.timeStamp);
 
   const go = (d: number) => score.setPage(page + d);
 
@@ -538,7 +545,7 @@ export function ScoreView() {
             onPointerDown={down}
             onPointerMove={move}
             onPointerUp={up}
-            onPointerCancel={up}
+            onPointerCancel={cancel}
             data-testid="score-ink"
           />
           {doing.at === 'typing' && (

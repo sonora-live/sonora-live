@@ -21,6 +21,8 @@ const h = vi.hoisted(() => {
     toasts: [] as { title: string; body?: string; action?: { label: string; run(): void } }[],
     /** files this browser cannot open */
     unreadable: new Set<string>(),
+    /** what went to the library of this device (tracks, scores), to be opened again */
+    kept: [] as string[],
     /** how long a file's sound is, by its name (seconds) */
     lengths: new Map<string, number>(),
     /** how soon the track can be heard here, ms (headphones without a wire: later) */
@@ -104,7 +106,7 @@ vi.mock('../../src/media/track-length.ts', () => ({
   MAX_TRACK_MINUTES: 15,
   lengthOf: async (b: Blob) => h.lengths.get((await b.text()).split('|')[0]) ?? null,
 }));
-vi.mock('../../src/media/library.ts', () => ({ keep: async () => {} }));
+vi.mock('../../src/media/library.ts', () => ({ keep: async (_: string, name: string) => void h.kept.push(name) }));
 vi.mock('../../src/media/pdf.ts', () => ({
   isPdf: () => true,
   isImage: () => false,
@@ -330,6 +332,7 @@ beforeEach(() => {
   h.voices.length = 0;
   h.toasts.length = 0;
   h.unreadable.clear();
+  h.kept.length = 0;
   h.lengths.clear();
   h.soon = 150;
   h.opening = 0;
@@ -533,6 +536,14 @@ describe('the track and the score reach everyone', () => {
     expect(t.backing.shared.value.id).toBeNull();
     expect(s.backing.shared.value.id).toBeNull();
     expect(w.files).toEqual([]);
+    // (nor offered again next time, nor announced as if it played)
+    expect(h.kept).toEqual([]);
+    expect(h.toasts.map((x) => x.title).join()).not.toContain('Backing track from');
+    h.unreadable.clear();
+    void t.backing.load(track());
+    await wait(3000);
+    expect(h.kept).toEqual(['song.mp3', 'song.mp3']);
+    expect(h.toasts.map((x) => x.title).join()).toContain('Backing track from');
   });
 
   it('a track too long for this device’s memory is not opened, and says why', async () => {

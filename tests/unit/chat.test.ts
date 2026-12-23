@@ -1,10 +1,48 @@
 // The chat (src/app/chat.ts): what someone who joins later is handed.
 
 import { describe, expect, it } from 'vitest';
-import { Chat } from '../../src/app/chat.ts';
+import { Chat, inMessages, MAX_TEXT } from '../../src/app/chat.ts';
+import { isWords } from '../../src/ui/drop.ts';
 
 const text = (chat: Chat, id: string, words: string, ts = Date.now()) =>
   chat.add({ id, from: 'clara', name: 'Clara', role: 'player', ts, kind: 'text', text: words, mine: true });
+
+describe('a long text', () => {
+  it('goes as several messages, none cut in the middle of a word or an emoji, and nothing is missing', () => {
+    const words = Array.from({ length: 9000 }, (_, i) => `bar${i}${i % 40 ? '' : '\n'}`).join(' ');
+    for (const long of [words, '🎹'.repeat(9000), `${'x'.repeat(MAX_TEXT - 1)}${'🎹'.repeat(10)}`]) {
+      const parts = inMessages(long);
+      expect(Math.max(...parts.map((p) => p.length))).toBeLessThanOrEqual(MAX_TEXT);
+      expect(parts.join('').replace(/\s/g, '')).toBe(long.replace(/\s/g, ''));
+      for (const p of parts) expect(p.isWellFormed()).toBe(true);
+    }
+    expect(inMessages(words).every((p) => /^bar\d/.test(p) && words.includes(`${p.split(/\s/).at(-1)} `.trim()))).toBe(
+      true,
+    );
+    expect(inMessages('  Bar 12, please \n')).toEqual(['Bar 12, please']);
+    expect(inMessages(' \n ')).toEqual([]);
+  });
+});
+
+describe('what is pasted', () => {
+  const copied = (text: string, ...files: [string, string][]) =>
+    isWords({
+      getData: () => text,
+      files: files.map(([name, type]) => new File(['x'], name, { type })) as unknown as FileList,
+    });
+
+  it('from an office program is its words, not the picture of them that comes along', () => {
+    expect(copied('Monday\tScales', ['image.png', 'image/png'])).toBe(true);
+  });
+
+  it('is the file when that is what was copied', () => {
+    expect(copied('', ['image.png', 'image/png'])).toBe(false);
+    // (the Finder gives the name of the file as well)
+    expect(copied('photo.png', ['photo.png', 'image/png'])).toBe(false);
+    expect(copied('Etude.pdf', ['Etude.pdf', 'application/pdf'])).toBe(false);
+    expect(copied('a.png\nb.png', ['a.png', 'image/png'], ['b.png', 'image/png'])).toBe(false);
+  });
+});
 
 describe('the history for someone who joins later', () => {
   it('goes in parts that every browser takes as one message, and arrives whole and in order', () => {

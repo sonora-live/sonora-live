@@ -88,6 +88,8 @@ export class MidiDevices {
   });
   /** the Bluetooth chooser is open, or the instrument chosen there is connecting (the one in use still is) */
   readonly bleBusy = signal(false);
+  /** the Bluetooth instrument that was chosen last and did not connect */
+  readonly bleFailed = signal<string | null>(null);
   /** (`at`: when it reached the computer, by the browser's clock, where it says so) */
   onMessage: (m: number[], at?: number) => void = () => {};
   /** the instrument in use appeared or went away by itself */
@@ -221,9 +223,12 @@ export class MidiDevices {
   /** Bluetooth chooser (Web Bluetooth). Must be called from a click. */
   async connectBluetooth(): Promise<boolean> {
     this.bleBusy.value = true;
+    this.bleFailed.value = null;
+    let chosen: string | null = null;
     try {
       const device = await chooseBluetooth();
       if (!device) return false;
+      chosen = device.name || 'Bluetooth instrument';
       const cur = this.selected.peek();
       if (cur.kind === 'bluetooth' && cur.ble.device.id === device.id) {
         // the one in use, picked again (as people do when it drops): the browser has one connection to it, and a
@@ -242,7 +247,8 @@ export class MidiDevices {
       return true;
     } catch (e) {
       // the user closed the chooser, or the instrument refused the connection
-      if ((e as { name?: string })?.name !== 'NotFoundError') console.warn('[sonora] bluetooth', e);
+      this.bleFailed.value = chosen;
+      if (chosen || (e as { name?: string })?.name !== 'NotFoundError') console.warn('[sonora] bluetooth', e);
       return false;
     } finally {
       this.bleBusy.value = false;

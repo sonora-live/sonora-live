@@ -32,6 +32,7 @@ import { GitHubIcon, initials, Logo, RoleIcon, Wordmark } from './icons.tsx';
 import { installable, promptInstall } from '../app/pwa.ts';
 import { canShare, copyLink, roomLink, shareLink } from './share.ts';
 import { lang, LANGUAGES, t, type Lang } from '../app/i18n.ts';
+import { useFilesDropped } from './drop.ts';
 import { cameraTroubleSeen, pickCamera, pickMicrophone, problemText, turnCamera } from './devices.ts';
 
 /** Why the camera shows no real picture, and what to do (see src/media/picture.ts). */
@@ -51,6 +52,8 @@ function pictureHelp(p: Picture): string {
 }
 
 export function Lobby() {
+  // (dropped here, a score is not shared with anyone yet; but the page stays)
+  useFilesDropped(null);
   const s = settings.value;
   const media = session.media;
   const code = session.code.value;
@@ -269,7 +272,6 @@ export function Lobby() {
                 class={`round ${media.micLive.value ? '' : 'off'}`}
                 onClick={() => media.setMicOn(!media.micLive.value)}
                 aria-label={media.micLive.value ? t('Mute microphone') : t('Unmute microphone')}
-                aria-pressed={!media.micLive.value}
               >
                 {media.micLive.value ? <Mic /> : <MicOff />}
               </button>
@@ -277,7 +279,6 @@ export function Lobby() {
                 class={`round ${media.camOn.value ? '' : 'off'}`}
                 onClick={() => turnCamera(!media.camOn.value)}
                 aria-label={media.camOn.value ? t('Turn camera off') : t('Turn camera on')}
-                aria-pressed={!media.camOn.value}
               >
                 {media.camOn.value ? <Video /> : <VideoOff />}
               </button>
@@ -286,7 +287,6 @@ export function Lobby() {
                   class="round"
                   onClick={() => update({ mirror: !s.mirror })}
                   aria-label={s.mirror ? t('Show my preview unmirrored') : t('Mirror my preview')}
-                  aria-pressed={s.mirror}
                   title={t(
                     'Mirror my preview (only for you). Turn it off for a camera pointed at the keys or a score.',
                   )}

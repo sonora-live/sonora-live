@@ -45,6 +45,31 @@ beforeEach(() => {
   });
 });
 
+describe('two fingers on the page zoom, with any tool in the hand', () => {
+  // (which the browser says a moment after the first came down: it takes both over)
+  for (const tool of ['pen', 'marker', 'eraser', 'text'] as const)
+    it(`${tool}: the first of them leaves nothing`, () => {
+      hand.down({ pointer: 1, tool: 'pen', sheet: page(0), at: at(0.1, 0.1) });
+      hand.up(1, page(0));
+      done.length = 0;
+      hand.down({ pointer: 2, tool, sheet: page(0), at: at(0.1, 0.1), time: 5000 });
+      hand.move(2, [at(0.12, 0.1)], page(0));
+      hand.cancel(2, page(0), 5140);
+      expect(hand.now.value.at).toBe('idle');
+      expect(done.filter((x) => !x.startsWith('drop'))).toEqual([]);
+    });
+
+  it('a line drawn for a while, or with a pen, is kept when the browser ends it', () => {
+    hand.down({ pointer: 1, tool: 'pen', sheet: page(0), at: at(0.1, 0.1), time: 5000 });
+    hand.move(1, [at(0.6, 0.1)], page(0));
+    hand.cancel(1, page(0), 7000);
+    hand.down({ pointer: 2, pen: true, tool: 'pen', sheet: page(0), at: at(0.1, 0.2), time: 8000 });
+    hand.move(2, [at(0.2, 0.2)], page(0));
+    hand.cancel(2, page(0), 8100);
+    expect(done).toEqual(['add new1 p0', 'add new2 p0']);
+  });
+});
+
 describe('the pen', () => {
   it('draws a stroke, seen by the others as it grows, kept when it is lifted', () => {
     expect(hand.down({ pointer: 1, tool: 'pen', sheet: page(0), at: at(0.1, 0.1) })).toBe(true);

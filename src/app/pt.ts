@@ -989,6 +989,9 @@ export const PT: Record<string, string> = {
   'This video cannot be played here.': 'Este vídeo não pode ser reproduzido aqui.',
   'The YouTube video is not in the recording, neither its picture nor its sound: browsers keep it apart.':
     'O vídeo do YouTube não entra na gravação, nem a imagem nem o som: os navegadores o mantêm separado.',
+  'To go to another room, leave this one first.': 'Para ir a outra sala, saia primeiro desta.',
+  '{name} did not connect. It can be connected to one device at a time: disconnect it from the other one, or turn it off and on, then try again.':
+    '{name} não conectou. Ele só pode ficar conectado a um aparelho por vez: desconecte-o do outro, ou desligue e ligue de novo, e tente outra vez.',
   'Not now': 'Agora não',
   'Not now: Settings, Room keeps it for you': 'Agora não: ela fica em Ajustes, Sala',
   'Delete it for good': 'Apagar de vez',

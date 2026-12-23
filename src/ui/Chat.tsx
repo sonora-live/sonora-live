@@ -11,7 +11,8 @@ import { session, roleLabel } from '../app/session.ts';
 import { emojiOnly, formatBytes, type ChatMessage } from '../app/chat.ts';
 import { clock, lang, t, tn } from '../app/i18n.ts';
 import { emojiData, pickerWords } from './emoji.ts';
-import { draft } from './state.ts';
+import { isWords } from './drop.ts';
+import { draft, takesWriting } from './state.ts';
 
 /** quick reactions: they float over the video for everyone */
 const REACTIONS = ['👏', '👍', '❤️', '🎵', '😂', '🔥', '🙌', '🤔'];
@@ -234,6 +235,11 @@ function Composer({ files, onSend }: { files: (fl: FileList | null | undefined) 
 
   // as high as what was left there
   useLayoutEffect(autosize, []);
+  // opened to write: the letters go in here, and are not taken for shortcuts (M would mute). Not where that brings up a
+  // keyboard over half the screen
+  useEffect(() => {
+    if (takesWriting() && window.matchMedia('(hover: hover) and (pointer: fine)').matches) ta.current?.focus();
+  }, []);
 
   const send = () => {
     const text = draft.peek();
@@ -306,14 +312,13 @@ function Composer({ files, onSend }: { files: (fl: FileList | null | undefined) 
             if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
               e.preventDefault();
               send();
-            }
+            } else if (e.key === 'Escape' && !e.isComposing) ta.current?.blur(); // (the shortcuts are there again)
           }}
           onPaste={(e) => {
             const fl = e.clipboardData?.files;
-            if (fl && fl.length) {
-              e.preventDefault();
-              files(fl);
-            }
+            if (!fl?.length || isWords(e.clipboardData!)) return;
+            e.preventDefault();
+            files(fl);
           }}
         />
         <button
@@ -335,7 +340,6 @@ function Composer({ files, onSend }: { files: (fl: FileList | null | undefined) 
 export function ChatPanel() {
   const chat = session.chat;
   const people = session.peers.value.filter((p) => !p.info.of).length + 1;
-  const [drag, setDrag] = useState(false);
   const stick = useRef(true);
 
   // the chat is on screen exactly while this is
@@ -357,30 +361,11 @@ export function ChatPanel() {
   };
 
   return (
-    <aside
-      class="chat"
-      aria-label={t('Chat')}
-      data-testid="chat"
-      onDragOver={(e) => {
-        if (e.dataTransfer?.types.includes('Files')) {
-          e.preventDefault();
-          setDrag(true);
-        }
-      }}
-      onDragLeave={(e) => {
-        if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setDrag(false);
-      }}
-      onDrop={(e) => {
-        e.preventDefault();
-        setDrag(false);
-        files(e.dataTransfer?.files);
-      }}
-    >
+    <aside class="chat" aria-label={t('Chat')} data-testid="chat">
       <SideHead extra={<span class="chip">{tn(people, '{n} person', '{n} people')}</span>} />
       <Messages stick={stick} />
       <Typing />
       <Composer files={files} onSend={toLast} />
-      {drag && <div class="drop-hint">{t('Drop to share with everyone')}</div>}
     </aside>
   );
 }

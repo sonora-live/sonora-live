@@ -113,7 +113,8 @@ interface FakeTransceiver {
   stop(): void;
   receiver: { track: Track; getSynchronizationSources(): [] };
   sender: {
-    replaceTrack(t: unknown): Promise<void>;
+    track: { kind: string } | null;
+    replaceTrack(t: { kind: string } | null): Promise<void>;
     setStreams(): void;
     getParameters(): { encodings: object[] };
     setParameters(): Promise<void>;
@@ -169,6 +170,7 @@ export class FakeConnection {
 
   addTransceiver(what: string | { kind: string }): FakeTransceiver {
     const t = this.section(typeof what === 'string' ? what : what.kind, null);
+    if (typeof what !== 'string') t.sender.track = what;
     this.negotiationNeeded();
     return t;
   }
@@ -185,7 +187,8 @@ export class FakeConnection {
       },
       receiver: { track: new Track(kind), getSynchronizationSources: () => [] },
       sender: {
-        replaceTrack: async () => {},
+        track: null,
+        replaceTrack: async (track) => void (t.sender.track = track),
         setStreams() {},
         getParameters: () => ({ encodings: [{}] }),
         setParameters: async () => {},

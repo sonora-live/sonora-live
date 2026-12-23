@@ -32,6 +32,7 @@ import {
   Smartphone,
 } from 'lucide-preact';
 import { session, roleLabel } from '../app/session.ts';
+import type { PeerView } from '../app/participants.ts';
 import { installUpdate } from '../app/update.ts';
 import { settings, update } from '../app/settings.ts';
 import { isMobile } from '../app/platform.ts';
@@ -45,6 +46,7 @@ import {
   openSettings,
   panel,
   sheet,
+  showPanel,
   soundFrom,
   toggleChat,
   toggleMenu,
@@ -64,6 +66,7 @@ import { YouTubeView, videoShown } from './Video.tsx';
 import { ShortcutsSheet, useShortcuts } from './Shortcuts.tsx';
 import { PhoneCamSheet } from './PhoneCam.tsx';
 import { problemText, turnCamera, useCameraTrouble } from './devices.ts';
+import { dragging, useFilesDropped } from './drop.ts';
 
 /** MediaRecorder and a canvas's stream: every current browser (not some embedded web views) */
 const canRecord =
@@ -99,6 +102,15 @@ export function Room() {
   useEffect(() => closeAll, []);
   useShortcuts();
   useCameraTrouble();
+  const inside = !denied && rp === 'in';
+  useFilesDropped(
+    inside
+      ? (files) => {
+          for (const f of Array.from(files)) session.sendFile(f);
+          showPanel('chat');
+        }
+      : null,
+  );
 
   return (
     <div class="room" data-chat={!!panel.value} data-testid="room">
@@ -117,7 +129,7 @@ export function Room() {
           <Knocking />
         ) : rp === 'joining' ? (
           <Joining />
-        ) : peers.filter((p) => !p.quiet).length === 0 ? (
+        ) : peers.every((p) => p.quiet || waitingPhone(p, peers)) ? (
           withScore ? null : (
             <Waiting />
           )
@@ -131,6 +143,7 @@ export function Room() {
       <ControlBar />
       {panel.value === 'sound' && <SoundPanel />}
       {panel.value === 'chat' && <ChatPanel />}
+      {dragging.value && <div class="drop-hint">{t('Drop to share with everyone')}</div>}
       {sheet.value === 'midi' && <MidiSheet />}
       {sheet.value === 'settings' && <SettingsSheet />}
       {sheet.value === 'share' && <ShareSheet />}
@@ -142,10 +155,14 @@ export function Room() {
   );
 }
 
+/** Someone's phone that films for nobody: they have gone, and it waits for them. */
+const waitingPhone = (p: PeerView, all: PeerView[]) =>
+  !!p.info.of && p.info.of !== session.selfId && p.remote?.cam === false && !all.some((x) => x.id === p.info.of);
+
 function TileGrid() {
   const peers = session.peers.value;
-  const tiles: { peer: (typeof peers)[number]; extra: boolean }[] = [];
-  const visible = (p: (typeof peers)[number]) => !(p.quiet && p.link !== 'connected');
+  const tiles: { peer: PeerView; extra: boolean }[] = [];
+  const visible = (p: PeerView) => !(p.quiet && p.link !== 'connected') && !waitingPhone(p, peers);
   for (const p of peers) {
     if (!visible(p) || p.info.of) continue;
     if (p.remote?.extra && p.extra) tiles.push({ peer: p, extra: true });
@@ -480,7 +497,6 @@ function ControlBar() {
           <button
             class={`ctl ${mic ? '' : 'off'}`}
             onClick={() => media.setMicOn(!mic)}
-            aria-pressed={!mic}
             aria-label={mic ? t('Mute microphone') : t('Unmute microphone')}
             data-testid="btn-mic"
           >
@@ -495,7 +511,6 @@ function ControlBar() {
           <button
             class={`ctl ${cam ? '' : 'off'}`}
             onClick={() => turnCamera(!cam)}
-            aria-pressed={!cam}
             aria-label={cam ? t('Turn camera off') : t('Turn camera on')}
             data-testid="btn-cam"
           >

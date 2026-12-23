@@ -376,7 +376,7 @@ test('searching an emoji types letters: it does not mute, and the chat stays', a
   await p.keyboard.type('music');
   await expect(search).toHaveValue('music');
   await expect(p.getByTestId('chat')).toBeVisible();
-  await expect(p.getByTestId('btn-mic')).toHaveAttribute('aria-pressed', 'false');
+  await expect(p.getByTestId('btn-mic')).toHaveAccessibleName('Mute microphone');
 });
 
 test('a message that comes while the Sound tab shows is counted, and what was being written is kept', async ({

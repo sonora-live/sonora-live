@@ -25,7 +25,7 @@ import {
 } from '../net/room.ts';
 import { agree, validPolicy, type Policy } from '../net/policy.ts';
 import { DEFAULT_TUNING } from '../net/sdp.ts';
-import { Chat, MAX_FILE_BYTES, newId, type ChatMessage } from './chat.ts';
+import { Chat, inMessages, MAX_FILE_BYTES, MAX_TEXT, newId, type ChatMessage } from './chat.ts';
 import { Lesson, validWord } from './lesson.ts';
 import { BackingTrack, MAX_TRACK_BYTES, type BackingHost, type TrackMeta } from './backing.ts';
 import { Metronome } from './metronome.ts';
@@ -74,6 +74,8 @@ const LAST_KEY = 'sonora.last';
 const SAME_LESSON_MS = 3 * 3600_000;
 /** back within this time: still the same lesson, with its rules as they were */
 const LESSON_KEPT_MS = 20 * 60_000;
+/** whose camera a phone is may be gone this long (they reload the page) before it stops sending its picture */
+const OWNER_BACK_MS = 10_000;
 /** the host's place is kept this long when they drop out (a router that starts anew takes minutes). Not longer: many
  * leave by shutting the laptop, and would walk into the teacher's next lesson when they open it again */
 const HOST_KEPT_MS = 5 * 60_000;
@@ -269,6 +271,8 @@ export class Session {
   readonly camOf = signal(cameraOf());
   /** what this phone does as a camera */
   private readonly cam = signal<CameraPhase>('opening');
+  /** its picture is sent: whose camera it is, is in the lesson (always so for whoever is no such phone) */
+  private readonly films = signal(true);
   /** the same, as it shows it: live once connected to its owner */
   readonly camState = computed<Exclude<CameraPhase, 'opening' | 'joined'> | 'connecting' | 'live'>(() => {
     const st = this.cam.value;
@@ -495,10 +499,19 @@ export class Session {
     void this.relay.start().catch(() => {});
     window.addEventListener('hashchange', () => {
       const c = normalizeRoomCode(location.hash.slice(1));
-      if (c && c !== this.code.peek() && this.phase.peek() !== 'room') {
+      if (c === this.code.peek()) return;
+      if (this.phase.peek() !== 'room') {
+        if (!c) return;
         this.code.value = c;
         this.fresh.value = false;
         setTitleRoom(c);
+      } else if (c && !this.peers.peek().some((p) => !p.info.of) && !this.score.unsaved.peek()) {
+        // (alone, as one is who had the wrong link, and nothing would be lost)
+        this.toLobby(c);
+      } else {
+        // nobody is taken out of a lesson by an address: it says again where we are
+        history.replaceState(null, '', `#${this.code.peek()}`);
+        if (c) toast({ kind: 'info', title: t('To go to another room, leave this one first.') });
       }
     });
     effect(() => {
@@ -506,6 +519,7 @@ export class Session {
       this.cam.value = 'joined';
       void this.enter();
     });
+    this.followOwner();
     effect(() => {
       if (this.phase.value !== 'room' || this.began.value) return;
       if (this.peers.value.some((p) => p.link === 'connected' && !p.info.of)) this.startClock();
@@ -802,6 +816,9 @@ export class Session {
     }
     this.noteLesson();
     this.markInLesson(false);
+    // (our phones film for nobody once we have gone)
+    for (const l of this.parts.links())
+      if (this.parts.knownInfo(l.id)?.of === this.selfId) l.sendControl({ t: 'cam-stop', left: true }, true);
     // a recording in progress is closed and saved (quietly: the chat is over)
     void this.recorder.end();
     this.sayBye();
@@ -1037,7 +1054,7 @@ export class Session {
       iceServers: servers,
       tracks: {
         audio: this.media.sentAudio.peek() ?? this.media.audio.peek(),
-        video: this.media.sentVideo.peek(),
+        video: this.films.peek() ? this.media.sentVideo.peek() : null,
         extra: this.media.extraTrack.peek(),
         screenAudio: this.media.screenAudio.peek(),
       },
@@ -1166,6 +1183,7 @@ export class Session {
   }
 
   private sendTrack(slot: Slot, track: MediaStreamTrack | null): void {
+    if (slot === 'video' && !this.films.peek()) track = null;
     for (const l of this.parts.links()) void l.setTrack(slot, track);
     // the meter shows the microphone itself (before any noise reduction)
     if (slot === 'audio') this.meter.attach(this.media.audio.peek());
@@ -1219,6 +1237,33 @@ export class Session {
     if (this.cam.peek() !== 'opening') return;
     this.cam.value = ok ? 'joined' : 'failed';
     if (ok) await this.enter();
+  }
+
+  /**
+   * A phone films for the lesson its owner is in. When they have gone without a word to it (the page closed, the laptop
+   * shut), its picture is sent to nobody, until they are back; after the time a lesson is kept, the camera is off.
+   */
+  private followOwner(): void {
+    const owner = this.camOf.peek()?.owner;
+    if (!owner) return;
+    const here = computed(() => this.cam.value !== 'joined' || this.peers.value.some((p) => p.id === owner));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const set = (films: boolean) => {
+      if (this.films.peek() === films) return;
+      this.films.value = films;
+      this.sendTrack('video', this.media.sentVideo.peek());
+    };
+    const look = () => {
+      // (it is only we who do not reach them)
+      if (this.parts.vouchedFor(owner)) return void (timer = setTimeout(look, OWNER_BACK_MS));
+      set(false);
+      timer = setTimeout(() => this.leaveCamera(), LESSON_KEPT_MS);
+    };
+    effect(() => {
+      clearTimeout(timer);
+      if (here.value) set(true);
+      else timer = setTimeout(look, OWNER_BACK_MS);
+    });
   }
 
   /** Stopped on the phone, or (`taken`) by its owner. */
@@ -1296,7 +1341,7 @@ export class Session {
     const extra = m.extra.peek().is;
     const state: RemoteState = {
       mic: m.micOn.peek() && !!m.audio.peek(),
-      cam: m.camOn.peek() && !!m.video.peek(),
+      cam: m.camOn.peek() && !!m.video.peek() && this.films.peek(),
       extra: extra === 'off' ? null : extra,
       screenSound: !!m.screenAudio.peek(),
       sound: m.mode.peek(),
@@ -1707,7 +1752,7 @@ export class Session {
           // in the order it arrives here (their clock may be minutes off ours)
           ts: Date.now(),
           kind: 'text',
-          text: msg.text.slice(0, 4000),
+          text: msg.text.slice(0, MAX_TEXT),
           mine: false,
           waiting: msg.waiting === true,
         };
@@ -1763,8 +1808,8 @@ export class Session {
         this.recorder.onControl(id, msg);
         break;
       case 'cam-stop':
-        // the owner took this phone away
-        if (this.camOf.peek()?.owner === id) this.leaveCamera(true);
+        // the owner took this phone away, or left the lesson
+        if (this.camOf.peek()?.owner === id) this.leaveCamera(msg.left !== true);
         break;
       case 'yt':
       case 'yt-at':
@@ -1992,8 +2037,10 @@ export class Session {
   }
 
   sendChat(text: string): void {
-    const t = text.trim();
-    if (!t) return;
+    for (const t of inMessages(text)) this.sendWords(t);
+  }
+
+  private sendWords(t: string): void {
     const me = this.self.peek();
     const m: ChatMessage = {
       id: newId(),

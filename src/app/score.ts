@@ -95,7 +95,11 @@ export class Score {
       open: (f) => openScore(f.blob, f.name),
       free: (d) => d.close(),
       arrived: (f, from) => this.arrived(f, from),
-      opened: () => {},
+      // (to open again next time)
+      opened: () => {
+        const f = this.files.file.peek()!;
+        void keep('score', f.name, f.blob);
+      },
       closed: () => {},
       failed: (_f, e) => log('score could not open', e),
     });
@@ -130,7 +134,6 @@ export class Score {
       return false;
     }
     const file: HeldFile = { id: newId(), name: f.name.slice(0, 120), size: f.size, mime: f.type, blob: f };
-    void keep('score', file.name, f);
     const before = this.written();
     this.resetInk();
     this.files.give(file);
@@ -504,7 +507,6 @@ export class Score {
   }
 
   private arrived(f: HeldFile, from: string): void {
-    void keep('score', f.name, f.blob);
     // the others know that this side has it too
     this.state.tell();
     const name = this.state.nameOf(from) || t('Someone');
