@@ -28,13 +28,27 @@ test('a student types the teacher’s code and presses the large button, not “
 
 test('muted and unmuted before the lesson: the microphone’s bars move again', async ({ browser }) => {
   const p = await person(browser, 'Leo', 'student');
-  const lit = p.locator('.preview-meter .bars .on');
-  await expect(lit.first()).toBeVisible();
+  /** a bar is lit within so many ms (looked at in every frame: the simulated microphone beeps, and is silent between) */
+  const lit = (ms: number) =>
+    p.evaluate(
+      (ms) =>
+        new Promise<boolean>((said) => {
+          const end = performance.now() + ms;
+          const look = () => {
+            if (document.querySelector('.preview-meter .bars .on')) said(true);
+            else if (performance.now() > end) said(false);
+            else requestAnimationFrame(look);
+          };
+          look();
+        }),
+      ms,
+    );
+  expect(await lit(15_000)).toBe(true);
   await p.getByRole('button', { name: 'Mute microphone', exact: true }).click();
-  await expect(lit).toHaveCount(0);
   await p.waitForTimeout(500);
+  expect(await lit(3000)).toBe(false);
   await p.getByRole('button', { name: 'Unmute microphone' }).click();
-  await expect(lit.first()).toBeVisible();
+  expect(await lit(15_000)).toBe(true);
 });
 
 const cam = (p: Page) =>
