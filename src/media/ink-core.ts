@@ -159,6 +159,8 @@ export function drawStroke(g: CanvasRenderingContext2D, s: Stroke, w: number, h:
 /** the letters of a note, in page widths; from one line to the next, in letters; and how wide a note wants to be before it
  * goes on in the next line, in letters */
 export const TEXT_SIZE = 0.022;
+/** a note is this long at most (characters) */
+export const MAX_NOTE = 500;
 const LINE = 1.2;
 const COLUMN = 8;
 
@@ -291,7 +293,7 @@ export function validInk(x: unknown): Ink | null {
       kind: 'text',
       x: round(Number(v.x) || 0),
       y: round(Number(v.y) || 0),
-      text: v.text.slice(0, 500),
+      text: v.text.slice(0, MAX_NOTE),
     };
   }
   if (!Array.isArray(v.pts) || v.pts.length > 20000 || v.pts.length % 2) return null;

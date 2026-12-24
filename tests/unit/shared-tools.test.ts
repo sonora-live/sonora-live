@@ -105,7 +105,7 @@ vi.mock('../../src/media/stretch.ts', () => ({
 }));
 vi.mock('../../src/media/track-length.ts', () => ({
   MAX_TRACK_MINUTES: 15,
-  lengthOf: async (b: Blob) => h.lengths.get((await b.text()).split('|')[0]) ?? null,
+  lengthOf: async (b: Blob) => h.lengths.get((await b.slice(0, 100).text()).split('|')[0]) ?? null,
 }));
 vi.mock('../../src/media/library.ts', async (original) => ({
   ...(await original<typeof import('../../src/media/library.ts')>()),
@@ -417,6 +417,18 @@ describe('the track and the score reach everyone', () => {
     await wait(1000);
     expect(t.score.doc.value).not.toBeNull();
     expect(await t.score.file.value!.blob.text()).toMatch(/^etude/);
+  });
+
+  it('from a slow stick: that something is coming is seen at once', async () => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    const files = [track(), pdf()].map((f) => new OnDisk([f], f.name, { type: f.type }));
+    for (const f of files) f.slow = 16_000;
+    void t.backing.load(files[0]);
+    t.score.load(files[1]);
+    await wait(100);
+    expect(has(t)).toEqual(both);
+    expect([s.backing.incoming.value?.name, s.score.incoming.value?.name]).toEqual(both);
   });
 
   it('to a student whose page is a day old and cannot ask, from one of those who have them', async () => {

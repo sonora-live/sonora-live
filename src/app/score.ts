@@ -14,6 +14,7 @@ import { dismiss, toast } from './notify.ts';
 import { t } from './i18n.ts';
 import { log } from './log.ts';
 import { SharedState } from './shared-state.ts';
+import { shortName } from './files.ts';
 import { SharedFile, type FileHost, type FileMeta, type HeldFile } from './shared-file.ts';
 
 export const MAX_SCORE_BYTES = 60 * 1024 * 1024;
@@ -102,7 +103,7 @@ export class Score {
         if (id === undefined) return null;
         const page = Math.max(0, Math.min(5000, Math.round(Number(msg.page) || 0)));
         const owner = typeof msg.owner === 'string' ? msg.owner.slice(0, 40) : '';
-        return { id, name: String(msg.name ?? '').slice(0, 120), page, owner };
+        return { id, name: shortName(String(msg.name ?? '')), page, owner };
       },
     });
     this.files = new SharedFile<ScoreDoc>(host, {
@@ -149,7 +150,7 @@ export class Score {
       toast({ kind: 'warn', title: t('Not a score'), body: t('Choose a PDF, or a photo of the page.') });
       return false;
     }
-    const file: HeldFile = { id: newId(), name: f.name.slice(0, 120), size: f.size, mime: f.type, blob: f };
+    const file: HeldFile = { id: newId(), name: shortName(f.name), size: f.size, mime: f.type, blob: f };
     const before = this.written();
     this.resetInk();
     this.files.give(file);

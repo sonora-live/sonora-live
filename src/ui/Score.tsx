@@ -30,6 +30,7 @@ import {
   drawStroke,
   drawText,
   INK_COLORS,
+  MAX_NOTE,
   ownColor,
   type InkTool,
   type Stroke,
@@ -342,8 +343,9 @@ export function ScoreView() {
     if (!doc || !c) return;
     let on = true;
     doc.render(page, c, width).then(
-      () => {
-        if (on) setPaper((p) => (p?.doc === doc && p.page === page && !p.failed ? p : { doc, page, failed: false }));
+      (drew) => {
+        if (on && drew)
+          setPaper((p) => (p?.doc === doc && p.page === page && !p.failed ? p : { doc, page, failed: false }));
         drawnAgain();
       },
       (e) => {
@@ -669,6 +671,7 @@ export function ScoreView() {
             <textarea
               key={doing.note.id}
               class="score-text"
+              maxLength={MAX_NOTE}
               style={`--x:${doing.note.x * width}px;top:${doing.note.y * height}px;color:${doing.note.color}`}
               placeholder={t('Type, then Enter')}
               ref={(el) => {

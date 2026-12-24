@@ -221,7 +221,12 @@ export class Compositor {
     // (a long name on the narrow picture of a phone: as much of it as fits)
     const room = r.w - size * 1.2 - pad * 2 - (dot ? dot + pad * 0.6 : 0);
     let text = s.label;
-    while (text.length > 1 && g.measureText(text).width > room) text = `${text.replace(/…$/, '').slice(0, -1)}…`;
+    // (letter by letter: an emoji is several of a string's units)
+    const letters = Array.from(text);
+    while (letters.length > 1 && g.measureText(text).width > room) {
+      letters.pop();
+      text = `${letters.join('')}…`;
+    }
     const tw = g.measureText(text).width;
     const bw = tw + pad * 2 + (dot ? dot + pad * 0.6 : 0);
     const bh = size * 1.7;

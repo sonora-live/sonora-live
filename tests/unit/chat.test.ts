@@ -1,11 +1,34 @@
 // The chat (src/app/chat.ts): what someone who joins later is handed.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Chat, inMessages, MAX_TEXT } from '../../src/app/chat.ts';
 import { isWords } from '../../src/ui/drop.ts';
 
 const text = (chat: Chat, id: string, words: string, ts = Date.now()) =>
   chat.add({ id, from: 'clara', name: 'Clara', role: 'player', ts, kind: 'text', text: words, mine: true });
+
+it('an afternoon of messages: a picture that is no longer shown is let go of, the ones shown are not', () => {
+  const chat = new Chat();
+  const gone = vi.spyOn(URL, 'revokeObjectURL');
+  const picture = (id: string) => {
+    const file = {
+      id,
+      name: 'p.png',
+      size: 1,
+      mime: 'image/png',
+      state: 'done',
+      progress: 0,
+      url: `blob:${id}`,
+    } as const;
+    chat.add({ id, from: 'leo', name: 'Leo', role: 'player', ts: 1, kind: 'file', file, mine: false });
+  };
+  picture('first');
+  picture('second');
+  for (let i = 0; i < 499; i++) text(chat, `m${i}`, 'x', 2 + i);
+  expect(gone.mock.calls).toEqual([['blob:first']]);
+  expect(chat.messages.value).toHaveLength(500);
+  gone.mockRestore();
+});
 
 describe('a long text', () => {
   it('goes as several messages, none cut in the middle of a word or an emoji, and nothing is missing', () => {

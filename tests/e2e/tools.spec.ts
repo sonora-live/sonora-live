@@ -39,33 +39,35 @@ const tools = (p: Page) =>
     };
   });
 
-/** a steady tone */
-function wav(seconds: number): Buffer {
+/** a steady tone; in so many channels, in one of them only */
+function wav(seconds: number, { channels = 1, only = 0 } = {}): Buffer {
   const sr = 48000;
   const n = sr * seconds;
-  const b = Buffer.alloc(44 + n * 2);
+  const step = 2 * channels;
+  const b = Buffer.alloc(44 + n * step);
   b.write('RIFF', 0);
-  b.writeUInt32LE(36 + n * 2, 4);
+  b.writeUInt32LE(36 + n * step, 4);
   b.write('WAVEfmt ', 8);
   b.writeUInt32LE(16, 16);
   b.writeUInt16LE(1, 20);
-  b.writeUInt16LE(1, 22);
+  b.writeUInt16LE(channels, 22);
   b.writeUInt32LE(sr, 24);
-  b.writeUInt32LE(sr * 2, 28);
-  b.writeUInt16LE(2, 32);
+  b.writeUInt32LE(sr * step, 28);
+  b.writeUInt16LE(step, 32);
   b.writeUInt16LE(16, 34);
   b.write('data', 36);
-  b.writeUInt32LE(n * 2, 40);
-  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / sr) * 8000), 44 + i * 2);
+  b.writeUInt32LE(n * step, 40);
+  for (let i = 0; i < n; i++)
+    b.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / sr) * 8000), 44 + i * step + only * 2);
   return b;
 }
 
-async function openTrack(p: Page, seconds: number): Promise<void> {
+async function openTrack(p: Page, seconds: number, sound = {}): Promise<void> {
   await openTool(p, 'track');
   await p
     .getByTestId('backing-track')
     .locator('input[type=file]')
-    .setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: wav(seconds) });
+    .setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: wav(seconds, sound) });
 }
 
 async function openScore(p: Page): Promise<void> {
@@ -88,6 +90,30 @@ async function stroke(p: Page, x: number, y: number): Promise<void> {
   await p.mouse.down();
   for (let i = 1; i <= 8; i++) await p.mouse.move(box.x + box.width * (x + 0.02 * i), box.y + box.height * y);
 }
+
+test('a track in surround sound: what is only in the middle (the singer, mostly) is heard too', async ({ browser }) => {
+  const a = await person(browser, 'Clara', 'teacher');
+  await enter(a);
+  await openTrack(a, 20, { channels: 6, only: 2 });
+  await a.getByTestId('track-play').click();
+  const loudest = () =>
+    a.evaluate(async () => {
+      const { engine } = (window as unknown as { sonora: { engine: { ctx: AudioContext; trackBus: GainNode } } })
+        .sonora;
+      const ear = engine.ctx.createAnalyser();
+      engine.trackBus.connect(ear);
+      const buf = new Float32Array(ear.fftSize);
+      let peak = 0;
+      for (let i = 0; i < 20; i++) {
+        await new Promise((r) => setTimeout(r, 25));
+        ear.getFloatTimeDomainData(buf);
+        for (const v of buf) peak = Math.max(peak, Math.abs(v));
+      }
+      ear.disconnect();
+      return peak;
+    });
+  await expect.poll(loudest, { timeout: 20_000 }).toBeGreaterThan(0.05);
+});
 
 test('whoever reloads finds the track, the score and the ink again, also the one who had opened them', async ({
   browser,

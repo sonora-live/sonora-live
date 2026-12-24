@@ -5,7 +5,7 @@ import { computed, effect, signal, type ReadonlySignal } from '@preact/signals';
 import { AUDIO_QUALITY, VIDEO_QUALITY, type SoundMode } from '../media/constraints.ts';
 import { chosenSpeaker, LocalMedia } from '../media/local.ts';
 import { engine } from '../media/engine.ts';
-import { FileReceiver, FileSender, type FileHead } from './files.ts';
+import { FileReceiver, FileSender, shortName, type FileHead } from './files.ts';
 import { musicSafe } from '../media/mic-plan.ts';
 import { isMobile } from './platform.ts';
 import { inPage } from '../media/library.ts';
@@ -2257,8 +2257,9 @@ export class Session {
     }
     const me = this.self.peek();
     const id = newId();
+    const name = shortName(file.name);
     const mime = file.type || 'application/octet-stream';
-    const head: FileHead = { t: 'file', id, name: file.name, size: file.size, mime };
+    const head: FileHead = { t: 'file', id, name, size: file.size, mime };
     const url = URL.createObjectURL(file);
     const links = this.fileLinks();
     const { company } = this.lesson;
@@ -2269,7 +2270,7 @@ export class Session {
       role: me.role,
       ts: Date.now(),
       kind: 'file',
-      file: { id, name: file.name, size: file.size, mime, url, state: 'waiting', progress: 0 },
+      file: { id, name, size: file.size, mime, url, state: 'waiting', progress: 0 },
       mine: true,
       ...(company ? {} : { lesson: '' }),
     });

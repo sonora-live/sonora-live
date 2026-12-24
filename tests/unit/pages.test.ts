@@ -190,6 +190,7 @@ describe('the page on the screen', () => {
       told.push('open');
       return { pages: pdf, lacks: () => undefined, close: () => void told.push('close') };
     });
+    const times = (what: string) => told.filter((x) => x === what).length;
     const c = canvas();
     const show = async () => {
       const shown = doc.render(0, c, 300);
@@ -203,10 +204,17 @@ describe('the page on the screen', () => {
     doc.letGo();
     doc.letGo();
     expect(await show()).toBe(true);
-    expect([...told].sort()).toEqual(['close', 'open', 'open']);
+    expect(times('open'), 'opened again').toBe(2);
+    // while it is being drawn: nothing is wrong with the page, and it is asked for again
+    const cut = doc.render(0, c, 300);
+    await later();
+    doc.letGo();
+    draws.at(-1)!.end();
+    expect(await cut).toBe(false);
+    expect(await show()).toBe(true);
     doc.close();
     await later();
-    expect([...told].sort()).toEqual(['close', 'close', 'open', 'open']);
+    expect([times('open'), times('close')]).toEqual([3, 3]);
   });
 
   it('is as sharp as the screen, until that is more than a browser draws', () => {

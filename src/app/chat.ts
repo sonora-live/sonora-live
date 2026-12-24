@@ -58,6 +58,9 @@ const isWaiting = (m: ChatMessage): boolean => m.lesson === '';
 /** a message is this long at most (characters): whoever gets a longer one cuts it */
 export const MAX_TEXT = 4000;
 
+/** messages, on this side: the oldest go */
+const MAX_KEPT = 500;
+
 /** A text as messages of that size, each ending where a line or a word does. */
 export function inMessages(text: string): string[] {
   const out: string[] = [];
@@ -94,7 +97,8 @@ export class Chat {
   add(m: ChatMessage): boolean {
     if (this.messages.peek().some((x) => x.id === m.id)) return false;
     const list = [...this.messages.peek(), { lesson: this.lesson, ...m }].sort((a, b) => a.ts - b.ts);
-    this.messages.value = list.slice(-500);
+    for (const old of list.slice(0, -MAX_KEPT)) if (old.file?.url) URL.revokeObjectURL(old.file.url);
+    this.messages.value = list.slice(-MAX_KEPT);
     if (!m.mine && m.kind !== 'system' && !this.visible) this.unread.value = this.unread.peek() + 1;
     if (!m.mine) this.typing.value = this.typing.peek().filter((t) => t.id !== m.from);
     return true;
@@ -191,7 +195,8 @@ export class Chat {
         waiting: m.waiting === true,
       });
     }
-    if (add.length) this.messages.value = [...this.messages.peek(), ...add].sort((a, b) => a.ts - b.ts).slice(-500);
+    if (add.length)
+      this.messages.value = [...this.messages.peek(), ...add].sort((a, b) => a.ts - b.ts).slice(-MAX_KEPT);
     const news = known ? add.filter((m) => !m.mine && m.ts > here) : [];
     if (news.length && !this.visible) this.unread.value = this.unread.peek() + news.length;
     return news;

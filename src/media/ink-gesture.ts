@@ -15,6 +15,7 @@
 import { signal } from '@preact/signals';
 import {
   MARKER_WIDTH,
+  MAX_NOTE,
   onText,
   PEN_WIDTH,
   quantize,
@@ -169,7 +170,7 @@ export class InkGesture {
     } else if (g.at === 'erasing') {
       if (g.taken.size) this.host.erase([...g.taken]);
     } else if (g.at === 'typing') {
-      const text = g.note.text.trim().slice(0, 500);
+      const text = g.note.text.trim().slice(0, MAX_NOTE);
       if (text) this.host.add({ kind: 'text', ...g.note, text });
     }
   }

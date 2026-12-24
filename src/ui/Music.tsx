@@ -436,6 +436,9 @@ function listenTo(track: MediaStreamTrack, tell: (hz: number | null) => void): (
   };
 }
 
+/** rounded first: a hair flat is "0", not "-0" */
+const signed = (n: number) => (Math.round(n) > 0 ? '+' : '') + Math.round(n);
+
 /** Listens to this side's microphone and shows the nearest note and how far off it is. */
 function TunerPanel() {
   const a4 = settings.value.tunerA4;
@@ -494,10 +497,7 @@ function TunerPanel() {
         <div class="tuner-read">
           {reading ? (
             <>
-              <b>
-                {cents > 0 ? '+' : ''}
-                {cents.toFixed(0)}¢
-              </b>
+              <b>{signed(cents)}¢</b>
               <small>{hz!.toFixed(1)} Hz</small>
             </>
           ) : (

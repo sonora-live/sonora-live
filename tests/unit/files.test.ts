@@ -2,7 +2,7 @@
 // incomplete, on both sides, whatever happens to the connection or to the file meanwhile.
 
 import { describe, expect, it, vi } from 'vitest';
-import { FileReceiver, FileSender, safeMime, type FileHead, type FileLink } from '../../src/app/files.ts';
+import { FileReceiver, FileSender, safeMime, shortName, type FileHead, type FileLink } from '../../src/app/files.ts';
 
 /** A data channel: what is sent stays in its buffer until `drain`. */
 class Channel extends EventTarget {
@@ -193,6 +193,27 @@ describe('a file received', () => {
       r.data('clara', x);
     r.data('clara', new ArrayBuffer(3));
     expect(told).toEqual([]);
+  });
+
+  it('a long name keeps its ending, which says what opens it', () => {
+    const music = `${'Waltz in A minor, B. 150, with fingering and notes for Emma, '.repeat(3)}op. posth.mscz`;
+    const got = shortName(music);
+    expect(got).toHaveLength(120);
+    expect(got).toMatch(/^Waltz in A minor.*….mscz$/);
+    // (again on the other side: as it is)
+    expect(shortName(got)).toBe(got);
+    expect(shortName('Etude.pdf')).toBe('Etude.pdf');
+    // no ending; and an emoji where it is cut
+    expect(shortName('x'.repeat(130))).toBe(`${'x'.repeat(119)}…`);
+    expect(shortName(`${'x'.repeat(114)}🎹${'x'.repeat(30)}.pdf`)).toBe(`${'x'.repeat(114)}….pdf`);
+    // what they said of it is not trusted
+    const names: string[] = [];
+    const to = new FileReceiver(
+      { file: 1, track: 1, score: 1 },
+      { start: (_, h) => void names.push(h.name), progress() {}, end() {} },
+    );
+    to.data('a', JSON.stringify({ t: 'file', id: '1', name: music, size: 1, mime: '' }));
+    expect(names).toEqual([got]);
   });
 
   it('opens only types that cannot run a script here', () => {

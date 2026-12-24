@@ -20,6 +20,17 @@ export interface FileHead {
   mime: string;
 }
 
+const MAX_NAME = 120;
+
+/** A file's name, not longer than is sent and shown: what goes is before its ending, which says what opens it. */
+export function shortName(name: string): string {
+  if (name.length <= MAX_NAME) return name;
+  const ending = /\.[^.\s]{1,12}$/.exec(name)?.[0] ?? '';
+  // (not half an emoji)
+  const start = name.slice(0, MAX_NAME - 1 - ending.length).replace(/[\uD800-\uDBFF]$/, '');
+  return `${start}…${ending}`;
+}
+
 /** What sending needs of a connection (src/net/peer.ts). */
 export interface FileLink {
   readonly id: string;
@@ -164,7 +175,7 @@ export class FileReceiver {
       const head: FileHead = {
         t: m.t,
         id,
-        name: String(m.name ?? m.t).slice(0, 120),
+        name: shortName(String(m.name ?? m.t)),
         size: Math.max(0, Number(m.size) || 0),
         mime: safeMime(String(m.mime || '')),
       };

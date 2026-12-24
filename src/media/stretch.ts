@@ -59,6 +59,17 @@ async function nodeFor(ctx: AudioContext): Promise<StretchNode> {
   return make(ctx, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
 }
 
+/** Surround sound as the browser mixes it down (the voice is often in the middle, which is neither left nor right). */
+function stereo(b: AudioBuffer): AudioBuffer | Promise<AudioBuffer> {
+  if (b.numberOfChannels <= 2) return b;
+  const mix = new OfflineAudioContext(2, b.length, b.sampleRate);
+  const src = mix.createBufferSource();
+  src.buffer = b;
+  src.connect(mix.destination);
+  src.start();
+  return mix.startRendering();
+}
+
 export class StretchPlayer {
   readonly duration: number;
   /** the node's own delay (s): changes are scheduled at least this far ahead */
@@ -79,7 +90,7 @@ export class StretchPlayer {
 
   /** Decode `data` and get it ready to play into `dest`. */
   static async create(ctx: AudioContext, data: ArrayBuffer, dest: AudioNode): Promise<StretchPlayer> {
-    const [buffer] = await Promise.all([ctx.decodeAudioData(data), load()]);
+    const [buffer] = await Promise.all([ctx.decodeAudioData(data).then(stereo), load()]);
     // (after decoding: a file this browser cannot play leaves no node behind)
     const node = await nodeFor(ctx);
     const channels = Math.min(2, buffer.numberOfChannels);

@@ -10,8 +10,8 @@ export interface ScoreDoc {
   aspect(page: number): number;
   /** measure a page: aspect() is exact afterwards */
   measure(page: number): Promise<void>;
-  /** draw page `page` (0-based) `width` CSS pixels wide into `canvas` (false: something else was drawn there since),
-   * with `ratio` pixels for each (unless it is given: as sharp as the screen) */
+  /** draw page `page` (0-based) `width` CSS pixels wide into `canvas` (false: something else was drawn there since, or
+   * all was let go of, and it is to be asked for again), with `ratio` pixels for each (unless it is given: as sharp as the screen) */
   render(page: number, canvas: HTMLCanvasElement, width: number, ratio?: number): Promise<boolean>;
   /** let go of what is kept to draw a page again sooner: it is not shown for now, or the graphics were reset (a decoded
    * scan lives on the graphics card, and is white from then on) */
@@ -115,6 +115,8 @@ export async function pdfDoc(open: () => Promise<OpenPdf>): Promise<ScoreDoc> {
     return p;
   };
   const aspects = new Map<number, number>();
+  /** how often all was let go of: what was being drawn then is not wanted */
+  let era = 0;
   /** the pages drawn last, the latest first */
   let recent: PdfPage[] = [];
   const drawn = (p: PdfPage) => {
@@ -131,6 +133,7 @@ export async function pdfDoc(open: () => Promise<OpenPdf>): Promise<ScoreDoc> {
   const letGo = () => {
     const was = pdf;
     pdf = null;
+    era++;
     recent = [];
     void was?.then(
       (o) => o.close(),
@@ -152,8 +155,13 @@ export async function pdfDoc(open: () => Promise<OpenPdf>): Promise<ScoreDoc> {
     },
     async render(i, canvas, width, ratio) {
       const { mine, current } = claim(canvas);
-      const { p, from } = await page(i);
-      if (!current()) return false;
+      const began = era;
+      const wanted = () => current() && era === began;
+      const got = await page(i).catch((e) => {
+        if (wanted()) throw e;
+      });
+      if (!got || !wanted()) return false;
+      const { p, from } = got;
       const { width: w, height: h } = p.getViewport({ scale: 1 });
       const vp = p.getViewport({ scale: (width * (ratio ?? pixelRatio(width, (width * h) / w))) / w });
       // drawn off screen, then swapped in: no blank flash while turning pages
@@ -166,10 +174,10 @@ export async function pdfDoc(open: () => Promise<OpenPdf>): Promise<ScoreDoc> {
       try {
         await task.promise;
       } catch (e) {
-        if (!current()) return false;
+        if (!wanted()) return false;
         throw e;
       }
-      if (!current()) return false;
+      if (!wanted()) return false;
       const lacks = from.lacks();
       if (lacks) {
         if ((await opened()) === from) pdf = null;
