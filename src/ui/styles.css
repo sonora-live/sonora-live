@@ -3097,6 +3097,7 @@ emoji-picker {
 }
 
 .tool .icon-btn:disabled,
+.score-bar .icon-btn:disabled,
 .tool .btn:disabled {
   opacity: 0.4;
   pointer-events: none;

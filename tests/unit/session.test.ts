@@ -3,6 +3,7 @@
 // left on, what one wrote is there after a reload. How connections are made and repaired: lesson.test.ts.
 
 import { afterEach, describe, expect, it } from 'vitest';
+import { NoteState } from '../../src/midi/wire.ts';
 import { PUBLIC_BROKERS } from '../../src/net/relay.ts';
 import { App, type Visitor } from './support/app.ts';
 import { audioGlobals, FakeContext } from './support/audio.ts';
@@ -486,6 +487,42 @@ describe('back after a crash', () => {
     await ben.reload(true);
     await app.until(() => ben.sees('Ana'), 20_000);
   });
+});
+
+describe('the others play on one’s own digital piano', () => {
+  it.each(['leaves', 'closes the tab', 'reloads'])(
+    'with the pedal, and one %s: nothing goes on sounding there',
+    async (how) => {
+      const app = new App();
+      const { ana, ben } = await pair(app);
+      const piano = new NoteState();
+      const input = { name: 'FP-30X', state: 'connected', open: async () => {}, onmidimessage: null };
+      const output = {
+        name: 'FP-30X',
+        state: 'connected',
+        open: async () => {},
+        send: (m: number[]) => piano.apply(m),
+      };
+      await ben.page.run(async () => {
+        const access = { inputs: new Map([['in', input]]), outputs: new Map([['out', output]]), onstatechange: null };
+        Object.assign(navigator, { requestMIDIAccess: async () => access });
+        await ben.session.midi.devices.request();
+        ben.session.midi.devices.select('port:fp-30x');
+      });
+      await pass(500);
+      const plays = (...notes: [number, number, number][]) => ana.do((s) => notes.forEach((m) => s.midi.fromScreen(m)));
+      plays([0xb0, 64, 127], [0x90, 48, 80], [0x90, 55, 80]);
+      await pass(1000);
+      expect([piano.heldCount, piano.pedals[0]]).toEqual([2, 127]);
+      if (how === 'leaves') ben.do((s) => s.leave());
+      else if (how === 'reloads') void ben.reload();
+      else ben.close();
+      await pass(100);
+      plays([0x80, 48, 0], [0x80, 55, 0], [0xb0, 64, 0]);
+      await pass(10_000);
+      expect([piano.heldCount, piano.pedals[0]]).toEqual([0, 0]);
+    },
+  );
 });
 
 describe('the settings of someone’s sound', () => {

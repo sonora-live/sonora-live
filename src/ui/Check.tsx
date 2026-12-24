@@ -25,15 +25,28 @@ export function SoundCheckButton({ compact = false }: { compact?: boolean } = {}
     setPhase({ k: 'running', mode });
     try {
       const r = await session.soundCheck(mode);
-      if (r.unsure) setPhase({ k: 'unsure' });
-      else if (mode === 'detect')
-        setPhase(r.heard ? { k: 'speakers', ms: r.roundTripMs, extra: r.extraMs } : { k: 'headphones' });
-      else setPhase(r.heard ? { k: 'measured', ms: r.roundTripMs, extra: r.extraMs } : { k: 'unheard' });
+      if (r.heard) setPhase({ k: mode === 'detect' ? 'speakers' : 'measured', ms: r.roundTripMs, extra: r.extraMs });
+      // (an earcup held loosely is heard once, or not: closer, then)
+      else if (mode === 'headphones') setPhase({ k: 'unheard' });
+      else setPhase({ k: r.unsure ? 'unsure' : 'headphones' });
     } catch (e) {
       setPhase({ k: 'failed', why: e instanceof NoSound ? 'sound' : 'microphone' });
     }
   };
   const busy = phase.k === 'running';
+  /** the headphones' own delay (once more after nothing was heard: the button above asks another question, and what it
+   * hears from an earcup held closer it would take for speakers) */
+  const measure = (
+    <button
+      type="button"
+      class="link-btn"
+      disabled={busy}
+      onClick={() => void run('headphones')}
+      data-testid="check-measure"
+    >
+      {busy ? t('Listening…') : t('Measure')}
+    </button>
+  );
   return (
     <div class="sound-check" data-testid="sound-check">
       <button
@@ -64,18 +77,11 @@ export function SoundCheckButton({ compact = false }: { compact?: boolean } = {}
         {(phase.k === 'headphones' || (phase.k === 'running' && phase.mode === 'headphones')) && (
           <>
             <Headphones size={15} /> {t('Headphones: nothing reaches your microphone, so nothing is processed.')}{' '}
+            {t('On speakers after all? Turn them up and check again.')}{' '}
             {t(
               'Bluetooth headphones can add a fifth of a second: to measure theirs, hold one earcup against your microphone and press Measure.',
             )}{' '}
-            <button
-              type="button"
-              class="link-btn"
-              disabled={busy}
-              onClick={() => void run('headphones')}
-              data-testid="check-measure"
-            >
-              {busy ? t('Listening…') : t('Measure')}
-            </button>
+            {measure}
           </>
         )}
         {phase.k === 'measured' &&
@@ -87,8 +93,11 @@ export function SoundCheckButton({ compact = false }: { compact?: boolean } = {}
                 },
               )
             : t('Headphones: no more delay than the browser says.'))}
-        {phase.k === 'unheard' &&
-          t('Still nothing: hold the earcup closer to the microphone, turn the volume up, and try again.')}
+        {phase.k === 'unheard' && (
+          <>
+            {t('Still nothing: hold the earcup closer to the microphone, turn the volume up, and try again.')} {measure}
+          </>
+        )}
         {phase.k === 'unsure' && t('The check could not tell. Please choose yourself: headphones or speakers.')}
         {phase.k === 'failed' &&
           (phase.why === 'sound'

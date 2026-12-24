@@ -9,8 +9,18 @@ export interface Pitch {
   clarity: number;
 }
 
+/** a studio interface at 88.2 or 96 kHz: half of its samples say as much of a pitch, for a quarter of the work */
+const FINE = 64_000;
+
+/** How many samples to listen to at a time: 85 ms, two periods and a little more of a bass's low E. */
+export const samplesAt = (rate: number): number => (rate > FINE ? 8192 : 4096);
+
 /** The pitch of `buf` (one channel at `rate` Hz), between `minHz` and `maxHz`, or null when there is none. */
 export function detectPitch(buf: Float32Array, rate: number, minHz = 50, maxHz = 2000, threshold = 0.12): Pitch | null {
+  if (rate > FINE) {
+    const half = Float32Array.from({ length: buf.length >> 1 }, (_, i) => (buf[2 * i] + buf[2 * i + 1]) / 2);
+    return detectPitch(half, rate / 2, minHz, maxHz, threshold);
+  }
   const maxLag = Math.min(Math.floor(rate / minHz), Math.floor(buf.length / 2));
   const minLag = Math.max(2, Math.floor(rate / maxHz));
   if (maxLag <= minLag + 2) return null;

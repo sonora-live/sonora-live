@@ -597,7 +597,11 @@ export class Session {
       this.relay.kick(true);
       for (const l of this.parts.links()) l.restartIce();
     });
-    window.addEventListener('pagehide', () => this.sayBye());
+    window.addEventListener('pagehide', () => {
+      this.sayBye();
+      // (nobody else releases what the others hold on the instrument here: it would go on sounding, under their pedal)
+      for (const id of this.midi.remote.keys()) this.midi.peerGone(id);
+    });
     document.addEventListener('visibilitychange', () => {
       // at once: a page that goes to the background may not get to it later
       this.tellState();
@@ -1163,7 +1167,7 @@ export class Session {
         screenAudio: new MediaStream(),
       },
       params: this.sendParams(),
-      tuning: DEFAULT_TUNING,
+      tuning: { ...DEFAULT_TUNING, stereo: !this.media.mono.peek() },
     });
     // events of a link that was replaced meanwhile are ignored
     const current = () => this.parts.link(info.id) === link;
@@ -1210,6 +1214,7 @@ export class Session {
     link.sendControl(this.stateMessage());
     this.tellRules(link);
     link.setParams(this.sendParams());
+    link.setStereo(!this.media.mono.peek());
     this.sendRoster();
     this.endKnock(link.id);
     if (!this.camOf.peek()) this.lesson.introduced(link);
@@ -1707,6 +1712,11 @@ export class Session {
         void videoQuality.value;
         const p = this.sendParams();
         for (const l of this.parts.links()) l.setParams(p);
+      }),
+      // (headphones plugged in, or out)
+      effect(() => {
+        const stereo = !this.media.mono.value;
+        for (const l of this.parts.links()) l.setStereo(stereo);
       }),
     );
     // MIDI preferences

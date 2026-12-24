@@ -584,7 +584,8 @@ class AudioEngine {
 
   private cleaned(ctx: AudioContext, out: AudioNode, stream: MediaStream): Voice['through'] {
     const src = ctx.createMediaStreamSource(stream);
-    const channels = Math.min(2, Math.max(1, stream.getAudioTracks()[0].getSettings().channelCount ?? 2));
+    // (two always: how many arrive is not known before the first sound, and changes when this listener puts headphones on)
+    const channels = 2;
     const clean = new AudioWorkletNode(ctx, 'sonora-denoise', {
       numberOfInputs: 1,
       numberOfOutputs: 1,

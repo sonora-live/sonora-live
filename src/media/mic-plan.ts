@@ -13,6 +13,9 @@
 // browser was asked and did not give it (a microphone or a platform that cannot): the app, if it can. On speakers,
 // never nobody while somebody can: the others would hear themselves, and two open loops howl.
 //
+// While the app does, the others are heard in mono (`monoHere`): its canceller knows one sound for both speakers, and a
+// phone's two are not alike (one is beside the microphone). What only one of them plays would come back to the others.
+//
 // Automatic means the browser's on computers and the app's on phones and tablets: a phone's own echo cancelling is
 // its telephone processing (one for voices, in the system), which can take a piano out altogether.
 
@@ -73,3 +76,7 @@ export function chainPlan(f: MicFacts, given: boolean): MicChain {
   const voices = wanted && !given && can;
   return { voices, own: voices || (f.speakers && f.playsHere && can), level: f.level && f.mode === 'pure' };
 }
+
+/** Are the others heard in mono: does the app take their echo out, or will it as soon as it can? */
+export const monoHere = (f: MicFacts, given: boolean): boolean =>
+  f.engine !== 'unable' && (appCancels(f) || chainPlan(f, given).voices);

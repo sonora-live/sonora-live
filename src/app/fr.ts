@@ -746,6 +746,8 @@ export const FR: Record<string, string> = spaced({
   'Round trip {ms} ms.': 'Aller-retour {ms} ms.',
   'Headphones: nothing reaches your microphone, so nothing is processed.':
     'Casque : rien n’atteint votre micro, donc rien n’est traité.',
+  'On speakers after all? Turn them up and check again.':
+    'Vous êtes sur haut-parleurs ? Montez le volume et refaites le test.',
   'Bluetooth headphones can add a fifth of a second: to measure theirs, hold one earcup against your microphone and press Measure.':
     'Un casque Bluetooth peut ajouter un cinquième de seconde : pour mesurer le vôtre, tenez un écouteur contre votre micro et appuyez sur Mesurer.',
   Measure: 'Mesurer',

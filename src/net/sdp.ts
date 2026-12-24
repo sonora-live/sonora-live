@@ -1,5 +1,5 @@
 // Opus tuning for instruments. A session description tells the other side how this side wants to RECEIVE, so
-// these settings are written into the descriptions we send (our own local description is left untouched):
+// these settings are written into the descriptions we send:
 //
 //   stereo=1; sprop-stereo=1   stereo both ways (a piano is wide; mono microphones simply stay mono)
 //   maxaveragebitrate=510000   no codec ceiling: the sender's quality setting decides (RTCRtpSender maxBitrate)
@@ -10,8 +10,13 @@
 //   cbr=0                      variable bitrate: more bits where the music needs them
 //   a=ptime:10 / minptime=10   10 ms frames instead of 20: one frame less of delay at each end, the
 //                              packetisation that low-latency game voice chat uses
+//
+// One of them goes into our own copy of the description as well (`hearOpus`): Chromium and Safari set up their decoder
+// from that, and without stereo=1 in it they play in mono whatever arrives (measured: a sound on the left only came out
+// on both sides; Firefox writes it by itself).
 
 export interface OpusTuning {
+  /** they are heard in stereo; else in mono, and that is what they are asked to send */
   stereo: boolean;
   /** frame length in ms (10 or 20) */
   ptime: number;
@@ -19,7 +24,20 @@ export interface OpusTuning {
 
 export const DEFAULT_TUNING: OpusTuning = { stereo: true, ptime: 10 };
 
-export function tuneOpus(sdp: string, tuning: OpusTuning = DEFAULT_TUNING): string {
+/** The description as the other side gets it. */
+export const tuneOpus = (sdp: string, tuning: OpusTuning = DEFAULT_TUNING): string =>
+  changeOpus(sdp, (p) => tuneParams(p, tuning), tuning.ptime);
+
+/** The description as our own browser gets it: what arrives is decoded in stereo, or in mono. */
+export const hearOpus = (sdp: string, stereo: boolean): string =>
+  changeOpus(sdp, (p) => p.set('stereo', stereo ? '1' : '0'), null);
+
+/** `change` what every Opus line of the audio sections says, and the frame length unless it is null. */
+function changeOpus(
+  sdp: string,
+  change: (p: Map<string, string>) => Map<string, string>,
+  ptime: number | null,
+): string {
   const nl = sdp.includes('\r\n') ? '\r\n' : '\n';
   const lines = sdp.split(nl);
   // find the payload types of opus
@@ -33,16 +51,16 @@ export function tuneOpus(sdp: string, tuning: OpusTuning = DEFAULT_TUNING): stri
   const out: string[] = [];
   let inAudio = false;
   let audioHasOpus = false;
-  let ptimeWritten = false;
+  let ptimeWritten = ptime === null;
   const fmtpSeen = new Set<string>();
 
   const flushAudio = () => {
     if (inAudio && audioHasOpus) {
       // fmtp lines missing for an opus payload type
       for (const pt of opusPts) {
-        if (!fmtpSeen.has(pt)) out.push(`a=fmtp:${pt} ${formatParams(tuneParams(new Map(), tuning))}`);
+        if (!fmtpSeen.has(pt)) out.push(`a=fmtp:${pt} ${formatParams(change(new Map()))}`);
       }
-      if (!ptimeWritten) out.push(`a=ptime:${tuning.ptime}`);
+      if (!ptimeWritten) out.push(`a=ptime:${ptime}`);
     }
   };
 
@@ -57,7 +75,7 @@ export function tuneOpus(sdp: string, tuning: OpusTuning = DEFAULT_TUNING): stri
           .split(' ')
           .slice(3)
           .some((pt) => opusPts.has(pt.trim()));
-      ptimeWritten = false;
+      ptimeWritten = ptime === null;
       fmtpSeen.clear();
       out.push(l);
       continue;
@@ -66,11 +84,11 @@ export function tuneOpus(sdp: string, tuning: OpusTuning = DEFAULT_TUNING): stri
       const f = /^a=fmtp:(\d+) (.*)$/.exec(l);
       if (f && opusPts.has(f[1])) {
         fmtpSeen.add(f[1]);
-        out.push(`a=fmtp:${f[1]} ${formatParams(tuneParams(parseParams(f[2]), tuning))}`);
+        out.push(`a=fmtp:${f[1]} ${formatParams(change(parseParams(f[2])))}`);
         continue;
       }
-      if (l.startsWith('a=ptime:')) {
-        out.push(`a=ptime:${tuning.ptime}`);
+      if (ptime !== null && l.startsWith('a=ptime:')) {
+        out.push(`a=ptime:${ptime}`);
         ptimeWritten = true;
         continue;
       }
@@ -101,7 +119,7 @@ function tuneParams(p: Map<string, string>, t: OpusTuning): Map<string, string> 
   p.set('useinbandfec', '1');
   p.set('usedtx', '0');
   p.set('stereo', t.stereo ? '1' : '0');
-  p.set('sprop-stereo', t.stereo ? '1' : '0');
+  p.set('sprop-stereo', '1'); // (what we send)
   p.set('maxaveragebitrate', '510000');
   p.set('maxplaybackrate', '48000');
   p.set('cbr', '0');

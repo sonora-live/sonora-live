@@ -281,15 +281,7 @@ function Banners() {
         </div>
       )}
       <MicTrouble />
-      {relayFailed && (
-        <div class="banner">
-          <WifiOff />
-          <div class="grow">
-            <b>{t("Can't reach the meeting point")}</b>
-            <small>{t('Check the internet connection. Retrying by itself; connected lessons continue.')}</small>
-          </div>
-        </div>
-      )}
+      {relayFailed && <NoMeetingPoint />}
       {knocks.map((k) => (
         <div class="banner" key={k.id} data-testid="knock">
           <DoorOpen />
@@ -305,6 +297,25 @@ function Banners() {
           </button>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** The lesson goes on without it: on a phone it lies over the score's tools, so it can be closed. (Until it is reached
+ * again: this is not here then, and forgets that it was closed.) */
+function NoMeetingPoint() {
+  const [closed, setClosed] = useState(false);
+  if (closed) return null;
+  return (
+    <div class="banner" data-testid="no-meeting-point">
+      <WifiOff />
+      <div class="grow">
+        <b>{t("Can't reach the meeting point")}</b>
+        <small>{t('Check the internet connection. Retrying by itself; connected lessons continue.')}</small>
+      </div>
+      <button class="icon-btn" aria-label={t('Close')} onClick={() => setClosed(true)}>
+        <X />
+      </button>
     </div>
   );
 }

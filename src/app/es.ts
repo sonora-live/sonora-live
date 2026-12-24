@@ -729,6 +729,7 @@ export const ES: Record<string, string> = {
   'Round trip {ms} ms.': 'Ida y vuelta: {ms} ms.',
   'Headphones: nothing reaches your microphone, so nothing is processed.':
     'Auriculares: no llega nada a tu micro, así que no se procesa nada.',
+  'On speakers after all? Turn them up and check again.': '¿Usas altavoces? Sube el volumen y repite la prueba.',
   'Bluetooth headphones can add a fifth of a second: to measure theirs, hold one earcup against your microphone and press Measure.':
     'Los auriculares Bluetooth pueden añadir una quinta parte de segundo: para medir los tuyos, acerca un auricular a tu micro y pulsa Medir.',
   Measure: 'Medir',

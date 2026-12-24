@@ -150,6 +150,38 @@ describe('an instrument on a cable', () => {
     expect(told).toEqual(['2- USB MIDI connected']);
   });
 
+  it('played in another socket than last time, and a second one of its model is switched on: one plays on', async () => {
+    const pc = computer();
+    const { hub, d, told } = lesson();
+    await d.request();
+    d.select('port:usb midi'); // the last lesson's
+    pc.plug('3- USB MIDI');
+    pc.plug('4- USB MIDI');
+    pc.play('3- USB MIDI', [0x90, 62, 90]);
+    expect(hub.local.held(0)).toEqual([62]);
+    expect(told).toEqual(['3- USB MIDI connected']);
+    // it is the one that is meant from now on, in the next lesson too
+    expect(d.chosen.value).toBe('port:3- usb midi');
+    pc.unplug('3- USB MIDI');
+    expect(d.selected.value.kind).toBe('waiting');
+  });
+
+  it('its cable moved to another socket while the laptop slept: it plays', async () => {
+    const pc = computer();
+    pc.plug('USB MIDI');
+    const { hub, d } = lesson();
+    await d.request();
+    d.select('port:usb midi');
+    // (as Chrome tells it: src/midi/devices.ts)
+    pc.unplug('USB MIDI', ['in']);
+    pc.plug('2- USB MIDI', ['in']);
+    pc.unplug('USB MIDI', ['out']);
+    pc.plug('2- USB MIDI', ['out']);
+    pc.play('2- USB MIDI', [0x90, 62, 90]);
+    expect(hub.local.held(0)).toEqual([62]);
+    expect([d.connected.value, d.hasOutput.value]).toEqual([true, true]);
+  });
+
   it('only what is played on it can no longer arrive: nothing stays held, and it no longer counts as playing', async () => {
     const pc = computer();
     pc.plug('FP-30X');

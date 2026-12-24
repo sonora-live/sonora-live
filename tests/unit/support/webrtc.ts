@@ -123,6 +123,10 @@ interface FakeTransceiver {
 
 let made = 0;
 
+/** what a browser says of Opus by itself (and `channels` as the app adds it) */
+const opus = (channels: number): string =>
+  `a=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10;useinbandfec=1${channels > 1 ? ';stereo=1' : ''}\r\n`;
+
 export class FakeConnection {
   readonly fingerprint = `F${++made}`;
   signalingState: RTCSignalingState = 'stable';
@@ -267,7 +271,14 @@ export class FakeConnection {
     return (
       `v=0\r\na=ice-ufrag:${this.fingerprint}/${this.search}\r\na=fingerprint:sha-256 ${this.fingerprint}\r\n` +
       (this.address ? `a=${this.address}\r\n` : '') +
-      sections.map((t) => `m=${t.receiver.track.kind} 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:${t.mid}\r\n`).join('')
+      sections
+        .map((t) => {
+          const { kind } = t.receiver.track;
+          return (
+            `m=${kind} 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:${t.mid}\r\n` + (kind === 'audio' ? opus(this.decodes) : '')
+          );
+        })
+        .join('')
     );
   }
 
@@ -280,9 +291,30 @@ export class FakeConnection {
     this.onsignalingstatechange?.();
   }
 
-  async setLocalDescription(): Promise<void> {
+  /** how many channels it plays of what arrives: as its own description says, as in Chromium */
+  decodes = 1;
+  /** and how many it sends: as theirs says */
+  get encodes(): number {
+    return /[; ]stereo=1/.test(this.theirs?.sdp ?? '') ? 2 : 1;
+  }
+
+  async createOffer(): Promise<RTCSessionDescriptionInit> {
+    this.mayNegotiate();
+    if (this.signalingState === 'have-remote-offer') throw new DOMException('theirs first', 'InvalidStateError');
+    return { type: 'offer', sdp: `m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n${opus(1)}` };
+  }
+
+  async createAnswer(): Promise<RTCSessionDescriptionInit> {
+    this.mayNegotiate();
+    if (this.signalingState !== 'have-remote-offer') throw new DOMException('nothing to answer', 'InvalidStateError');
+    return { type: 'answer', sdp: `m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n${opus(1)}` };
+  }
+
+  async setLocalDescription(d?: RTCSessionDescriptionInit): Promise<void> {
     this.mayNegotiate();
     const answering = this.signalingState === 'have-remote-offer';
+    if (d && answering !== (d.type === 'answer')) throw new DOMException('not now', 'InvalidStateError');
+    this.decodes = /[; ]stereo=1/.test(d?.sdp ?? '') ? 2 : 1;
     // (paths are looked for with the first description, and again when either side asks for it)
     const asked = /ice-ufrag:(\S+)/.exec(this.theirs?.sdp ?? '')?.[1] ?? '';
     if (!this.search || (answering ? asked !== this.answered : this.restart)) this.search++;

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { findSweep, heard, makeSweep } from '../../src/media/soundcheck-core.ts';
 import { find, NoSound, runSoundCheck } from '../../src/media/soundcheck.ts';
+import { piece, play, power } from './support/sounds.ts';
 
 const rate = 48000;
 let seed = 3;
@@ -84,6 +85,18 @@ describe('what the sound check concludes', () => {
     // (the second one, 420 ms later, is cut off by the end of this recording)
     const late = played.map((_, i) => (played[i - 0.42 * rate] ?? 0) * 0.2 + noise(0.002));
     expect(check(late.subarray(0, 1.5 * rate))).toMatchObject({ heard: false, unsure: true });
+  });
+
+  it('never headphones because somebody plays on through both sweeps', () => {
+    play(3);
+    const piano = piece(6, { beat: 0.4 }).subarray(2 * rate);
+    const loud = Math.sqrt(power(piano, 0, 1.6) / (1.6 * rate));
+    expect(check(hears(0.03).map((v, i) => v + (piano[i] * 0.14) / loud))).toMatchObject({
+      heard: false,
+      unsure: true,
+    });
+    // (a quiet room says it: headphones, with somebody who breathes and a fan)
+    expect(check(hears(0, 0.008))).toMatchObject({ heard: false, unsure: false });
   });
 
   it('nothing when the sweeps were not played (the sound was interrupted)', () => {

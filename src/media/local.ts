@@ -21,7 +21,15 @@ import { computed, effect, signal } from '@preact/signals';
 import { PictureWatch } from './picture.ts';
 import { engine } from './engine.ts';
 import { audioConstraints, videoConstraints, type SoundMode, type VideoQuality } from './constraints.ts';
-import { appCancels, capturePlan, chainPlan, type Canceller, type Capture, type MicFacts } from './mic-plan.ts';
+import {
+  appCancels,
+  capturePlan,
+  chainPlan,
+  monoHere,
+  type Canceller,
+  type Capture,
+  type MicFacts,
+} from './mic-plan.ts';
 import { browser, isMobile } from '../app/platform.ts';
 import type { Slot } from '../net/peer.ts';
 
@@ -181,6 +189,9 @@ export class LocalMedia {
   readonly micLive = computed(() => this.micOn.value && !this.audioProblem.value);
   /** the speakers' echo is cancelled in what is sent (by the engine, or by the browser) */
   readonly echo = signal(false);
+  /** the others are heard in mono, for the canceller that takes their echo out (src/media/mic-plan.ts); without a
+   * microphone, as it was with the last one */
+  readonly mono = signal(false);
   /** the sound plays on headphones (no echo to cancel then): as the person said for this output, else as far as
    * its name tells (browsers do not say) */
   readonly headphones = signal(false);
@@ -571,7 +582,9 @@ export class LocalMedia {
     const m = this.micNow.peek();
     let out = m?.track ?? null;
     if (m) {
-      const want = chainPlan({ ...this.allFacts(), mode: m.asked.mode }, m.echo);
+      const facts = { ...this.allFacts(), mode: m.asked.mode };
+      const want = chainPlan(facts, m.echo);
+      this.mono.value = monoHere(facts, m.echo);
       try {
         out = engine.process(m.track, want);
       } catch (e) {

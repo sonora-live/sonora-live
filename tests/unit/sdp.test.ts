@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readOpus, tuneOpus } from '../../src/net/sdp.ts';
+import { hearOpus, readOpus, tuneOpus } from '../../src/net/sdp.ts';
 import { newRoomCode, normalizeRoomCode, prettyCode, CODE_ALPHABET } from '../../src/net/code.ts';
 
 const CHROME_OFFER = [
@@ -67,6 +67,14 @@ describe('Opus tuning', () => {
     const o = readOpus(tuneOpus(CHROME_OFFER, { stereo: false, ptime: 20 }))!;
     expect(o.fmtp.stereo).toBe('0');
     expect(o.ptime).toBe(20);
+  });
+
+  it('tells our own browser how many channels to play, and nothing else', () => {
+    const own = hearOpus(CHROME_OFFER, true);
+    expect(own).toBe(CHROME_OFFER.replace('minptime=10;useinbandfec=1', 'minptime=10;useinbandfec=1;stereo=1'));
+    expect(readOpus(hearOpus(own, false))!.fmtp.stereo).toBe('0');
+    // (what they get of it says all the rest)
+    expect(readOpus(tuneOpus(own))).toEqual(readOpus(tuneOpus(CHROME_OFFER)));
   });
 });
 

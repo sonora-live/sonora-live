@@ -19,7 +19,7 @@
 
 import { LatencyGuard } from './guard.ts';
 import { sameNetwork, viaOf } from './nearby.ts';
-import { tuneOpus, type OpusTuning } from './sdp.ts';
+import { hearOpus, tuneOpus, type OpusTuning } from './sdp.ts';
 
 export type Slot = 'audio' | 'video' | 'extra' | 'screenAudio';
 export const SLOTS: Slot[] = ['audio', 'video', 'extra', 'screenAudio'];
@@ -145,7 +145,10 @@ export class PeerLink {
   private local: Record<Slot, MediaStreamTrack | null>;
   private streams: Record<Slot, MediaStream>;
   private params: SendParams;
+  /** how they are heard (as asked: `setStereo`) */
   private tuning: OpusTuning;
+  /** and as our browser was told last, with a description */
+  private stereo: boolean;
   private makingOffer = false;
   private ignoreOffer = false;
   private answeredFirst = false;
@@ -206,6 +209,7 @@ export class PeerLink {
     this.streams = opts.streams;
     this.params = opts.params;
     this.tuning = opts.tuning;
+    this.stereo = opts.tuning.stereo;
     this.reserve = opts.reserve ?? null;
     this.config = {
       iceServers: opts.iceServers,
@@ -271,7 +275,9 @@ export class PeerLink {
     };
     pc.onconnectionstatechange = () => this.onConnectionState();
     pc.onsignalingstatechange = () => {
-      if (pc.signalingState === 'stable') void this.applyParams();
+      if (pc.signalingState !== 'stable') return;
+      void this.applyParams();
+      this.retune();
     };
 
     this.ctl.onopen = () => {
@@ -322,13 +328,44 @@ export class PeerLink {
     }
     try {
       this.makingOffer = true;
-      await this.pc.setLocalDescription();
+      await this.describe('offer');
       this.sendDescription();
     } catch (e) {
       console.warn('[sonora] offer failed', e);
     } finally {
       this.makingOffer = false;
     }
+  }
+
+  /**
+   * Our own description: as the browser makes it, and with how they are heard (src/net/sdp.ts). It is made and set in two
+   * steps then, and something of theirs can come in between: of an offer nothing is left when theirs came first (it has
+   * its answer, and the browser asks again for what is still to be negotiated).
+   */
+  private async describe(type: 'offer' | 'answer'): Promise<void> {
+    const pc = this.pc;
+    const made = type === 'offer' ? await pc.createOffer() : await pc.createAnswer();
+    this.stereo = this.tuning.stereo;
+    try {
+      await pc.setLocalDescription({ type, sdp: hearOpus(made.sdp ?? '', this.stereo) });
+    } catch (e) {
+      if (pc.signalingState !== (type === 'offer' ? 'stable' : 'have-remote-offer')) throw e;
+      // a browser that takes nothing but its own words: mono rather than no lesson
+      console.warn('[sonora] stereo', e);
+      await pc.setLocalDescription(made);
+    }
+  }
+
+  /** Hear them in stereo, or in mono: said to them and to our own browser with a new description, once it is open. */
+  setStereo(on: boolean): void {
+    this.tuning = { ...this.tuning, stereo: on };
+    this.retune();
+  }
+
+  /** (Also when a negotiation is over: it may have begun before the last word on it.) */
+  private retune(): void {
+    if (this.closed || !this.everConnected || this.makingOffer || this.pc.signalingState !== 'stable') return;
+    if (this.stereo !== this.tuning.stereo) void this.negotiate();
   }
 
   /** The same offer once more, while it has no answer. */
@@ -382,7 +419,7 @@ export class PeerLink {
           await pc.setRemoteDescription(d);
           // the first negotiation of this link comes from their offer: its media sections are the ones to send on
           if (!this.negotiated) await this.adoptTransceivers(d.sdp);
-          await pc.setLocalDescription();
+          await this.describe('answer');
           this.answeredFirst = true;
           this.sendDescription();
         } else {
@@ -787,7 +824,9 @@ export class PeerLink {
         const codec = all.get(String(v.codecId));
         if (codec) {
           out.audioCodec = String(codec.mimeType ?? '').replace('audio/', '');
-          out.audioChannels = Number(codec.channels ?? 0);
+          // (two for every Opus line; how many are heard is in its parameters)
+          const mono = 'sdpFmtpLine' in codec && !/(^|[; ])stereo=1/.test(String(codec.sdpFmtpLine));
+          out.audioChannels = mono ? 1 : Number(codec.channels ?? 0);
         }
         if (d) {
           out.audioInKbps = Math.round((d.bytes * 8) / d.dt / 1000);

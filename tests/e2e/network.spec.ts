@@ -468,6 +468,10 @@ test('the sound check tells speakers from headphones, and measures Bluetooth hea
   await check.getByTestId('check-run').click();
   await expect(check).toContainText('Headphones: nothing reaches your microphone', { timeout: 10_000 });
   expect(await listening()).toBe('headphones');
+  // an earcup held too far away: closer, then, and measured again with the same button
+  await check.getByTestId('check-measure').click();
+  await expect(check).toContainText('Still nothing: hold the earcup closer', { timeout: 10_000 });
+  expect(await listening()).toBe('headphones');
   // Bluetooth headphones, one earcup held against the microphone: 200 ms late
   await path(200);
   await check.getByTestId('check-measure').click();

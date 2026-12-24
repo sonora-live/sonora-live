@@ -38,6 +38,7 @@ class Connection {
   private ask() {
     if (this.asks && this.signalingState === 'stable') queueMicrotask(() => this.onnegotiationneeded());
   }
+  createOffer = async () => ({ type: 'offer', sdp: '' });
   async setLocalDescription() {
     this.signalingState = 'have-local-offer';
     this.searches += Number(this.asks);

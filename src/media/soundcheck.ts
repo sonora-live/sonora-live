@@ -8,8 +8,8 @@ import { findSweep, heard, makeSweep } from './soundcheck-core.ts';
 export interface CheckResult {
   /** the microphone heard the sweeps */
   heard: boolean;
-  /** not heard, by a microphone that could not have heard them (its echo cancelled, or silent), or only one of them was (a
-   * chord was played over the other): that says nothing */
+  /** not heard, by a microphone that could not have heard them (its echo cancelled, or silent), under what was
+   * played here meanwhile, or only one of them: that says nothing */
   unsure: boolean;
   /** the round trip out of the speakers and back through the microphone (ms), when heard */
   roundTripMs: number | null;
@@ -23,6 +23,9 @@ const LEVEL = 0.35;
 /** both sweeps, and the longest way back that is looked for (`WAY_S`), after the second one too */
 const RECORD_S = 1.8;
 const WAY_S = 0.45;
+/** what the microphone hears beside the sweeps, all the while: in anything louder (−40 dBFS) they may be lost, and not
+ * hearing them says nothing */
+const LOUD = 0.01;
 
 /** the audio context answers within this time when it can start (a phone in a call never answers) */
 const START_MS = 1500;
@@ -118,8 +121,13 @@ export function find(played: Float32Array[], recorded: Float32Array[], rate: num
     }
   }
   if (!starts.length) throw new NoSound('the audio context stopped');
-  // Not heard says "headphones" only of a microphone that would have heard. (A real one is never perfectly silent.)
-  const unsure = cancelled || !m.some((x) => x !== 0);
+  // Not heard says "headphones" only of a microphone that would have heard. (A real one is never perfectly silent.) A
+  // piano played on through both sweeps is far louder than a laptop's speakers.
+  const loud = (s: number) => {
+    const part = m.subarray(s, s + sweep.length + WAY_S * rate);
+    return part.reduce((a, x) => a + x * x, 0) > part.length * LOUD ** 2;
+  };
+  const unsure = cancelled || !m.some((x) => x !== 0) || starts.every(loud);
   const found = starts.map((s) => findSweep(sweep, m, s, rate, WAY_S));
   const sweeps = found.map((f) => ({
     ms: Math.round(f.lag * 10000) / 10,

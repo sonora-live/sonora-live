@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { detectPitch, nearestNote, Steady } from '../../src/media/pitch.ts';
+import { detectPitch, nearestNote, samplesAt, Steady } from '../../src/media/pitch.ts';
 
 const rate = 48000;
 /** A tone with harmonics (like an instrument), `n` samples. */
-function tone(hz: number, n = 2048, harmonics = [1, 0.6, 0.4, 0.25]): Float32Array {
+function tone(hz: number, n = 2048, harmonics = [1, 0.6, 0.4, 0.25], at = rate): Float32Array {
   const out = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     let v = 0;
-    harmonics.forEach((g, k) => (v += g * Math.sin((2 * Math.PI * hz * (k + 1) * i) / rate)));
+    harmonics.forEach((g, k) => (v += g * Math.sin((2 * Math.PI * hz * (k + 1) * i) / at)));
     out[i] = v * 0.3;
   }
   return out;
@@ -23,6 +23,14 @@ describe('pitch detection', () => {
       expect(p.clarity).toBeGreaterThan(0.85);
     });
   }
+
+  it.each([44_100, 48_000, 88_200, 96_000])('a bass through an interface at %i Hz: from its low E up', (at) => {
+    for (const hz of [41.2, 43.65, 46.25, 55, 440, 1760]) {
+      const p = detectPitch(tone(hz, samplesAt(at), [1, 0.6, 0.4, 0.25], at), at, 40, 2100);
+      expect(p, `${hz} Hz`).not.toBeNull();
+      expect(Math.abs(1200 * Math.log2(p!.hz / hz)), `${hz} Hz`).toBeLessThan(3);
+    }
+  });
 
   it('does not jump an octave down on a strong second harmonic', () => {
     const p = detectPitch(tone(220, 2048, [0.5, 1, 0.3]), rate)!;

@@ -110,7 +110,9 @@ writes, and while the keyboard is on the screen, the page keeps its size (`inWin
   `held` while someone plays here; only then is another filter on trial, `trial`, only then can the echo have gone
   another way unnoticed, `moved`, and only then can it rest on little, `faint`, and turn out to be a mistake).
 - **A WebRTC negotiation** (`makingOffer`, `ignoreOffer`, `polite` in `peer.ts`): the "perfect negotiation" pattern under
-  the names it has in the standard. The state is the browser's (`signalingState`); a second one beside it would lie.
+  the names it has in the standard. The state is the browser's (`signalingState`); a second one beside it would lie. How
+  the other is to be heard (`tuning.stereo`) is what is wanted, `stereo` what our browser was told last: where they
+  differ, one more negotiation begins as soon as none is under way (`retune()`).
 - **The piano's voices** (`piano.ts`: key down, half damped, releasing; what the pedals hold belongs to the player): they
   are independent of each other, as on the real instrument. Every combination exists.
 - **What only counts for the latest that was asked** (`videoGen`, `outputLook`): a counter compared after each wait. There is no

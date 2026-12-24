@@ -74,6 +74,8 @@ test('someone whose camera is off, beside the score: their initial is whole, and
   await expect(tile.locator('video').first()).toBeAttached({ timeout: 30_000 });
   // (and one's own: the small picture)
   for (const page of [p, q]) await page.getByTestId('btn-cam').click();
+  // (the initial is there before the first picture, too)
+  await expect(tile.locator('video')).toHaveCount(0);
   await expect(tile.locator('.avatar')).toBeVisible();
   await expect(p.locator('.pip .avatar')).toBeVisible();
   for (const [width, height] of [
@@ -717,6 +719,14 @@ test('the keyboard comes up on an Android phone, one writes several lines: the m
   await p.setViewportSize({ width: 390, height: 360 });
   await expect(last).toBeInViewport({ ratio: 1 });
   await write.fill('one\ntwo\nthree\nfour\nfive');
+  await expect(last).toBeInViewport({ ratio: 1 });
+  // (and letter by letter: each one measures the box again)
+  await write.pressSequentially(' and six');
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await p.evaluate(() =>
+    (window as unknown as { sonora: { sendChat(s: string): void } }).sonora.sendChat('Meanwhile, another one'),
+  );
+  await expect(last).toContainText('Meanwhile');
   await expect(last).toBeInViewport({ ratio: 1 });
   // (also when it comes in the same moment as a message)
   await write.fill('Yes');

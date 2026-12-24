@@ -254,8 +254,13 @@ function Composer({ files, onSend }: { files: (fl: FileList | null | undefined) 
   const autosize = () => {
     const el = ta.current;
     if (!el) return;
+    // (what is around it keeps its height while it is measured: the list above would be higher for that moment, and
+    // Firefox moves its lines down then, away from the last message, at every letter)
+    const around = el.parentElement!;
+    around.style.minHeight = `${around.offsetHeight}px`;
     el.style.height = 'auto';
     el.style.height = `${Math.min(140, el.scrollHeight)}px`;
+    around.style.minHeight = '';
   };
 
   // as high as what was left there, and as what is being written when the phone is turned and its lines get longer

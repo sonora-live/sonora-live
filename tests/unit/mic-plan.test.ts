@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   capturePlan,
   chainPlan,
+  monoHere,
   musicSafe,
   type Canceller,
   type EngineState,
@@ -63,6 +64,23 @@ describe('how the microphone is opened', () => {
 });
 
 describe('whatever the combination', () => {
+  it('the others are heard in stereo, except while the app takes their echo out, or is about to', () => {
+    for (const { f, given } of all()) {
+      const mono = monoHere(f, given);
+      if (chainPlan(f, given).voices) expect(mono).toBe(true);
+      // (headphones)
+      if (f.mode === 'pure' && !f.speakers) expect(mono).toBe(false);
+      if (f.engine === 'unable') expect(mono).toBe(false);
+      // the browser's own, on a computer: stereo from the first moment on
+      if (f.canceller === 'browser' && given) expect(mono).toBe(false);
+      // no change of mind when the engine has started: what was asked for the moment before is still right
+      if (f.engine === 'loading' || f.engine === 'idle')
+        expect(monoHere({ ...f, engine: 'running' }, capturePlan({ ...f, engine: 'running' }).echo)).toBe(
+          monoHere(f, capturePlan(f).echo),
+        );
+    }
+  });
+
   it('headphones in pure sound: nothing is asked of the browser and nothing is cancelled', () => {
     for (const { f, given } of all()) {
       if (f.mode !== 'pure' || f.speakers) continue;

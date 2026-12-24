@@ -51,8 +51,8 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
 ### Sound that is the instrument
 
 - **Pure sound by default**: no noise suppression, no automatic gain, stereo when your microphone or interface has
-  it. Every pedal, pianissimo and long decay arrives as played, the way [Cleanfeed](https://cleanfeed.net) treats
-  broadcast audio.
+  it, heard in stereo too on headphones and wherever the browser cancels the echo. Every pedal, pianissimo and long
+  decay arrives as played, the way [Cleanfeed](https://cleanfeed.net) treats broadcast audio.
 - **Headphones or speakers, one tap**: the lobby asks *Wearing headphones?* and the *Sound* button in the control
   bar always shows the answer (Headphones, Speakers, or Voice only). Headphones means studio sound: nothing processed
   at all, the lowest delay. Browsers do not tell headphones from speakers, so the first answer is a guess from the
@@ -308,8 +308,10 @@ connection by themselves; a room that an outage cut in two halves becomes one ag
   `RTCRtpSender.replaceTrack`: no renegotiation, no glitch.
 - **Opus settings** go into the session description each side sends (how it wants to *receive*): `stereo=1`,
   `sprop-stereo=1`, `maxaveragebitrate=510000`, `maxplaybackrate=48000`, `usedtx=0`, `useinbandfec=1`, `cbr=0`,
-  `a=ptime:10`. The sender then caps its bitrate with `RTCRtpSender.setParameters` (192 kbps by default), with
-  high priority for audio over video.
+  `a=ptime:10`. `stereo=1` goes into its own copy too: Chromium and Safari play in mono without it, whatever arrives.
+  Whoever listens on speakers with the music-safe canceller asks for mono (that canceller knows one sound for both
+  speakers); headphones plugged in mid-lesson, and it is stereo after one short negotiation. The sender then caps its
+  bitrate with `RTCRtpSender.setParameters` (192 kbps by default), with high priority for audio over video.
 - **No lip sync**: audio and video are sent as separate media streams, so the receiver never delays the sound to
   match the video.
 - **Video keeps its frame rate** (`maintain-framerate`, `contentHint: motion`) so hands stay fluid; screens keep their

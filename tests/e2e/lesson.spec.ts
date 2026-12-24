@@ -52,7 +52,11 @@ test('teacher and student meet, with pure stereo Opus in 10 ms frames', async ({
   // speakers, the browser's echo cancelling (a microphone that cannot: the music-safe one, tested in echo.spec.ts)
   expect(settings).toEqual({ ec: settings.canEc, ns: false, agc: false, canEc: settings.canEc });
 
-  // stereo Opus, ~192 kbps, 100 packets per second (10 ms frames), direct path
+  // stereo Opus, ~192 kbps, 100 packets per second (10 ms frames), direct path. (Mono where the app cancels the echo
+  // itself: Firefox's made-up microphone has none of its own. What is heard on which side: the next test)
+  const mono = await teacher.evaluate(
+    () => (window as unknown as { sonora: { media: { mono: { value: boolean } } } }).sonora.media.mono.value,
+  );
   await expect
     .poll(
       async () => {
@@ -68,10 +72,90 @@ test('teacher and student meet, with pure stereo Opus in 10 ms frames', async ({
       },
       { timeout: 20_000 },
     )
-    .toEqual({ ch: 2, pps: true, kbps: true, direct: true });
+    .toEqual({ ch: mono ? 1 : 2, pps: true, kbps: true, direct: true });
 
   await teacher.context().close();
   await student.context().close();
+});
+
+test('a piano on the left and the right is heard on the left and the right; on a phone’s speakers, in the middle', async ({
+  browser,
+}) => {
+  /** someone whose microphone is an interface with two channels, and a sound on the left one only */
+  const pianist = async (name: string, hash = '', settings: object = {}) => {
+    const ctx = await browser.newContext({ permissions: media() });
+    await ctx.addInitScript((s) => {
+      localStorage.setItem('sonora.settings.v1', JSON.stringify({ level: false, ...s }));
+      const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = async (want) => {
+        const given = await real(want);
+        if (!want?.audio) return given;
+        const ctx = new AudioContext();
+        const sides = ctx.createChannelMerger(2);
+        const out = ctx.createMediaStreamDestination();
+        const tone = ctx.createOscillator();
+        tone.connect(sides, 0, 0);
+        sides.connect(out);
+        tone.start();
+        document.addEventListener('click', () => void ctx.resume(), true);
+        const [track] = out.stream.getAudioTracks();
+        const set = given.getAudioTracks()[0].getSettings();
+        track.getSettings = () => ({ ...set, channelCount: 2 });
+        return new MediaStream([track, ...given.getVideoTracks()]);
+      };
+    }, settings);
+    const p = await ctx.newPage();
+    await p.goto(urlFor('teacher', hash));
+    await p.getByPlaceholder('e.g. Clara').fill(name);
+    await enter(p);
+    await p.locator('body').click({ position: { x: 2, y: 2 } });
+    return p;
+  };
+  /** what arrives of the other, on the left and on the right */
+  const heard = (p: Page) =>
+    p.evaluate(async () => {
+      type Heard = { peers: { value: { audio: MediaStream | null }[] } };
+      const stream = (window as unknown as { sonora: Heard }).sonora.peers.value[0]?.audio;
+      if (!stream?.getAudioTracks().length) return 'nothing';
+      const ctx = new AudioContext();
+      await ctx.resume();
+      const sides = ctx.createChannelSplitter(2);
+      ctx.createMediaStreamSource(stream).connect(sides);
+      const ears = [0, 1].map((side) => {
+        const ear = ctx.createAnalyser();
+        sides.connect(ear, side);
+        return ear;
+      });
+      await new Promise((r) => setTimeout(r, 300));
+      const [left, right] = ears.map((ear) => {
+        const x = new Float32Array(ear.fftSize);
+        ear.getFloatTimeDomainData(x);
+        return Math.sqrt(x.reduce((sum, v) => sum + v * v, 0) / x.length);
+      });
+      await ctx.close();
+      if (left < 0.05) return 'nothing';
+      return right < left / 10 ? 'left' : Math.abs(left - right) < left / 10 ? 'middle' : 'both';
+    });
+
+  const a = await pianist('Clara', '', { echo: 'off' });
+  const b = await pianist('Leo', await codeOf(a), { echo: 'on', canceller: 'music' });
+  await connected(a, 1);
+  await connected(b, 1);
+  await expect.poll(() => heard(a), { timeout: 15_000 }).toBe('left');
+  await expect.poll(() => heard(b), { timeout: 15_000 }).toBe('middle');
+  // headphones, and without them again: in the middle of the lesson
+  for (const [listening, where, channels] of [
+    ['headphones', 'left', 2],
+    ['speakers', 'middle', 1],
+  ] as const) {
+    await b.evaluate(
+      (l) => (window as unknown as { sonora: { setListening(l: string): void } }).sonora.setListening(l),
+      listening,
+    );
+    await expect.poll(() => heard(b), { timeout: 15_000 }).toBe(where);
+    await expect.poll(async () => (await peers(b))[0].stats?.audioChannels, { timeout: 15_000 }).toBe(channels);
+    expect(await heard(a), listening).toBe('left');
+  }
 });
 
 test('chat with emoji reaches the other side', async ({ browser }) => {

@@ -85,7 +85,12 @@ export function PeerTile({
               title={t('Sound from {name}: what you hear, and how to clean it', { name: peer.info.name })}
               onClick={() => (sheet.value = { soundFrom: peer.id })}
             >
-              <AudioWaveform /> {r.sound === 'pure' ? (r.stereo ? t('Pure · stereo') : t('Pure')) : t('Voice')}
+              <AudioWaveform />{' '}
+              {r.sound === 'pure'
+                ? r.stereo && !session.media.mono.value
+                  ? t('Pure · stereo')
+                  : t('Pure')
+                : t('Voice')}
               {r.echo ? <span class="chip-dot" title={t('Echo cancelled')} /> : null}
             </button>
           )}

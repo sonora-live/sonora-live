@@ -189,7 +189,7 @@ export class MidiDevices {
     // the instrument in use: unplugged, or (back) again
     const cur = this.selected.peek();
     if (cur.kind !== 'port' && cur.kind !== 'waiting') return;
-    const next = this.find(cur.choice);
+    const next = this.find(cur.choice, cur.kind === 'port' ? cur.key : null);
     this.use(next);
     if (cur.kind === 'port' && next.kind !== 'port') this.onPresence(false, cur.name);
     // (or the one that was chosen is switched on, and another of its model stood in for it)
@@ -203,13 +203,20 @@ export class MidiDevices {
   }
 
   /** The ports of the instrument that was chosen, or that it is waited for. */
-  private find({ wanted, others }: Choice): InstrumentState {
+  private find({ wanted, others }: Choice, inUse: string | null = null): InstrumentState {
     const { inputs, outputs } = this.ports();
-    const here = new Set([...inputs, ...outputs].map((p) => `port:${instrumentKey(p.name ?? '')}`));
+    const keys = (list: MIDIPort[]) => list.map((p) => `port:${instrumentKey(p.name ?? '')}`);
+    const here = new Set([...keys(inputs), ...keys(outputs)]);
     const alike = [...here].filter((k) => k !== wanted && inAnySocket(k) === inAnySocket(wanted));
-    const choice = here.has(wanted) ? { wanted, others: alike } : { wanted, others };
+    // (beside it: both play, or both sound. A cable moved while the laptop slept is told in one go, its input gone, the new
+    // input, its output gone, the new output: in between, the old output and the new input are both here)
+    const beside = [keys(inputs), keys(outputs)].filter((list) => list.includes(wanted)).flat();
+    const choice = { wanted, others: here.has(wanted) ? alike.filter((k) => beside.includes(k)) : others };
     // (in another socket than last time, where there is no doubt which one it is)
     const moved = alike.filter((k) => !others.includes(k));
+    // (and then another of its model was switched on: the one that is played is the one that is meant)
+    if (!here.has(wanted) && moved.length > 1 && inUse && moved.includes(inUse))
+      return this.find({ wanted: inUse, others: [] });
     const key = !here.has(wanted) && moved.length === 1 ? moved[0] : wanted;
     const match = <T extends MIDIPort>(list: T[]) =>
       list

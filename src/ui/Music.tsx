@@ -21,7 +21,7 @@ import { session } from '../app/session.ts';
 import { settings, update, updateMidi } from '../app/settings.ts';
 import { t } from '../app/i18n.ts';
 import { MAX_BPM, MIN_BPM, tapTempo, type MetronomeSetup } from '../media/metronome-core.ts';
-import { detectPitch, LISTEN_EVERY_MS, nearestNote, Steady } from '../media/pitch.ts';
+import { detectPitch, LISTEN_EVERY_MS, nearestNote, samplesAt, Steady } from '../media/pitch.ts';
 import { engine } from '../media/engine.ts';
 import { BackingPlayer } from './BackingTrack.tsx';
 import { ScorePicker, scoreHidden, scoreShown } from './Score.tsx';
@@ -411,7 +411,7 @@ function listenTo(track: MediaStreamTrack, tell: (hz: number | null) => void): (
   if (!ctx) return () => {};
   const src = ctx.createMediaStreamSource(new MediaStream([track]));
   const an = ctx.createAnalyser();
-  an.fftSize = 4096;
+  an.fftSize = samplesAt(ctx.sampleRate);
   src.connect(an);
   const buf = new Float32Array(an.fftSize);
   const steady = new Steady();
