@@ -59,7 +59,8 @@ production build.
   people in one process, on a clock that only moves when told. After a change to `src/net`,
   `src/app/participants.ts` or `src/app/session.ts`, let them play many random sequences:
   `SEQUENCES=2000 npx vitest run tests/unit/lesson.test.ts`, and 200 of `session.test.ts` (a failure has everyone's
-  screen and what happened before; its number brings it back).
+  screen and what happened before; its number brings it back). After a change to microphones, cameras, screen sharing or
+  sound settings: 200 of `belief.test.ts` (is what each one says of them so, and what the others believe?).
 
 ## Project layout
 
