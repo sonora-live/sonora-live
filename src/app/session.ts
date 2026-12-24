@@ -120,6 +120,15 @@ interface Clock {
 
 /** … as it was kept in this browser. */
 type KeptClock = { [K in keyof Clock]?: unknown };
+/** the lesson left last, as this browser keeps it */
+type KeptLesson = {
+  code?: string;
+  at?: number;
+  micOff?: boolean;
+  invited?: boolean;
+  lesson?: unknown;
+  name?: unknown;
+} & KeptClock;
 
 /** To this browser's other tabs; null where it lets a page keep nothing (Firefox, cookies blocked: it throws). */
 function channel(name: string): BroadcastChannel | null {
@@ -795,6 +804,7 @@ export class Session {
       const v = {
         code: this.code.peek(),
         micOff: !this.media.micOn.peek(),
+        invited: this.invited.peek(),
         at: Date.now(),
         lesson: this.lesson.kept,
         began: this.began.peek(),
@@ -810,16 +820,15 @@ export class Session {
 
   /** The lesson left last in this browser, in this room, a few hours ago at most (`lesson`: by the same person; `clock`:
    * a moment ago). */
-  private lastLesson(): { micOff: boolean; lesson?: string; clock?: Clock } | null {
+  private lastLesson(): { micOff: boolean; invited?: boolean; lesson?: string; clock?: Clock } | null {
     try {
-      const v = JSON.parse(localStorage.getItem(LAST_KEY) ?? 'null') as
-        ({ code?: string; micOff?: boolean; at?: number; lesson?: unknown; name?: unknown } & KeptClock) | null;
+      const v = JSON.parse(localStorage.getItem(LAST_KEY) ?? 'null') as KeptLesson | null;
       if (!v || v.code !== this.code.peek() || Date.now() - (v.at ?? 0) >= SAME_LESSON_MS) return null;
       // (a brother or sister on the family's laptop is somebody else)
       const same = v.name === settings.peek().name.trim();
       const lesson = same ? validWord({ id: v.lesson, is: 'over' })?.id : undefined;
       const clock = lesson && Date.now() - (v.at ?? 0) < LESSON_KEPT_MS ? clockOf(v) : undefined;
-      return { micOff: v.micOff === true, lesson, clock };
+      return { micOff: v.micOff === true, invited: v.invited, lesson, clock };
     } catch {
       return null;
     }
@@ -867,7 +876,8 @@ export class Session {
     this.began.value = clock?.began ?? 0;
     this.inTouch = clock?.inTouch ?? 0;
     this.together = clock?.together ?? 0;
-    this.invited.value = before ? before.invited : !this.fresh.peek();
+    // (left by mistake and back: whoever made the room is not its guest now)
+    this.invited.value = before?.invited ?? last?.invited ?? !this.fresh.peek();
     this.lesson.start(last?.lesson);
     this.chat.begins(this.lesson.name);
     this.markInLesson(true);

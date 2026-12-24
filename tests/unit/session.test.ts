@@ -191,6 +191,25 @@ describe('a lesson', () => {
     expect(ben.session.chat.messages.peek().filter((m) => m.kind === 'text').length).toBeGreaterThan(5);
   });
 
+  it('Leave pressed by mistake while waiting, and back in: whoever made the room is not spoken to as its guest', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    await pass(3000);
+    expect(ana.session.invited.peek()).toBe(false);
+    ana.do((s) => s.leave());
+    await pass(1000);
+    ana.comeBack();
+    await pass(5000);
+    expect([ana.session.phase.peek(), ana.session.invited.peek()]).toEqual(['room', false]);
+    // (and a guest stays one)
+    const ben = await app.enter('Ben', ana.code);
+    ben.do((s) => s.leave());
+    await pass(1000);
+    ben.comeBack();
+    await pass(5000);
+    expect([ben.session.phase.peek(), ben.session.invited.peek()]).toEqual(['room', true]);
+  });
+
   it('the page loaded again in the lobby: a room made here is still one’s own, until the lesson; a guest stays a guest', async () => {
     const app = new App();
     const ana = await app.open('Ana');
@@ -624,6 +643,15 @@ describe('the settings of someone’s sound', () => {
     expect(await said({ playOn: 'piano' })).toBe('Ana chose where the others’ MIDI notes sound on your side');
     expect(await said({ playOn: 'off' })).toBe('Ana turned off the others’ MIDI notes on your side');
     expect(await said({ playOn: 'auto' })).toBe('Ana turned on the others’ MIDI notes on your side');
+    const { autoLevel, midi } = ben.settings.peek();
+    const now = () => [ben.settings.peek().autoLevel, ben.settings.peek().midi.send];
+    expect([autoLevel, midi.send]).toEqual([true, true]);
+    expect(await said({ autoLevel: false })).toBe('Ana turned off the automatic level of your microphone');
+    expect(await said({ send: false })).toBe('Ana turned off sending your MIDI');
+    expect(now()).toEqual([false, false]);
+    expect(await said({ autoLevel: true })).toBe('Ana turned on the automatic level of your microphone');
+    expect(await said({ send: true })).toBe('Ana turned on sending your MIDI');
+    expect(now()).toEqual([true, true]);
   });
 
   it('an observer’s: the others see that they send no MIDI, until they do', async () => {

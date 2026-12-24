@@ -104,6 +104,24 @@ describe('another microphone', () => {
   });
 });
 
+it('“Speakers” or “Headphones” in a browser that does not name its output: the echo is cancelled with the one, not with the other', async () => {
+  const ana = await new App().enter('Ana', '', {}, { outputs: [] });
+  await pass(1000);
+  expect(ana.session.media.outputLabel.peek()).toBe('');
+  for (const [here, cancelled] of [
+    ['speakers', true],
+    ['headphones', false],
+    ['speakers', true],
+  ] as const) {
+    ana.do((s) => s.setListening(here));
+    await pass(1500);
+    expect(
+      ana.tab.open.map((t) => t.settings.echoCancellation),
+      here,
+    ).toEqual([cancelled]);
+  }
+});
+
 describe('a microphone that was lost', () => {
   it('its cable slipped, and the one in its place was refused (Firefox asks): plugged in again, it is heard', async () => {
     const mics = [{ ...LAPTOP, refused: true }, INTERFACE];

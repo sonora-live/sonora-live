@@ -72,6 +72,16 @@ describe('the student’s phone', () => {
     expect(told()?.cam).toBe(true);
   });
 
+  it('with Bluetooth headphones, measured in the sound check: the teacher’s side knows how late they are', async () => {
+    const { ben, told } = await two();
+    expect(told()?.hearExtra).toBe(0);
+    const { outputLabel, audio } = ben.session.media;
+    const calibration = { [`${outputLabel.peek()}|${audio.peek()!.label}`]: 120 };
+    ben.do(() => (ben.settings.value = { ...ben.settings.peek(), calibration }));
+    await pass(6000);
+    expect(told()?.hearExtra).toBe(120);
+  });
+
   it('waits for a tap before it plays any sound: the teacher learns that they are not heard', async () => {
     const { ana, ben, told } = await two();
     expect(told()?.deaf).toBe(false);

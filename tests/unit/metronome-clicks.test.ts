@@ -106,6 +106,42 @@ describe.each([20, 160, 300])('with sound heard %i ms after it is made', (latenc
   });
 });
 
+it('eighths or triplets chosen in the middle of a beat: every click is one of theirs, none comes at once', async () => {
+  h.latency = 20;
+  for (const [bpm, from, to] of [
+    [60, 1, 2],
+    [60, 1, 3],
+    [90, 1, 4],
+    [60, 2, 3],
+    [60, 4, 1],
+  ] as const) {
+    const beat = 60_000 / bpm;
+    for (let k = 0; k < 25; k++) {
+      m.clear();
+      h.clicks.length = 0;
+      settings.value = { ...settings.value, metronome: { ...settings.value.metronome, bpm, sub: from } };
+      m = new Metronome(alone);
+      m.start();
+      const { anchor } = m.shared.value;
+      await wait(200 + 2 * beat + (k / 25) * beat);
+      m.setSub(to);
+      const change = performance.now();
+      await wait(3000);
+      const row = heard().map((t) => (t - anchor) / beat);
+      const beats = (list: number[], sub: number) => list.map((b) => Math.abs(b * sub - Math.round(b * sub)));
+      const before = row.filter((b) => b <= (change - anchor) / beat);
+      expect(Math.max(...beats(row.slice(0, before.length), from))).toBeLessThan(0.02);
+      expect(Math.max(...beats(row.slice(before.length + 1), to))).toBeLessThan(0.02);
+      // (one that is on its way already may still be of those before)
+      expect(Math.min(...beats([row[before.length]], from), ...beats([row[before.length]], to))).toBeLessThan(0.02);
+      for (let i = 1; i < row.length; i++) {
+        expect(row[i] - row[i - 1]).toBeGreaterThan(0.1);
+        expect(row[i] - row[i - 1]).toBeLessThan(1 / from + 1 / to);
+      }
+    }
+  }
+});
+
 describe('the teacher sets the metronome while the student, who hears it a tenth of a second later, plays to it', () => {
   const teacher = {
     id: 'teacher',
@@ -168,6 +204,45 @@ describe('the teacher sets the metronome while the student, who hears it a tenth
     }
   });
 
+  it.each([1, 2] as const)(
+    '+ or − pressed five times, over an ordinary Wi-Fi, %i a beat: none is missing',
+    async (sub) => {
+      ver = beat = at = 0;
+      h.latency = 20;
+      let seed = 5;
+      const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      m = new Metronome(student);
+      /** on its way for 20 ms, and up to 60 ms more; in order */
+      let last = 0;
+      const later = (msg: Record<string, unknown>) => {
+        last = Math.max(last, performance.now() + 20 + 60 * rnd() ** 2);
+        setTimeout(() => m.onControl('teacher', { by: 'teacher', run: 1, ver, ...msg }), last - performance.now());
+      };
+      const now = () => beat + ((performance.now() - at) / 60_000) * setup.bpm;
+      const tempo = (bpm: number) => {
+        beat = at ? now() : 0;
+        at = performance.now();
+        ver++;
+        Object.assign(setup, { bpm, sub });
+        later({ t: 'mt', ref: 'teacher', running: true, lead: 0, beat, ...setup });
+      };
+      tempo(100);
+      await wait(3000);
+      const from = performance.now();
+      for (let i = 0; i < 200; i++) {
+        await wait(i % 5 ? 200 : 2000 + rnd() * 700);
+        if (i % 5 === 0) later({ t: 'mt-at', beat: now() });
+        tempo(setup.bpm === 100 ? 101 : 100);
+      }
+      await wait(3000);
+      const row = heard().filter((t) => t >= from);
+      const step = 60_000 / 100.5 / sub;
+      const gaps = row.slice(1).map((t, i) => (t - row[i]) / step);
+      expect(gaps.length).toBeGreaterThan(200);
+      expect([gaps.filter((g) => g > 1.5), gaps.filter((g) => g < 0.5)]).toEqual([[], []]);
+    },
+  );
+
   it.each([
     [160, 80, 120],
     [300, 80, 120],
@@ -191,6 +266,23 @@ describe('the teacher sets the metronome while the student, who hears it a tenth
       expect(heard().filter((t) => t <= performance.now())).toHaveLength(lit.length);
     },
   );
+});
+
+it('a much slower tempo, typed: the beat on its way to Bluetooth headphones is not given again when it comes at last', async () => {
+  h.latency = 300;
+  for (let k = 0; k < 30; k++) {
+    m.clear();
+    settings.value = { ...settings.value, metronome: { ...settings.value.metronome, bpm: 200 } };
+    m = new Metronome(alone);
+    const beats: number[] = [];
+    m.lit.subscribe((x) => x && beats.push(x.beat));
+    m.start();
+    await wait(3000 + k * 10);
+    m.setBpm(40);
+    await wait(6000);
+    expect(beats.length).toBeGreaterThan(12);
+    expect(beats).toEqual(beats.map((_, i) => i % 4));
+  }
 });
 
 it('a slow phone opens a large score, and its page stands still for a third of a second: no click is missing', async () => {

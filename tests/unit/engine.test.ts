@@ -23,7 +23,7 @@ async function pair(like: Partial<Visitor['tab']> = {}, settings: Partial<Settin
   const ben = await app.enter('Ben', ana.code);
   await app.until(() => app.whole());
   await pass(1000);
-  return { ana, ben, media: ana.session.media };
+  return { app, ana, ben, media: ana.session.media };
 }
 
 const processors = (kind: string) => FakeContext.nodes.filter((n) => n.kind === kind) as FakeWorkletNode[];
@@ -220,6 +220,36 @@ describe('a metronome started and stopped (on speakers, its clicks are taken out
     }
     // its own work by now
     expect(sent()).not.toBe(levelled);
+  });
+});
+
+describe('the automatic level', () => {
+  it('waits while the others play: it does not bring up what is left of their sound', async () => {
+    const { app, ana } = await pair();
+    const level = processors('sonora-level').at(-1)!;
+    const waits = () => level.told.flatMap((m) => (m as { far?: boolean }).far ?? []).at(-1);
+    const theirs = app.paths.all.filter((c) => c.page === ana.page && !c.closed).flatMap((c) => c.getReceivers());
+    let loud = 0.1;
+    for (const r of theirs) r.getSynchronizationSources = () => [{ audioLevel: loud }] as never;
+    await pass(1000);
+    expect(waits()).toBe(true);
+    // (between two notes as well)
+    loud = 0;
+    await pass(300);
+    expect(waits()).toBe(true);
+    await pass(500);
+    expect(waits()).toBe(false);
+  });
+
+  it('switched off on a phone, where the app cancels the echo: the others go on hearing the microphone', async () => {
+    const { ana, media } = await pair(PHONE);
+    const [aec, level] = [processors('sonora-aec').at(-1)!, processors('sonora-level').at(-1)!];
+    expect(aec.to[0] === level).toBe(true);
+    ana.do(() => (ana.settings.value = { ...ana.settings.peek(), autoLevel: false }));
+    await pass(1000);
+    expect(media.sentAudio.peek()).not.toBe(media.audio.peek());
+    expect(processors('sonora-aec').at(-1) === aec).toBe(true);
+    expect(aec.to.map((n) => n.kind)).toEqual(['MediaStreamDestination']);
   });
 });
 

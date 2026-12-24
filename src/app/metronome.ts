@@ -79,8 +79,12 @@ export class Metronome {
   private lastIndex = -Infinity;
   /** the clicks given last, some still to come: the beat, when it is heard (this side's clock), its light */
   private ahead: { beat: number; at: number; light?: ReturnType<typeof setTimeout> }[] = [];
-  /** after a change, until the next clicks are given: the last beat that was given before it and stays */
+  /** after a change, until the next click is given: the last beat that was given before it and stays, and the one that was
+   * to come after it */
   private kept = NaN;
+  private due = NaN;
+  /** the clicks given last: so many to a beat */
+  private sub = 1;
   private readonly later = new SoundDelay();
   /** who the clicks given so far are in time with */
   private given = '';
@@ -321,6 +325,7 @@ export class Metronome {
     this.voice?.cancel(this.from);
     this.ahead = this.ahead.filter(({ at, light }) => at < this.from || clearTimeout(light));
     this.kept = this.ahead.at(-1)?.beat ?? NaN;
+    this.due = this.kept + 1 / this.sub;
     this.lastIndex = -Infinity;
   }
 
@@ -356,7 +361,11 @@ export class Metronome {
     // one click for each beat, whatever has changed. On Bluetooth headphones much was on its way already: the beat after
     // the last of it may be over in a faster tempo (it comes at once then), and that last one be still to come in a slower
     const late = this.lastIndex === -Infinity ? 30_000 / (s.bpm * s.sub) : 0;
-    const clicks = clicksBetween(timeline(s), s, from - late, to, delay);
+    const tl = timeline(s);
+    // (it may be from just before the change, which came a little late: nothing comes before a timeline's start)
+    if (late && this.due < tl.pos)
+      Object.assign(tl, { pos: tl.pos - (late / 1000) * tl.rate, anchor: tl.anchor - late });
+    const clicks = clicksBetween(tl, s, from - late, to, delay);
     // sound asleep (no tap on this page yet, a phone call): the lights go on, but a click given to it now would
     // wait there, and all of them would sound at once when it wakes
     const awake = ctx.state === 'running';
@@ -364,16 +373,20 @@ export class Metronome {
       // already scheduled
       if (c.index <= this.lastIndex) continue;
       const beat = c.index / s.sub;
-      const after = (beat - this.kept) * s.sub;
-      if (c.at < from && !(after > 0 && after < 1.001)) continue;
+      // (only what was to come: of the eighths just chosen, the first may be over)
+      if (c.at < from && !(Math.abs(beat - this.due) < 1e-3)) continue;
       this.lastIndex = c.index;
-      if (Math.abs(after) < 1e-3) continue;
+      if (Math.abs(beat - this.kept) < 1e-3) continue;
       const at = Math.max(c.at, from);
       if (awake && !this.isCounted(at, s)) voice.play(c.kind, ctxTimeAt(ctx, at), at);
       const light = () => (this.lit.value = { beat: c.beat, kind: c.kind, at });
       this.ahead.push({ beat, at, light: c.kind === 'sub' ? undefined : setTimeout(light, Math.max(0, at - now)) });
     }
-    this.kept = NaN;
+    // (not before one was given: the last one, still to come in a slower tempo, would be given again)
+    if (this.lastIndex !== -Infinity) {
+      this.kept = this.due = NaN;
+      this.sub = s.sub;
+    }
     if (this.ahead.length > 64) this.ahead.splice(0, this.ahead.length - 64);
     this.report(s, now);
   }

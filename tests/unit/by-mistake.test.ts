@@ -23,8 +23,11 @@ describe('at the door', () => {
     void app.enter('Cleo', ana.code);
     await app.until(() => ana.session.knocks.peek().length === 1, 20_000);
     ana.do((s) => s.dismissKnock(s.knocks.peek()[0]));
-    await pass(5000);
-    expect(ana.session.knocks.peek()).toEqual([]);
+    // (they go on knocking, every few seconds)
+    let asked = 0;
+    ana.do((s) => s.knocks.subscribe((k) => void (asked += k.length)));
+    await pass(30_000);
+    expect(asked).toBe(0);
     expect(ana.sees('Ben')).toBe(true);
     ana.press('Cleo stays outside');
     await app.until(() => ana.sees('Ben', 'Cleo') && ben.sees('Ana', 'Cleo'), 20_000);
@@ -97,6 +100,24 @@ describe('the wrong file, with the teacher’s own tablet in the room', () => {
     await app.until(() => links(ana).length === 2);
     await pass(5000);
     expect([files(ana), files(ben)]).toEqual([[], []]);
+  });
+
+  it('goes to the tablet once, though its connection is lost and made again', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana', '', { roomLimit: 4 }, { lan: 'home' });
+    let sent = 0;
+    const page = ana.session as unknown as { sendChatFile(...of: unknown[]): void };
+    const { sendChatFile } = page;
+    page.sendChatFile = (...of) => (sent++, sendChatFile.apply(page, of));
+    ana.do((s) => s.sendFile(file()));
+    const tablet = await app.enter('Tablet', ana.code, { name: 'Ana', roomLimit: 4 }, { lan: 'home' });
+    await app.until(() => files(tablet).length === 1);
+    await pass(3000);
+    const first = links(ana)[0];
+    app.paths.giveUp(ana.page, tablet.page);
+    await pass(60_000);
+    expect(links(ana)[0]).not.toBe(first);
+    expect([ana.sees('Ana'), sent, files(tablet).length]).toEqual([true, 1, 1]);
   });
 
   it('which is still getting it when the student comes: it is stopped for both, and not said to be sent before', async () => {

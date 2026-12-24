@@ -79,6 +79,19 @@ describe('a file the lesson is about', () => {
     expect(log.slice(3)).toEqual(['ask ana a']);
   });
 
+  it('whoever was asked has gone: the next one is asked at once', async () => {
+    const { f, log, people } = side();
+    f.want('a');
+    f.told('ana', 'a', true);
+    f.told('ben', 'a', true);
+    await wait(300);
+    expect(log).toEqual(['ask ana a']);
+    people.splice(0, 1);
+    f.peerGone('ana');
+    await wait(300);
+    expect(log).toEqual(['ask ana a', 'ask ben a']);
+  });
+
   it('someone who has it but cannot be reached is asked as soon as they can be', async () => {
     const { f, log, people } = side([]);
     f.want('a');

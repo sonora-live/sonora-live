@@ -640,6 +640,49 @@ describe('when something goes wrong', () => {
     expect(h.toasts.map((x) => x.body)).toEqual(['Nothing was recorded. Start another one, or try another browser.']);
   });
 
+  it('a WebM file (Chrome writes it without its length): players know how long it is, and can go back in it', async () => {
+    const { rec } = await tab();
+    const { isTypeSupported } = MediaRecorder;
+    MediaRecorder.isTypeSupported = (type) => type.includes('webm');
+    await rec.start();
+    MediaRecorder.isTypeSupported = isTypeSupported;
+    const [encoder] = h.recorders;
+    const { piece } = encoder;
+    // (its head: a segment of unknown size, with a time scale, and no duration)
+    const head = [0x1a, 0x45, 0xdf, 0xa3, 0x84, 0x42, 0x82, 0x81, 0x77, 0x18, 0x53, 0x80, 0x67, 0x01];
+    const info = [0x15, 0x49, 0xa9, 0x66, 0x87, 0x2a, 0xd7, 0xb1, 0x83, 0x0f, 0x42, 0x40];
+    const cluster = [0x1f, 0x43, 0xb6, 0x75, 0x84, 1, 2, 3, 4];
+    encoder.piece = () => {
+      encoder.piece = piece;
+      encoder.n++;
+      encoder.ondataavailable({
+        data: new Blob([new Uint8Array([...head, ...Array(7).fill(0xff), ...info, ...cluster]), ' A_OPUS ']),
+      });
+    };
+    await wait(5000);
+    await stop(rec);
+    expect(h.saved[0].name).toMatch(/\.webm$/);
+    const file = new Uint8Array(await h.saved[0].blob.arrayBuffer());
+    // Duration: 0x4489, its size, a number of milliseconds
+    const at = file.findIndex((b, i) => b === 0x44 && file[i + 1] === 0x89);
+    expect(at).toBeGreaterThan(0);
+    const length = new DataView(file.buffer, at + 3);
+    expect((file[at + 2] & 0x7f) === 8 ? length.getFloat64(0) : length.getFloat32(0)).toBe(5000);
+  });
+
+  it('a file that has no sound in it: said at once, not found out at home', async () => {
+    const { rec } = await tab();
+    await rec.start();
+    // (its head names no sound)
+    h.recorders[0].n = 1;
+    await wait(3000);
+    await stop(rec);
+    expect(h.saved).toHaveLength(1);
+    expect(h.toasts.map((x) => x.title)).toEqual([
+      'This recording was saved without its sound. Try again; if it happens again, try another browser.',
+    ]);
+  });
+
   it('an encoder that never says it stopped does not hold the file back', async () => {
     const { rec } = await tab();
     await rec.start();
@@ -989,6 +1032,25 @@ describe('room on the device', () => {
     await rec.start();
     await wait(1000);
     expect(folders().size).toBe(2);
+  });
+
+  it('is not made of one that is being saved again at this moment', async () => {
+    const { rec } = await tab();
+    await recorded(rec);
+    vi.setSystemTime(Date.now() + 86400_000);
+    await rec.refresh();
+    const [old] = rec.kept.value;
+    // (a long one, read from a slow disk)
+    let read = () => {};
+    for (const [name, f] of folders().get(old.id).m)
+      if (name !== 'meta.json') f.getFile = () => new Promise((go) => (read = () => go(f.blob)));
+    void rec.save(old);
+    await wait(500);
+    h.left = 1e8;
+    await rec.start();
+    await wait(1000);
+    expect([...folders().keys()]).toContain(old.id);
+    read();
   });
 
   it('is not made of yesterday’s interrupted recording, saved a moment ago', async () => {

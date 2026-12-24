@@ -67,8 +67,8 @@ class Connection {
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 let asked = 0;
 let offers: RTCIceServer[] = [];
-/** We called someone, and they have answered. */
-async function call() {
+/** We called someone, and they have answered (`before` that, this came). */
+async function call(before?: SignalData) {
   const link = new PeerLink({
     id: 'b',
     selfId: 'a',
@@ -80,6 +80,7 @@ async function call() {
     params: { audioBitrate: 1, videoBitrate: 1, extraBitrate: 1 },
     tuning: { stereo: true, ptime: 10 },
   });
+  if (before) await link.receiveSignal(before);
   await link.receiveSignal({ description: { type: 'answer', sdp: '' } });
   return { link, pc: Connection.last };
 }
@@ -97,6 +98,25 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it('an address of theirs that overtakes their answer is not lost', async () => {
+  const given: string[] = [];
+  class Strict extends Connection {
+    remoteDescription: object | null = null;
+    async setRemoteDescription() {
+      await super.setRemoteDescription();
+      this.remoteDescription = {};
+    }
+    /** (as browsers do) */
+    async addIceCandidate({ candidate }: RTCIceCandidateInit) {
+      if (!this.remoteDescription) throw new DOMException('no remote description', 'InvalidStateError');
+      given.push(candidate!);
+    }
+  }
+  vi.stubGlobal('RTCPeerConnection', Strict);
+  await call({ candidate: { candidate: 'the only one that works' } });
+  expect(given).toEqual(['the only one that works']);
 });
 
 it('the network lets nobody through to the main relay: the one in reserve is offered two seconds later, once', async () => {

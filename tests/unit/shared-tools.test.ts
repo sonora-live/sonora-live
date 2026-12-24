@@ -359,7 +359,7 @@ beforeEach(() => {
   h.opening = 0;
   h.saves = false;
   settings.value = { ...settings.value, nudge: {} };
-  metronome({ countIn: false, bpm: 100, beats: 4 });
+  metronome({ countIn: false, bpm: 100, beats: 4, sub: 1, accent: true });
   w = new Lesson();
 });
 afterEach(() => {
@@ -1027,6 +1027,43 @@ describe('in time', () => {
     expect(videoAt(s)).toBeCloseTo(100.01, 1);
   });
 
+  it('and so does the track', async () => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    void t.backing.load(track());
+    await wait(500);
+    t.backing.play();
+    await wait(3000);
+    const at = (p: Person) => {
+      const { pos, anchor, rate } = p.backing.shared.value;
+      return pos * 1000 + (performance.now() - anchor) * rate;
+    };
+    expect(Math.abs(at(s) - at(t))).toBeLessThan(5);
+    const shared = s.backing.shared as { value: typeof s.backing.shared.value };
+    shared.value = { ...shared.value, anchor: shared.value.anchor + 80 };
+    expect(Math.round(at(t) - at(s))).toBe(80);
+    await wait(20_000);
+    expect(Math.abs(at(s) - at(t))).toBeLessThan(10);
+  });
+
+  it('the eighths and the accent chosen by one while the metronome runs are heard by both', async () => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    t.metronome.start();
+    await wait(1000);
+    s.metronome.setSub(2);
+    s.metronome.setAccent(false);
+    await wait(100);
+    for (const p of [t, s]) expect(p.metronome.shared.value).toMatchObject({ running: true, sub: 2, accent: false });
+    const from = performance.now() + 100;
+    await wait(5000);
+    for (const v of h.voices.filter((x) => x.log.length)) {
+      const kinds = v.log.filter((c) => c.at > from).map((c) => c.kind);
+      expect(kinds.length).toBeGreaterThan(14);
+      expect(new Set(kinds)).toEqual(new Set(['beat', 'sub']));
+    }
+  });
+
   it('two who choose a key at the same moment, or cut off from each other, hear the one on the screen', async () => {
     type Player = { files: { doc: { peek(): { current: { semis: number } | null } | null } } };
     const heard = (p: Person) => (p.backing as unknown as Player).files.doc.peek()?.current?.semis;
@@ -1302,6 +1339,25 @@ describe('in time', () => {
     s.backing.pause();
     await wait(50);
     expect(clicking.map((v) => v.waiting)).toEqual([0, 0]);
+  });
+
+  it('and the metronome that ran before it goes on, without a gap', async () => {
+    metronome({ countIn: true, bpm: 100, beats: 4 });
+    const t = w.join('teacher');
+    void t.backing.load(track());
+    await wait(500);
+    t.metronome.start();
+    await wait(3000);
+    const from = performance.now();
+    t.backing.play();
+    await wait(1500);
+    t.backing.pause();
+    await wait(4000);
+    const row = h.voices.flatMap((v) => v.log.map((c) => c.at)).filter((at) => at > from && at < performance.now());
+    row.sort((a, b) => a - b);
+    const gaps = row.slice(1).map((at, i) => Math.round(at - row[i]));
+    expect(gaps.length).toBeGreaterThan(6);
+    expect(new Set(gaps)).toEqual(new Set([600]));
   });
 
   it('a slower speed chosen during the count-in keeps the count-in', async () => {
@@ -2189,6 +2245,21 @@ describe('the score', () => {
     for (const spy of sent) expect(spy).not.toHaveBeenCalled();
   });
 
+  it('a finished stroke is there once, and the half one of someone who has left goes with them', async () => {
+    const { t, s } = await opened();
+    t.score.drawing(stroke('k', 'teacher'));
+    await wait(100);
+    t.score.add(stroke('k', 'teacher'));
+    await wait(100);
+    expect([s.score.live.value, s.score.ink.value.map((k) => k.id)]).toEqual([[], ['k']]);
+    t.score.drawing(stroke('half', 'teacher'));
+    await wait(100);
+    expect(s.score.live.value).toHaveLength(1);
+    w.leave('teacher');
+    await wait(100);
+    expect(s.score.live.value).toEqual([]);
+  });
+
   it('nothing is written on a score that was just closed', async () => {
     const { t, s } = await opened();
     s.score.close();
@@ -2366,7 +2437,8 @@ describe('the score', () => {
     t.score.undo();
     expect(t.score.ink.value).toHaveLength(0);
     t.score.redo();
-    expect(t.score.ink.value).toHaveLength(1);
+    await wait(50);
+    expect([t, s].map((p) => p.score.ink.value.length)).toEqual([1, 1]);
     t.score.redo();
     await wait(50);
     expect(t.score.ink.value).toHaveLength(0);

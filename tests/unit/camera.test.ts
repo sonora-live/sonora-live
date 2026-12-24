@@ -1,11 +1,24 @@
 // The camera in the whole session (src/media/local.ts): chosen while another app has the usual one, while it is off, or
 // by its name on a phone, whose two sides are also one button. And what a shared tab sounds like in a recording.
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../../src/app/settings.ts';
 import { App, type Visitor } from './support/app.ts';
+import { Track } from './support/browser.ts';
 import { audioGlobals, FakeContext } from './support/audio.ts';
 import { pass } from './support/pages.ts';
+
+/** how long each blur takes to start, one after the other (ms) */
+const blurs: number[] = [];
+vi.mock('../../src/media/blur.ts', async (real) => ({
+  ...(await real<object>()),
+  Blurred: {
+    async create(of: Track) {
+      await new Promise((r) => setTimeout(r, blurs.shift() ?? 0));
+      return { track: new Track('video', `${of.label}, blurred`), stop() {} };
+    },
+  },
+}));
 
 afterEach(() => App.over());
 
@@ -61,6 +74,16 @@ describe('a camera chosen from the list', () => {
     await pass(1000);
     expect([films(ana), media.camOn.peek()]).toEqual([['Webcam'], true]);
   });
+});
+
+it('another camera is chosen while the blur of the first one still starts: the others see the second', async () => {
+  const { ana, media } = await alone({ camId: 'built-in' }, { cams: [BUILT_IN, WEBCAM] });
+  blurs.push(5000, 1000);
+  ana.do((s) => s.media.setBlur(true));
+  await pass(500);
+  void ana.do((s) => s.media.restartVideo('webcam'));
+  await pass(10_000);
+  expect((media.sentVideo.peek() as unknown as Track).label).toBe('Webcam, blurred');
 });
 
 describe('the two cameras of a phone', () => {

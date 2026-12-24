@@ -99,6 +99,18 @@ it('a track that comes slowly, from a network drive: “Opening…” soon, rath
   expect(ana.toasts.join()).not.toContain('song.mp3');
 });
 
+it('two chosen one after the other, the first from a slow stick: the second stays', async () => {
+  const ana = await alone();
+  const load = (f: File) => ana.do((s) => void s.backing.load(f));
+  load(new Slow(mp3(256)));
+  // (of the second its length is known at once: an MP3 of a second)
+  load(new File([mp3(256).slice(0, 32_000)], 'waltz.mp3', { type: 'audio/mpeg' }));
+  await pass(500);
+  expect(ana.session.backing.track.peek()?.name).toBe('waltz.mp3');
+  await pass(40_000);
+  expect(ana.session.backing.track.peek()?.name).toBe('waltz.mp3');
+});
+
 it('an hour of music on a slow stick, chosen by mistake: refused once that is known, and the track that was there is back', async () => {
   const ana = await alone();
   const load = (f: File) => ana.do((s) => void s.backing.load(f));

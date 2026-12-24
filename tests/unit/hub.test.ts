@@ -104,6 +104,19 @@ describe('MIDI to this side’s instrument', () => {
     expect(next.sent).toEqual([[0x90, 64, 100]]);
   });
 
+  it('the test’s four notes sound, and end', () => {
+    vi.useFakeTimers();
+    try {
+      const { hub, sent } = setup();
+      hub.testInstrument();
+      vi.advanceTimersByTime(2000);
+      expect(sent.filter(([kind]) => kind === 0x90).map(([, note]) => note)).toEqual([60, 64, 67, 72]);
+      expect(hangs(sent)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('the test’s notes stop with the instrument they were played on', () => {
     vi.useFakeTimers();
     try {
