@@ -608,7 +608,8 @@ test('the page is turned by the other one while a word is written on it: the res
   await expect(b.getByTestId('score-text')).toBeFocused();
   await b.keyboard.type('f al');
   await a.getByRole('button', { name: 'Next page' }).click();
-  await expect(b.getByTestId('score-text')).toHaveCount(0);
+  // (seen at once: the keys are shortcuts again a second later, and an expect() looks again after as long)
+  await b.waitForFunction(() => !document.querySelector('[data-testid=score-text]'), null, { polling: 'raf' });
   await b.keyboard.type(' tempo mv', { delay: 60 });
   const ticks = () => b.evaluate(() => (window as unknown as Page_).sonora.metronome.shared.value.running);
   expect(await ticks()).toBe(false);
