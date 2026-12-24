@@ -185,6 +185,28 @@ describe('a lesson', () => {
     expect(ben.session.chat.messages.peek().filter((m) => m.kind === 'text').length).toBeGreaterThan(5);
   });
 
+  it('the page loaded again in the lobby: a room made here is still one’s own, until the lesson; a guest stays a guest', async () => {
+    const app = new App();
+    const ana = await app.open('Ana');
+    const { code } = ana;
+    const own = (v: Visitor) => [v.code, v.session.fresh.peek()];
+    await ana.reload();
+    expect(own(ana)).toEqual([code, true]);
+    const ben = await app.open('Ben', code);
+    await ben.reload();
+    expect(own(ben)).toEqual([code, false]);
+    // another room's code typed, and one's own again
+    ana.do((s) => s.useCode('kqzvbntm'));
+    expect(ana.session.fresh.peek()).toBe(false);
+    ana.do((s) => s.useCode(code));
+    expect(own(ana)).toEqual([code, true]);
+    for (const v of [ana, ben]) void v.do((s) => s.enter());
+    await app.until(() => app.whole());
+    // from now on somebody may be in it
+    await ana.reload();
+    expect(ana.session.fresh.peek()).toBe(false);
+  });
+
   it('the link of another room, opened in the page of this one', async () => {
     const app = new App();
     const { ana, ben } = await pair(app);

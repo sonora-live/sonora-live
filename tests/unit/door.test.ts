@@ -3,6 +3,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Settings } from '../../src/app/settings.ts';
+import { newRoomCode } from '../../src/net/code.ts';
 import { App, type Visitor } from './support/app.ts';
 import { pass, seeded } from './support/pages.ts';
 
@@ -400,8 +401,7 @@ describe('the host', () => {
 
   // (the teacher has one link for all lessons, the student was there first and is the host)
   const standing = async (app: App) => {
-    const tea = await app.open('Teacher');
-    tea.do((s) => (s.fresh.value = false));
+    const tea = await app.open('Teacher', newRoomCode());
     const anna = await app.enter('Anna', tea.code);
     await pass(20_000);
     void tea.do((s) => s.enter());

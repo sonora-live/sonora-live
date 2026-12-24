@@ -72,6 +72,8 @@ import { t } from './i18n.ts';
 import { Voices } from './voices.ts';
 
 const LESSON_KEY = 'sonora.lesson';
+/** the code of the room made in this tab, until it is entered (sessionStorage) */
+const MADE_KEY = 'sonora.made';
 /** the last lesson on this device and whether the microphone was muted there (localStorage) */
 const LAST_KEY = 'sonora.last';
 /** back in the same lesson within this time: muted again if it was */
@@ -170,6 +172,14 @@ const LAST_WORDS_MS = 2 * 60_000;
  */
 export type LessonPhase = 'lobby' | 'room' | 'left';
 
+function madeHere(): string | null {
+  try {
+    return sessionStorage.getItem(MADE_KEY);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A phone used as someone's camera: opening the camera, then in its owner's lesson, until stopped here or taken away by
  * its owner (or the camera could not be opened).
@@ -257,8 +267,10 @@ export class Session {
   /** where this page is (changed by enter(), leave() and toLobby() only) */
   readonly phase: ReadonlySignal<LessonPhase> = this.at;
   readonly code = signal('');
-  /** the code was created here and nobody has been told yet */
-  readonly fresh = signal(true);
+  /** the code of a room made here that was not entered from here yet (the page may be loaded again before it is) */
+  private readonly made = signal(madeHere());
+  /** the room is one's own, and new: not an invitation */
+  readonly fresh = computed(() => this.code.value === this.made.value);
   /** where this browser stands with the room, for the screen (until the room is being entered: a new one is ours) */
   readonly roomPhase = computed<RoomPhase>(() => {
     const { at } = this.room.state.value;
@@ -543,13 +555,8 @@ export class Session {
     const fromUrl = normalizeRoomCode(location.hash.slice(1));
     if (fromUrl) {
       this.code.value = fromUrl;
-      this.fresh.value = false;
-    } else {
-      this.code.value = newRoomCode();
-      this.fresh.value = true;
-      history.replaceState(null, '', `#${this.code.value}`);
-    }
-    setTitleRoom(this.code.value);
+      setTitleRoom(fromUrl);
+    } else this.newRoom();
     // (it goes on trying: relayFailed says when it takes too long)
     void this.relay.start().catch(() => {});
     window.addEventListener('hashchange', () => {
@@ -562,7 +569,6 @@ export class Session {
         // (not "You left the lesson" any more: that was another one)
         if (this.phase.peek() === 'left') return this.toLobby(c);
         this.code.value = c;
-        this.fresh.value = false;
         setTitleRoom(c);
       } else if (c && !this.peers.peek().some((p) => !p.info.of) && !this.score.unsaved.peek()) {
         // (alone, as one is who had the wrong link, and nothing would be lost)
@@ -695,17 +701,25 @@ export class Session {
   /** Use another room code (typed, or from a link). */
   useCode(code: string): void {
     this.code.value = code;
-    this.fresh.value = false;
     history.replaceState(null, '', `#${code}`);
     setTitleRoom(code);
   }
 
   /** A brand-new room. */
   newRoom(): void {
-    this.code.value = newRoomCode();
-    this.fresh.value = true;
-    history.replaceState(null, '', `#${this.code.value}`);
-    setTitleRoom(this.code.value);
+    const code = newRoomCode();
+    this.keepMade(code);
+    this.useCode(code);
+  }
+
+  private keepMade(code: string | null): void {
+    this.made.value = code;
+    try {
+      if (code) sessionStorage.setItem(MADE_KEY, code);
+      else sessionStorage.removeItem(MADE_KEY);
+    } catch {
+      // private mode: until the page is loaded again
+    }
   }
 
   /**
@@ -850,7 +864,7 @@ export class Session {
       has_audio: this.media.micOn.peek(),
     });
     if (!(await this.room.enter(this.code.peek(), fresh, this.since))) return;
-    this.fresh.value = false;
+    if (fresh) this.keepMade(null);
     let tick = 0;
     visit.stats = setInterval(() => {
       void this.pollStats();
