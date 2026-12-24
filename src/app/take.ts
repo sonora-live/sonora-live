@@ -444,7 +444,10 @@ export class Take {
     const extra = this.host.extra();
     if (extra) {
       used.add(extra.track);
-      out.push({ el: this.video(extra.track), label: extra.kind === 'screen' ? t('Your screen') : '', main: true });
+      // (by name, as the others' are: the film is watched by both)
+      const name = this.host.selfName();
+      const label = extra.kind === 'screen' ? t("{name}'s screen", { name }) : `${name} · ${t('second camera')}`;
+      out.push({ el: this.video(extra.track), label, main: true });
     }
     const cam = this.host.camera();
     if (cam) used.add(cam);

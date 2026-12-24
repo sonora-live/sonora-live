@@ -1591,6 +1591,25 @@ describe('the score', () => {
     }
   });
 
+  it.each(['teacher', 'student'])(
+    'closed, the next piece opened (by the %s), and only then Undo: what was written comes back',
+    async (who) => {
+      const { t, s } = await opened();
+      t.score.add(stroke('k', 'teacher'));
+      t.score.close();
+      const undo = h.toasts.at(-1)!.action!;
+      await wait(1000);
+      (who === 'teacher' ? t : s).score.load(pdf('next'));
+      await wait(1000);
+      undo.run();
+      await wait(1000);
+      for (const p of [t, s]) {
+        expect(p.score.file.value?.name).toBe('etude.pdf');
+        expect(p.score.ink.value.map((k) => k.id)).toEqual(['k']);
+      }
+    },
+  );
+
   it('taken back, it comes to a page of an older version too, which kept nothing and cannot ask', async () => {
     const { t, s } = await opened();
     w.old.add('student');
@@ -1657,19 +1676,6 @@ describe('the score', () => {
     await wait(50);
     expect(t.score.ink.value).toHaveLength(0);
     expect(s.score.ink.value).toHaveLength(0);
-  });
-
-  it('undoing a close does nothing once another score is open', async () => {
-    const { t, s } = await opened();
-    t.score.add(stroke('k', 'teacher'));
-    t.score.close();
-    const undo = h.toasts.at(-1)!.action!;
-    await wait(50);
-    s.score.load(pdf('next'));
-    await wait(1000);
-    undo.run();
-    await wait(100);
-    expect(t.score.file.value?.name).toBe('next.pdf');
   });
 
   it('says so when the annotated score cannot be saved', async () => {

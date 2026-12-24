@@ -117,6 +117,8 @@ export const FR: Record<string, string> = spaced({
   Invite: 'Inviter',
   Leave: 'Quitter',
   'Leave the lesson': 'Quitter le cours',
+  'Camera and microphone turn off, and your recording is saved.':
+    'La caméra et le micro se coupent, et votre enregistrement est sauvegardé.',
   'Camera and microphone turn off.': 'La caméra et le micro se coupent.',
   Stay: 'Rester',
   Observer: 'Observateur',
@@ -769,7 +771,6 @@ export const FR: Record<string, string> = spaced({
   '{name} started recording.': '{name} a commencé à enregistrer.',
   '{name} stopped recording.': '{name} a arrêté d’enregistrer.',
   "{name}'s screen": 'Écran de {name}',
-  'Your screen': 'Votre écran',
   'Stop recording and save the file': 'Arrêter l’enregistrement et sauvegarder le fichier',
   'Saving…': 'Sauvegarde…',
   'Recorded on their device': 'Enregistré sur son appareil',
@@ -851,6 +852,8 @@ export const FR: Record<string, string> = spaced({
   'Save with the annotations (PDF)': 'Sauvegarder avec les annotations (PDF)',
   'Close the score for everyone': 'Fermer la partition pour tout le monde',
   'Hide the score': 'Masquer la partition',
+  'This PDF asks for a password. Save a copy without it (print it to a PDF), and open that.':
+    'Ce PDF demande un mot de passe. Enregistrez-en une copie sans mot de passe (imprimez-le en PDF), puis ouvrez-la.',
   'This file could not be opened.': 'Ce fichier n’a pas pu être ouvert.',
   'This page could not be shown.': 'Cette page n’a pas pu être affichée.',
   'Receiving {name}… {pct}%': 'Réception de {name}… {pct} %',

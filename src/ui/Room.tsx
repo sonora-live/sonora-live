@@ -812,7 +812,11 @@ function ControlBar() {
                 <LogOut color="var(--red)" />
                 <span>
                   <b>{t('Leave the lesson')}</b>
-                  <small>{t('Camera and microphone turn off.')}</small>
+                  <small>
+                    {recording
+                      ? t('Camera and microphone turn off, and your recording is saved.')
+                      : t('Camera and microphone turn off.')}
+                  </small>
                 </span>
               </button>
               <button

@@ -767,6 +767,16 @@ interface Exports {
   aec_levels(): number;
 }
 
+/** The instances of stages that are over, for the next ones: on a computer's speakers there is a new canceller each time
+ * the metronome or the track starts, and a browser gives back the memory of an instance late (Chrome has room for about
+ * 125 of them, and then refuses). */
+const spare: Exports[] = [];
+
+function instance(wasm: WebAssembly.Module): Exports {
+  const inst = new WebAssembly.Instance(wasm, { env: { cos: Math.cos, sin: Math.sin, exp: Math.exp } });
+  return inst.exports as unknown as Exports;
+}
+
 export class EchoStage {
   private readonly e: Exports;
   private mics = 0;
@@ -844,9 +854,14 @@ export class EchoStage {
     });
     // (the longest delay the search can find, whatever the sample rate)
     this.ring = new Float32Array(MAX_LAG * FRAME);
-    const inst = new WebAssembly.Instance(wasm, { env: { cos: Math.cos, sin: Math.sin, exp: Math.exp } });
-    this.e = inst.exports as unknown as Exports;
+    // (aec_init starts from nothing, whatever it was used for before)
+    this.e = spare.pop() ?? instance(wasm);
     this.start(Math.min(2, mics));
+  }
+
+  /** It is over (process() is not called again): what it ran in is for the next one. */
+  release(): void {
+    spare.push(this.e);
   }
 
   /** The echo's delay in use (ms). */

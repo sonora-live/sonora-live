@@ -213,6 +213,11 @@ export function VideoView(props: {
     if (v.srcObject !== props.stream) v.srcObject = props.stream;
     if (props.stream) void v.play().catch(() => {});
   }, [props.stream]);
+  // (a video that is gone from the page and still has its stream is kept with it: one more each time a camera is turned on)
+  useEffect(() => {
+    const v = ref.current;
+    return () => void (v && (v.srcObject = null));
+  }, []);
   return (
     <video
       ref={ref}

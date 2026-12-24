@@ -145,3 +145,24 @@ test('another app takes the camera while its window is in front of the lesson: t
   await p.waitForTimeout(1500);
   await expect(said).toHaveCount(0);
 });
+
+test('the QR code in the lobby is large enough to scan, however long the sentence beside it; a message leaves the button free', async ({
+  browser,
+}) => {
+  const p = await person(browser, 'Clara', 'teacher');
+  for (const language of ['fr', 'de', 'en'])
+    for (const width of [320, 390, 1024, 1366]) {
+      await p.setViewportSize({ width, height: 768 });
+      await p.getByTestId('lobby-language').selectOption(language);
+      const qr = p.locator('.lobby .qr');
+      if (!(await qr.count())) await p.getByRole('button', { name: 'QR' }).click();
+      const { width: w, height: h } = (await qr.boundingBox())!;
+      expect(Math.min(w, h), `${language} ${width}`).toBeGreaterThanOrEqual(150);
+      expect(Math.abs(w - h), `${language} ${width}`).toBeLessThan(1);
+    }
+  await p.getByRole('button', { name: 'QR' }).click();
+  await p.getByRole('button', { name: 'Copy link' }).click();
+  const said = (await p.locator('.toast').boundingBox())!;
+  const button = (await p.locator('.join-card .btn-primary').boundingBox())!;
+  expect(said.y + said.height).toBeLessThan(button.y);
+});

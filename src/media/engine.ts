@@ -641,9 +641,15 @@ export const engine = new AudioEngine();
 /** Which microphone this is (the default one may be another later, by the same id). */
 const nameOf = (mic: MediaStreamTrack) => `${mic.getSettings().deviceId ?? ''} ${mic.label}`;
 
-/** A processing node that is no longer used: told to stop (otherwise it may keep running, and its memory). */
+/** A processing node that is no longer used: told to stop (otherwise it may keep running), and let go of. A port that is
+ * open and listened to keeps its node, and all that this one's processor holds, for as long as the page is open. (What
+ * was sent before it is closed arrives.) */
 function stopNode(n: AudioNode): void {
-  if (typeof AudioWorkletNode !== 'undefined' && n instanceof AudioWorkletNode) n.port.postMessage({ stop: true });
+  if (typeof AudioWorkletNode === 'undefined' || !(n instanceof AudioWorkletNode)) return;
+  n.port.postMessage({ stop: true });
+  n.port.onmessage = null;
+  n.onprocessorerror = null;
+  n.port.close();
 }
 
 /** Unchanged up to −1 dBFS, then bending smoothly to full scale (a soft clip, for headroom). */

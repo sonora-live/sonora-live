@@ -19,7 +19,7 @@ export function InTimeWith({
   onPick,
 }: {
   refId: string;
-  /** (what does not run is in time with nobody: whoever starts it is chosen) */
+  /** (what does not run is in time with nobody: whoever starts it is chosen, and that is what is shown until then) */
   active: boolean;
   delay: number;
   disabled: boolean;
@@ -42,8 +42,8 @@ export function InTimeWith({
       <label class={`${kind}-ctl`} title={title}>
         <span class="lbl">{t('In time with')}</span>
         <select
-          value={gone ? '' : refId}
-          disabled={disabled}
+          value={!active ? self : gone ? '' : refId}
+          disabled={disabled || !active}
           onChange={(e) => onPick((e.currentTarget as HTMLSelectElement).value)}
         >
           {gone && <option value="">{t('Someone who left')}</option>}

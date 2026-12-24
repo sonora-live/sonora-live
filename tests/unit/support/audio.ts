@@ -16,7 +16,14 @@ type Any = Record<string | symbol, unknown>;
 export class FakeNode {
   readonly to: FakeNode[] = [];
   readonly told: unknown[] = [];
-  readonly port = { postMessage: (m: unknown) => this.told.push(m), onmessage: null as unknown };
+  readonly port = {
+    postMessage: (m: unknown) => this.told.push(m),
+    onmessage: null as unknown,
+    open: true,
+    close() {
+      this.open = false;
+    },
+  };
   onprocessorerror: ((e: unknown) => void) | null = null;
 
   constructor(

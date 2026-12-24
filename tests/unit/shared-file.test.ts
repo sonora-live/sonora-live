@@ -131,11 +131,12 @@ describe('a file the lesson is about', () => {
     s.f.give(held('a'));
     await wait();
     expect(s.at()).toBe('failed');
-    expect(s.f.failed.value).toBe(true);
+    expect(s.f.failed.value).toBeInstanceOf(Error);
     s.breakIt(false);
     s.f.retry();
     await wait();
     expect(s.at()).toBe('ready');
+    expect(s.f.failed.value).toBeNull();
   });
 
   it('replaced while it opens: the first never shows', async () => {

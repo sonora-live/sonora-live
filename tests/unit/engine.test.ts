@@ -187,6 +187,23 @@ describe('a metronome started and stopped (on speakers, its clicks are taken out
     expect(mine().told[0].gainDb).toBe(17);
   });
 
+  it('the metronome started many times, on speakers: no canceller that is over is held on to', async () => {
+    const { ana } = await pair();
+    for (let i = 0; i < 10; i++) {
+      ana.do((s) => s.metronome.toggle());
+      await pass(i % 2 ? 400 : 3000);
+    }
+    ana.do((s) => s.metronome.toggle());
+    await pass(3000);
+    const [last, ...before] = processors('sonora-aec').reverse();
+    expect(before.length).toBeGreaterThan(3);
+    // (a port that is open, or listened to, keeps its node in memory for as long as the page is open)
+    const held = (n: FakeWorkletNode) => n.port.open || !!n.port.onmessage || !!n.onprocessorerror;
+    expect(before.filter(held)).toEqual([]);
+    expect(before.every((n) => n.told.some((m) => (m as { stop?: boolean }).stop))).toBe(true);
+    expect(held(last)).toBe(true);
+  });
+
   it('and while what the audio context works with is still downloading', async () => {
     const { ana, media } = await pair({}, {}, () => {
       frames();

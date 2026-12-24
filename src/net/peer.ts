@@ -893,8 +893,10 @@ export class PeerLink {
     if (out.rtt !== null) {
       // capture (~10 ms) + one 10 ms frame + network (half the round trip) + jitter buffer + playout (~10 ms)
       out.latencyMs = Math.round(10 + this.tuning.ptime + out.rtt / 2 + out.bufferMs + 10);
-      out.quality =
-        out.rtt < 160 && out.audioLossPct < 2 ? 'good' : out.rtt < 320 && out.audioLossPct < 6 ? 'fair' : 'poor';
+      // (a delay as long as this is no good connection either, wherever it comes from: it stands beside the bars)
+      const within = (rtt: number, loss: number, delay: number) =>
+        out.rtt! < rtt && out.audioLossPct < loss && out.latencyMs! < delay;
+      out.quality = within(160, 2, 300) ? 'good' : within(320, 6, 600) ? 'fair' : 'poor';
     }
     return out;
   }

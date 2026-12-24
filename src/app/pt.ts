@@ -106,6 +106,8 @@ export const PT: Record<string, string> = {
   Invite: 'Convidar',
   Leave: 'Sair',
   'Leave the lesson': 'Sair da aula',
+  'Camera and microphone turn off, and your recording is saved.':
+    'A câmera e o microfone serão desligados, e sua gravação será salva.',
   'Camera and microphone turn off.': 'A câmera e o microfone serão desligados.',
   Stay: 'Ficar',
   Observer: 'Observador',
@@ -751,7 +753,6 @@ export const PT: Record<string, string> = {
   '{name} started recording.': '{name} começou a gravar.',
   '{name} stopped recording.': '{name} parou de gravar.',
   "{name}'s screen": 'Tela de {name}',
-  'Your screen': 'Sua tela',
   'Stop recording and save the file': 'Parar a gravação e salvar o arquivo',
   'Saving…': 'Salvando…',
   'Recorded on their device': 'Gravado no aparelho dessa pessoa',
@@ -833,6 +834,8 @@ export const PT: Record<string, string> = {
   'Save with the annotations (PDF)': 'Salvar com as anotações (PDF)',
   'Close the score for everyone': 'Fechar a partitura para todos',
   'Hide the score': 'Ocultar a partitura',
+  'This PDF asks for a password. Save a copy without it (print it to a PDF), and open that.':
+    'Este PDF pede uma senha. Salve uma cópia sem ela (imprima em PDF) e abra essa cópia.',
   'This file could not be opened.': 'Não foi possível abrir este arquivo.',
   'This page could not be shown.': 'Não foi possível mostrar esta página.',
   'Receiving {name}… {pct}%': 'Recebendo {name}… {pct}%',

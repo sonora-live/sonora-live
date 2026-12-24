@@ -268,6 +268,8 @@ async function tab(voices = false) {
   settings.value = { ...settings.value, record: { quality: '720p', voices } };
   const mic = signal<unknown>(audio('mic'));
   const screen = signal<unknown>(null);
+  /** one's own screen or second camera */
+  const mine = signal<unknown>(null);
   const peers = signal<unknown[]>([]);
   const sent: unknown[] = [];
   const chat: string[] = [];
@@ -288,7 +290,7 @@ async function tab(voices = false) {
     selfName: () => 'Clara',
     peers: () => peers.value,
     camera: () => null,
-    extra: () => null,
+    extra: () => mine.value,
     mic: () => mic.value,
     screenSound: () => screen.value,
     context: () => ctx,
@@ -300,7 +302,7 @@ async function tab(voices = false) {
     note: (x: string) => chat.push(x),
     allowed: () => true,
   } as never);
-  return { rec, mic, screen, peers, sent, chat, mix, oneSided, pianos, delays };
+  return { rec, mic, screen, mine, peers, sent, chat, mix, oneSided, pianos, delays };
 }
 const person = (id: string, name: string) => ({
   id,
@@ -372,7 +374,7 @@ describe('a recording', () => {
   });
 
   it('says whose picture is whose: a second camera is no screen', async () => {
-    const { rec, peers } = await tab();
+    const { rec, peers, mine } = await tab();
     await rec.start();
     const extra = new MediaStream([{ kind: 'video' }] as never);
     const labels = (extra: string | null, more: object) => {
@@ -382,6 +384,15 @@ describe('a recording', () => {
     expect(labels('camera', { extra })).toEqual(['Ana · second camera', 'Ana', 'Clara']);
     expect(labels('screen', { extra })).toEqual(["Ana's screen", 'Ana', 'Clara']);
     expect(labels(null, {})).toEqual(['Ana', 'Clara']);
+    // one's own by name too: the film is for both
+    for (const [kind, label] of [
+      ['screen', "Clara's screen"],
+      ['camera', 'Clara · second camera'],
+    ]) {
+      mine.value = { track: { kind: 'video' }, kind };
+      expect(labels(null, {})).toEqual(['Ana', label, 'Clara']);
+    }
+    mine.value = null;
     // (large is the first of those: the open score, as on the screen)
     rec.extraPicture = () => ({ width: 700, height: 1000 }) as HTMLCanvasElement;
     for (const kind of ['camera', 'screen']) {

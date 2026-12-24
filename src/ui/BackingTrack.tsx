@@ -135,7 +135,7 @@ export function BackingPlayer() {
             <button
               class="icon-btn play"
               onClick={() => (s.playing ? b.pause() : b.play())}
-              disabled={!can || b.failed.value || (!s.playing && !dur)}
+              disabled={!can || !!b.failed.value || (!s.playing && !dur)}
               aria-label={s.playing ? t('Pause') : t('Play')}
               data-testid="track-play"
             >

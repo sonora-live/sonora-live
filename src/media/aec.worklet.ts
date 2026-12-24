@@ -49,7 +49,11 @@ class AecProcessor extends AudioWorkletProcessor {
       this.fail(e);
     }
     this.port.onmessage = (ev: MessageEvent<{ stop?: boolean; again?: boolean }>) => {
-      if (ev.data?.stop) this.alive = false;
+      if (ev.data?.stop) {
+        this.alive = false;
+        for (const s of this.stages) s.release();
+        this.stages = [];
+      }
       if (ev.data?.again) for (const s of this.stages) s.again();
     };
   }
@@ -61,7 +65,7 @@ class AecProcessor extends AudioWorkletProcessor {
   }
 
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
-    // dropped: let the browser release this node (and its WebAssembly memory)
+    // dropped: let the browser release this node
     if (!this.alive) return false;
     const mic = inputs[0] ?? [];
     const out = outputs[0] ?? [];

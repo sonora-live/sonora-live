@@ -4,7 +4,7 @@
 // small messages, while it is being drawn too (the others see the pen move). Deleted ink is remembered by id so that
 // someone reconnecting with an older copy cannot bring it back.
 
-import { computed, signal } from '@preact/signals';
+import { computed, signal, type ReadonlySignal } from '@preact/signals';
 import { inSlices, quantize, simplify, validInk, type Ink, type Stroke } from '../media/ink-core.ts';
 import { isImage, isPdf, openScore, type ScoreDoc } from '../media/pdf.ts';
 import { annotatedName, exportAnnotated } from '../media/pdf-export.ts';
@@ -64,6 +64,8 @@ export class Score {
   readonly file;
   readonly doc;
   readonly failed;
+  /** it could not be opened because it wants a password (as pdf.js says) */
+  readonly locked: ReadonlySignal<boolean>;
   /** finished ink, in drawing order */
   readonly ink = signal<Ink[]>([]);
   /** strokes others are drawing right now */
@@ -119,6 +121,7 @@ export class Score {
     this.file = this.files.file;
     this.doc = this.files.doc;
     this.failed = this.files.failed;
+    this.locked = computed(() => this.files.failed.value?.name === 'PasswordException');
     this.incoming = this.files.incoming;
   }
 
@@ -176,7 +179,6 @@ export class Score {
 
   /** One tap closes it, and takes everyone's writing with it: whoever did it can take it back for a moment. */
   private offerBack({ score, file, ink }: Written): void {
-    const instead = this.shared.peek().id;
     const offer = toast({
       kind: 'info',
       title: t('The score was closed, with what was written on it'),
@@ -184,9 +186,9 @@ export class Score {
       action: {
         label: t('Undo'),
         run: () => {
-          // something else was opened (or closed) since: that stays
-          if (this.offer !== offer || this.shared.peek().id !== instead || !this.canControl) return;
-          // (the one it was closed for may be written on too, by now)
+          // (taken back already, or the lesson is over)
+          if (this.offer !== offer || !this.canControl) return;
+          // (also when another one was opened since. That may be written on too, by now)
           const before = this.written();
           this.resetInk();
           this.files.give(file);

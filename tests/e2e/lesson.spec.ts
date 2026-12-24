@@ -1725,6 +1725,20 @@ test('a shared score: same page for everyone, ink seen by all, undo, and saved w
   await expect(b.getByTestId('score')).toHaveCount(0);
 });
 
+test('a score with a password: that is what is said, not “try again”', async ({ browser }) => {
+  const p = await person(browser, 'Clara', 'teacher');
+  await enter(p);
+  await p.getByTestId('btn-music').click();
+  await p.getByTestId('chip-score').click();
+  const chooser = p.waitForEvent('filechooser');
+  await p.getByTestId('score-open').click();
+  const buffer = readFileSync(new URL('files/locked-score.pdf', import.meta.url));
+  await (await chooser).setFiles({ name: 'Sonata.pdf', mimeType: 'application/pdf', buffer });
+  await expect(p.getByTestId('score')).toContainText('This PDF asks for a password.');
+  await expect(p.getByTestId('score-retry')).toHaveCount(0);
+  await p.context().close();
+});
+
 test('a protected score (it opens, but may not be changed), as some are sold: saved with what was written on it', async ({
   browser,
 }) => {

@@ -2,8 +2,9 @@
 // room, and choosing one or the other.
 
 import { useSignalEffect } from '@preact/signals';
+import { useRef } from 'preact/hooks';
 import { capital, t } from '../app/i18n.ts';
-import { toast } from '../app/notify.ts';
+import { dismiss, toast } from '../app/notify.ts';
 import { browserName } from '../app/platform.ts';
 import { session } from '../app/session.ts';
 import { settings, update } from '../app/settings.ts';
@@ -81,13 +82,19 @@ export function turnCamera(on: boolean): void {
 /** In the lesson: a camera that cannot be had, or was lost, is said, once (one's own picture is small, or not there). */
 export function useCameraTrouble(): void {
   const { cam } = session.media;
+  /** the message, on the screen or gone from it */
+  const said = useRef<number | null>(null);
   useSignalEffect(() => {
     const now = cam.value;
-    if (now.is === 'open') camSaid = false;
+    if (now.is === 'open') {
+      camSaid = false;
+      // (allowed meanwhile, or free again: it is not so any more)
+      if (said.current !== null) dismiss(said.current);
+    }
     // (nobody is looking, most often because of the very app that took it: said when they are back, and it is asked for
     // again)
     if (now.is !== 'lost' || camSaid || document.hidden) return;
     camSaid = true;
-    toast({ kind: 'warn', title: problemText(now.why, 'camera') });
+    said.current = toast({ kind: 'warn', title: problemText(now.why, 'camera') });
   });
 }

@@ -2,7 +2,7 @@
 // echo's delay by itself and removes the echo, and passes the microphone through when there is nothing to do.
 
 import { readFileSync } from 'node:fs';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 const SR = 48_000;
 const FRAME = 128;
@@ -90,5 +90,31 @@ describe('echo canceller worklet', () => {
     const out = run(p, near, new Float32Array(near.length));
     const ratio = power(out, 1, 3) / power(near, 1, 3);
     expect(Math.abs(10 * Math.log10(ratio))).toBeLessThan(0.2);
+  });
+
+  it('the metronome started again and again: two instances do for all afternoon, and each canceller is as good as new', () => {
+    const made = vi.spyOn(WebAssembly, 'Instance');
+    const bytes = readFileSync(new URL('../../src/media/aec.wasm', import.meta.url));
+    const module = new WebAssembly.Module(bytes);
+    const start = () => new Processor({ processorOptions: { module, tail: 0.3, sources: 1 } });
+    const stop = (p: Proc) => (p.port.onmessage as (e: unknown) => void)({ data: { stop: true } });
+    const far = notes(2, 0.3);
+    const mic = far.map((_, i) => 0.5 * (far[i - 900] ?? 0));
+    const first = start();
+    const asNew = run(first, mic, far);
+    expect(power(asNew, 1.5, 2) / power(mic, 1.5, 2)).toBeLessThan(0.5);
+    let last = first;
+    for (let i = 0; i < 200; i++) {
+      // (the next one may be there before the one it replaces has gone)
+      const next = start();
+      stop(last);
+      last = next;
+    }
+    expect(last.process([[mic.subarray(0, FRAME)], []], [[new Float32Array(FRAME)]])).toBe(true);
+    expect(made.mock.calls.length).toBeLessThanOrEqual(2);
+    stop(last);
+    expect(last.process([[mic.subarray(0, FRAME)], []], [[new Float32Array(FRAME)]])).toBe(false);
+    expect(run(start(), mic, far)).toEqual(asNew);
+    made.mockRestore();
   });
 });

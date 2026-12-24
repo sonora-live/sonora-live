@@ -588,13 +588,15 @@ export function ScoreView() {
         {!doc && (
           <div class="score-wait">
             {failed
-              ? t('This file could not be opened.')
+              ? score.locked.value
+                ? t('This PDF asks for a password. Save a copy without it (print it to a PDF), and open that.')
+                : t('This file could not be opened.')
               : incoming
                 ? t('Receiving {name}… {pct}%', { name: incoming.name, pct: Math.round(incoming.progress * 100) })
                 : score.file.value
                   ? t('Opening {name}…', { name: s.name })
                   : t('Waiting for the score…')}
-            {failed && (
+            {failed && !score.locked.value && (
               <p>
                 <button class="btn btn-sm" onClick={() => score.retry()} data-testid="score-retry">
                   {t('Try again')}

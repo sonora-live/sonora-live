@@ -45,7 +45,7 @@ export type FileState<D> =
   | { at: 'arriving'; id: string; from: string; name: string; progress: number }
   | { at: 'opening'; file: HeldFile }
   | { at: 'ready'; file: HeldFile; doc: D }
-  | { at: 'failed'; file: HeldFile };
+  | { at: 'failed'; file: HeldFile; why: Error };
 
 /** without an answer, someone (else) is asked again after this */
 const ASK_EVERY_MS = 4000;
@@ -75,7 +75,11 @@ export class SharedFile<D> {
     const s = this.state.value;
     return s.at === 'arriving' ? { name: s.name, progress: s.progress, from: s.from } : null;
   });
-  readonly failed = computed(() => this.state.value.at === 'failed');
+  /** it could not be opened: why (null: nothing of the kind) */
+  readonly failed = computed(() => {
+    const s = this.state.value;
+    return s.at === 'failed' ? s.why : null;
+  });
 
   /** who says they have the file wanted, the next to ask first */
   private holders = new Set<string>();
@@ -163,7 +167,7 @@ export class SharedFile<D> {
       },
       (e) => {
         if (this.state.peek() !== opening) return;
-        this.state.value = { at: 'failed', file };
+        this.state.value = { at: 'failed', file, why: e instanceof Error ? e : new Error(String(e)) };
         this.tool.failed(file, e);
       },
     );

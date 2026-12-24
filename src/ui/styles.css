@@ -1623,7 +1623,9 @@ a {
   margin: 4px 0 18px;
 }
 
+/* (not squeezed by a long sentence beside it: it is to be scanned) */
 .qr {
+  flex: none;
   width: 178px;
   height: 178px;
   padding: 12px;
@@ -2513,8 +2515,9 @@ a {
   pointer-events: none;
 }
 
-/* not over what one has just opened to press something in it */
-.toasts.top {
+/* not over what one has just opened to press something in it; nor, in the lobby, over the button to enter the room */
+.toasts.top,
+body:has(.lobby) .toasts:not(.bottom) {
   top: calc(64px + var(--safe-t));
   bottom: auto;
 }
