@@ -54,7 +54,7 @@ export type InstrumentState =
     }
   | { kind: 'bluetooth'; key: string; name: string; ble: BleMidiDevice };
 
-export type MidiStatus = 'idle' | 'asking' | 'ready' | 'denied' | 'unsupported';
+export type MidiStatus = 'idle' | 'asking' | 'ready' | 'denied' | 'failed' | 'unsupported';
 
 /** "MIDIIN2 (FP-30X)" / "MIDIOUT2 (FP-30X)" / "FP-30X:FP-30X MIDI 1 24:0" -> one key */
 export function instrumentKey(name: string): string {
@@ -157,8 +157,10 @@ export class MidiDevices {
     this.status.value = 'asking';
     try {
       this.access = await navigator.requestMIDIAccess({ sysex: false });
-    } catch {
-      this.status.value = 'denied';
+    } catch (e) {
+      // (or the system's own MIDI does not start: there is nothing to allow)
+      const { name } = e as DOMException;
+      this.status.value = name === 'InvalidStateError' || name === 'NotSupportedError' ? 'failed' : 'denied';
       return false;
     }
     this.status.value = 'ready';

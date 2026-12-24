@@ -27,6 +27,7 @@ import { trackOpen } from './state.ts';
 import { HeldNote } from './Host.tsx';
 import { CannotOpen } from './CannotOpen.tsx';
 import { TooLong, tooLongText } from '../app/backing.ts';
+import { NotLoaded } from '../media/stretch.ts';
 import { Recent } from './Library.tsx';
 import { InTimeWith } from './Nudge.tsx';
 import { SeekBar } from './SeekBar.tsx';
@@ -132,8 +133,19 @@ export function BackingPlayer() {
         </button>
       </div>
       {!videoOn && <VideoControls />}
-      {/* (whoever chose it is told, and it is taken away: this is for the others) */}
-      {active && failed && tr && (
+      {/* (a file that does not play for whoever chose it is taken away: that is for the others) */}
+      {active && failed instanceof NotLoaded && (
+        <p class="held-note" role="alert" data-testid="track-failed">
+          <TriangleAlert size={14} />
+          <span>
+            {t('A part of the app could not be downloaded. Check the internet connection, or reload the page.')}
+          </span>
+          <button class="btn btn-sm" onClick={() => b.retry()} data-testid="track-retry">
+            {t('Try again')}
+          </button>
+        </p>
+      )}
+      {active && failed && !(failed instanceof NotLoaded) && tr && (
         <p class="held-note" role="alert" data-testid="track-failed">
           <TriangleAlert size={14} />
           <span>

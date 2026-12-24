@@ -39,8 +39,17 @@ interface Segment {
 
 type MakeNode = (ctx: BaseAudioContext, o?: AudioWorkletNodeOptions) => Promise<StretchNode>;
 
+/** The library could not be downloaded (the network was away for a moment): nothing is wrong with the track. */
+export class NotLoaded extends Error {}
+
 /** the library, loaded the first time a track plays (it is mostly its WebAssembly) */
-const load = lazy(async () => (await import('signalsmith-stretch')).default as unknown as MakeNode);
+const load = lazy(async () => {
+  try {
+    return (await import('signalsmith-stretch')).default as unknown as MakeNode;
+  } catch (cause) {
+    throw new NotLoaded('the track player could not be downloaded', { cause });
+  }
+});
 
 /** The node of a track that is over, for the next one: the library never ends a node, so one per track would pile up
  * (each keeps its WebAssembly, and Firefox keeps running them all). */
@@ -103,7 +112,14 @@ export class StretchPlayer {
 
   /** Decode `data` and get it ready to play into `dest`. */
   static async create(ctx: AudioContext, data: ArrayBuffer, dest: AudioNode): Promise<StretchPlayer> {
-    const [buffer] = await Promise.all([ctx.decodeAudioData(data).then(stereo), load()]);
+    // (what is wrong with the file is said first: another try would not help it)
+    const lib = load().then(
+      () => null,
+      (e: unknown) => e,
+    );
+    const buffer = await ctx.decodeAudioData(data).then(stereo);
+    const missing = await lib;
+    if (missing) throw missing;
     // (after decoding: a file this browser cannot play leaves no node behind)
     const node = await nodeFor(ctx);
     const channels = Math.min(2, buffer.numberOfChannels);

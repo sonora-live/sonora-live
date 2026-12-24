@@ -17,7 +17,7 @@ export function CannotOpen({ id, what }: { id: string | null; what: 'track' | 's
       <TriangleAlert size={14} />
       <span>
         {what === 'track'
-          ? t('Not heard by {names}: it does not play on their device. An MP3 of up to 15 minutes plays everywhere.', {
+          ? t('Not heard by {names}: it does not open on their device. An MP3 of up to 15 minutes plays everywhere.', {
               names,
             })
           : t('Not seen by {names}: it does not open on their device.', { names })}

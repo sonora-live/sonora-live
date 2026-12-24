@@ -992,6 +992,7 @@ export const FR: Record<string, string> = spaced({
   'On phones and tablets it is made for telephone calls, and can take a piano out altogether: Music-safe keeps it.':
     'Sur téléphone et tablette, elle est faite pour les appels et peut faire disparaître un piano : « Préserve la musique » le garde.',
   'sent as soon as someone joins': 'envoyé dès que quelqu’un arrive',
+  'on your other device; whoever joins gets it too': 'sur votre autre appareil ; qui rejoindra l’aura aussi',
   'not sent': 'non envoyé',
   'This camera is stopped': 'Cette caméra est arrêtée',
   'Connected · sounds what the others play': 'Connecté · joue les notes des autres',
@@ -1006,8 +1007,8 @@ export const FR: Record<string, string> = spaced({
     'Essayez une autre fenêtre ou un autre onglet. Sur un Mac, le navigateur a besoin de l’autorisation dans les réglages du système.',
   'This device has no Bluetooth, or {browser} may not use it. A USB cable works as well.':
     'Cet appareil n’a pas de Bluetooth, ou {browser} n’a pas le droit de l’utiliser. Un câble USB fonctionne aussi.',
-  'Not heard by {names}: it does not play on their device. An MP3 of up to 15 minutes plays everywhere.':
-    '{names} n’entend pas la piste : elle ne se lit pas sur cet appareil. Un MP3 de 15 minutes au plus se lit partout.',
+  'Not heard by {names}: it does not open on their device. An MP3 of up to 15 minutes plays everywhere.':
+    '{names} n’entend pas la piste : elle ne s’ouvre pas sur cet appareil. Un MP3 de 15 minutes au plus se lit partout.',
   'Not seen by {names}: it does not open on their device.':
     '{names} ne voit pas la partition : elle ne s’ouvre pas sur cet appareil.',
   'This is not the link of one YouTube video. Open the video there, then Share → Copy.':
@@ -1074,6 +1075,17 @@ export const FR: Record<string, string> = spaced({
   'What waits in the chat for whoever comes is not sent any more.':
     'Ce qui attend dans la discussion la prochaine personne ne sera plus envoyé.',
   'Do not send it': 'Ne pas l’envoyer',
+  '{file} cannot be opened yet': '{file} ne peut pas encore être ouvert',
+  'A part of the app could not be downloaded. Check the internet connection, or reload the page.':
+    'Une partie de l’application n’a pas pu être téléchargée. Vérifiez la connexion Internet, ou rechargez la page.',
+  'The emoji could not be loaded': 'Les émojis n’ont pas pu être chargés',
+  'Nothing was recorded. Start another one, or try another browser.':
+    'Rien n’a été enregistré. Relancez un enregistrement, ou essayez un autre navigateur.',
+  'Not all of {names} is in their own file': 'Le fichier séparé de {names} est incomplet',
+  'The browser stopped writing it. The recording of the lesson has all of it.':
+    'Le navigateur a cessé de l’écrire. L’enregistrement du cours, lui, contient tout.',
+  'The MIDI of this computer did not start. Close other music programs, then tap Refresh.':
+    'Le MIDI de cet ordinateur n’a pas démarré. Fermez les autres logiciels de musique, puis touchez Actualiser.',
   'Reconnecting to {name}…': 'Reconnexion à {name}…',
   '{name} is connected again': 'La connexion avec {name} est rétablie',
   'Microphone on': 'Micro allumé',

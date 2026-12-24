@@ -231,7 +231,9 @@ export class Recorder {
       toast({
         kind: 'warn',
         title: t('The recording stopped by itself'),
-        body: t('What was recorded until then is saved. You can start another one.'),
+        body: p.take.bytes
+          ? t('What was recorded until then is saved. You can start another one.')
+          : t('Nothing was recorded. Start another one, or try another browser.'),
         timeout: 20_000,
       });
     return this.stop();
@@ -249,6 +251,13 @@ export class Recorder {
         if (!(await this.saveFile(file.meta, () => file.file()))) continue;
         if (file.meta.kind === 'lesson') lesson = fileName(file.meta);
       }
+      if (take.cut.size)
+        toast({
+          kind: 'warn',
+          title: t('Not all of {names} is in their own file', { names: [...take.cut].join(', ') }),
+          body: t('The browser stopped writing it. The recording of the lesson has all of it.'),
+          timeout: 20_000,
+        });
       if (saving.left) {
         if (lesson) toast({ kind: 'success', title: t('Your recording is saved on this device'), body: lesson });
       } else if (lesson) {

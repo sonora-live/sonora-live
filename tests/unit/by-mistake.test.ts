@@ -73,6 +73,60 @@ describe('the wrong file in the chat', () => {
   });
 });
 
+describe('the wrong file, with the teacher’s own tablet in the room', () => {
+  type Links = { links(): { file: { bufferedAmount: number } }[] };
+  const links = (v: Visitor) => (v.session as unknown as { parts: Links }).parts.links();
+  const withTablet = async (app: App) => {
+    const ana = await app.enter('Ana', '', { roomLimit: 4 }, { lan: 'home' });
+    const tablet = await app.enter('Tablet', ana.code, { name: 'Ana', roomLimit: 4 }, { lan: 'home' });
+    await app.until(() => links(ana).length === 1);
+    await pass(3000);
+    return [ana, tablet];
+  };
+
+  it('which has it: it can still be kept from the student who comes later', async () => {
+    const app = new App();
+    const [ana, tablet] = await withTablet(app);
+    ana.do((s) => s.sendFile(file()));
+    await pass(3000);
+    expect([files(ana), files(tablet)]).toMatchObject([[{ state: 'done' }], [{ state: 'done' }]]);
+    // (what the ✕ is shown by)
+    expect(ana.session.chat.messages.peek().find((m) => m.file)!.lesson).toBe('');
+    ana.do((s) => s.stopFile(files(ana)[0].id));
+    const ben = await app.enter('Ben', ana.code);
+    await app.until(() => links(ana).length === 2);
+    await pass(5000);
+    expect([files(ana), files(ben)]).toEqual([[], []]);
+  });
+
+  it('which is still getting it when the student comes: it is stopped for both, and not said to be sent before', async () => {
+    const app = new App();
+    const [ana] = await withTablet(app);
+    const slow = links(ana)[0].file;
+    ana.do((s) => {
+      slow.bufferedAmount = 5_000_000;
+      s.sendFile(file());
+    });
+    await pass(1000);
+    const ben = await app.open('Ben', ana.code);
+    void ben.do((x) => x.enter());
+    for (let i = 0; i < 3000 && links(ana).length < 2; i++) await pass(10);
+    let full = 5_000_000;
+    Object.defineProperty(links(ana).find((l) => l.file !== slow)!.file, 'bufferedAmount', {
+      get: () => full,
+      set() {},
+    });
+    await pass(5000);
+    slow.bufferedAmount = 0;
+    await pass(2000);
+    expect(files(ana)).toMatchObject([{ state: 'moving' }]);
+    ana.do((s) => s.stopFile(files(ana)[0].id));
+    full = 0;
+    await pass(3000);
+    expect([files(ana), files(ben)]).toMatchObject([[{ state: 'failed' }], [{ state: 'failed' }]]);
+  });
+});
+
 describe('leaving', () => {
   it('asks first while something written or chosen for whoever comes would be lost with it', async () => {
     const app = new App();

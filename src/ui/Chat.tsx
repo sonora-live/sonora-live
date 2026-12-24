@@ -8,8 +8,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { find as findLinks } from 'linkifyjs';
 import { Download, FileMusic, FileText, Lock, Paperclip, SendHorizontal, Smile, X } from 'lucide-preact';
 import { session, roleLabel } from '../app/session.ts';
-import { emojiOnly, REACTIONS, type ChatMessage } from '../app/chat.ts';
+import { emojiOnly, isWaiting, REACTIONS, type ChatMessage } from '../app/chat.ts';
 import { clock, lang, t, tn } from '../app/i18n.ts';
+import { toast } from '../app/notify.ts';
 import { isEnter, size } from './common.tsx';
 import { emojiData, pickerWords } from './emoji.ts';
 import { isWords } from './drop.ts';
@@ -67,6 +68,8 @@ function FileBubble({ m }: { m: ChatMessage }) {
             ) : (
               t('incomplete')
             )
+          ) : isWaiting(m) && m.mine ? (
+            t('on your other device; whoever joins gets it too')
           ) : m.mine ? (
             t('sent')
           ) : (
@@ -88,7 +91,7 @@ function FileBubble({ m }: { m: ChatMessage }) {
     download: f.mime === 'application/pdf' ? undefined : f.name,
   };
   // (the wrong one, from a folder of private pictures: it is the last moment to say so)
-  if (m.mine && (f.state === 'waiting' || f.state === 'moving'))
+  if (m.mine && (isWaiting(m) || f.state === 'waiting' || f.state === 'moving'))
     return (
       <div class="file-card">
         <a class="file-open" {...opens}>
@@ -123,22 +126,34 @@ function EmojiPicker(props: { onPick: (e: string) => void; onClose: () => void; 
     let picker: HTMLElement | null = null;
     let alive = true;
     const l = lang.peek();
-    void Promise.all([import('emoji-picker-element'), pickerWords(l)]).then(([{ Picker }, words]) => {
-      if (!alive || !host.current) return;
-      // the picker's own words and the emoji names (for search) in the language in use; English is its default
-      const p = new Picker({
-        locale: l,
-        dataSource: emojiData(l),
-        skinToneEmoji: '👍',
-        ...(words ? { i18n: words } : {}),
-      });
-      p.addEventListener('emoji-click', (e) => onPick(e.detail.unicode ?? ''));
-      host.current.appendChild(p);
-      picker = p;
-      // one types what one looks for. (Not on a phone: its keyboard would take the place of the emoji)
-      if (!matchMedia('(pointer: coarse)').matches)
-        requestAnimationFrame(() => (p.shadowRoot?.querySelector('input') as HTMLInputElement | null)?.focus());
-    }, onClose); // its code is gone when a newer version replaced this one during the lesson (it loads after)
+    void Promise.all([import('emoji-picker-element'), pickerWords(l)]).then(
+      ([{ Picker }, words]) => {
+        if (!alive || !host.current) return;
+        // the picker's own words and the emoji names (for search) in the language in use; English is its default
+        const p = new Picker({
+          locale: l,
+          dataSource: emojiData(l),
+          skinToneEmoji: '👍',
+          ...(words ? { i18n: words } : {}),
+        });
+        p.addEventListener('emoji-click', (e) => onPick(e.detail.unicode ?? ''));
+        host.current.appendChild(p);
+        picker = p;
+        // one types what one looks for. (Not on a phone: its keyboard would take the place of the emoji)
+        if (!matchMedia('(pointer: coarse)').matches)
+          requestAnimationFrame(() => (p.shadowRoot?.querySelector('input') as HTMLInputElement | null)?.focus());
+      },
+      () => {
+        // (or its code is gone: a newer version replaced this one during the lesson)
+        if (!alive) return;
+        toast({
+          kind: 'warn',
+          title: t('The emoji could not be loaded'),
+          body: t('A part of the app could not be downloaded. Check the internet connection, or reload the page.'),
+        });
+        onClose();
+      },
+    );
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onEscape();
     const out = (e: PointerEvent) => {
       if (!(e.target as HTMLElement).closest('.emoji-pop, .emoji-toggle')) onClose();
@@ -385,7 +400,7 @@ function Composer({ files, onSend }: { files: (fl: FileList | null | undefined) 
           type="file"
           multiple
           hidden
-          accept="image/*,application/pdf,audio/*,.mid,.midi,.musicxml,.mxl,.xml,.txt,.doc,.docx"
+          accept="image/*,video/*,audio/*,application/pdf,.mid,.midi,.musicxml,.mxl,.xml,.mscz,.sib,.musx,.gp,.zip,.txt,.doc,.docx"
           onChange={(e) => {
             files((e.currentTarget as HTMLInputElement).files);
             (e.currentTarget as HTMLInputElement).value = '';

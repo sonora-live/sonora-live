@@ -166,7 +166,7 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
 ### Everything a lesson needs
 
 - **Chat** with the full emoji picker, links, typing indicator, and **files sent directly** (sheet music as PDF,
-  MusicXML or a photo, up to 50 MB): drop them anywhere on the lesson or paste a picture.
+  MusicXML or a photo, a short video; up to 50 MB): drop them anywhere on the lesson or paste a picture.
 - **Reactions** (👏 🎵 🔥…) floating over the video.
 - **A shared score**: open a PDF or a photo of the page and everyone sees it large, on the same page, and writes on it
   (a pen, a highlighter, text) in their own colour, seen while it is drawn, with the writer's name at the pen's tip.

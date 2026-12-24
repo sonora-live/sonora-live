@@ -225,6 +225,12 @@ export function MidiSheet() {
               <span>{t("Allow MIDI access in the browser's prompt…")}</span>
             </div>
           )}
+          {status === 'failed' && (
+            <div class="hint hint-bad">
+              <TriangleAlert />
+              <span>{t('The MIDI of this computer did not start. Close other music programs, then tap Refresh.')}</span>
+            </div>
+          )}
           {status === 'denied' && (
             <div class="hint hint-bad">
               <TriangleAlert />

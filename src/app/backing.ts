@@ -17,7 +17,7 @@
 import { computed, signal, type ReadonlySignal } from '@preact/signals';
 import { keep } from '../media/library.ts';
 import { engine } from '../media/engine.ts';
-import { StretchPlayer } from '../media/stretch.ts';
+import { NotLoaded, StretchPlayer } from '../media/stretch.ts';
 import { lengthOf, MAX_TRACK_MINUTES } from '../media/track-length.ts';
 import { ClickVoice } from '../media/clicks.ts';
 import { ctxTimeAt, soonest } from '../media/clock.ts';
@@ -39,6 +39,7 @@ import { oneWay, SoundDelay, startsWith, wayFrom } from './sync.ts';
 import { toast } from './notify.ts';
 import { settings, update } from './settings.ts';
 import { t } from './i18n.ts';
+import { log } from './log.ts';
 import type { Metronome } from './metronome.ts';
 import { aloneHere, arriving, leaving, MAX_LEAD_MS, SharedState, type Stamp } from './shared-state.ts';
 import { shortName } from './files.ts';
@@ -91,6 +92,10 @@ const noTrack = (): Transport => ({
   ref: '',
   countIn: null,
 });
+
+/** the player could not be downloaded: tried again after this, and later each time, up to the second */
+const LOAD_AGAIN_MS = 4000;
+const LOAD_AGAIN_MAX_MS = 60_000;
 
 /** The track is longer than this device can hold in memory. */
 export class TooLong extends Error {}
@@ -201,6 +206,7 @@ export class BackingTrack {
     if (tooLong(await lengthOf(file))) return sayTooLong();
     // another one was chosen meanwhile, or the lesson is over
     if (load !== this.loads || !this.canControl) return;
+    const before = this.asItIs();
     const id = newId();
     this.loadedHere = id;
     this.files.give({ id, name: shortName(file.name), size: file.size, mime: file.type, blob: file });
@@ -212,20 +218,40 @@ export class BackingTrack {
       ref: this.host.selfId(),
     });
     this.files.share();
+    // (somebody had set it up: the wrong file chosen must not cost them that)
+    if (before && (before.was.rate !== 1 || before.was.semis || before.was.loop)) this.offerBack(before);
   }
 
   /** Take the track away, for everyone. (With one press, and its speed, key and loop with it: it can be had back as it
    * was, where it was.) */
   remove(): void {
-    const { ver: _, by: _by, run: _run, ...was } = { ...this.shared.peek(), ...this.here() };
-    const file = this.files.file.peek();
-    if (!was.id || !this.state.change({ ...noTrack(), ref: this.host.selfId() })) return;
+    const before = this.asItIs();
+    if (before && this.takeAway()) this.offerBack(before);
+  }
+
+  private takeAway(): boolean {
+    if (!this.state.change({ ...noTrack(), ref: this.host.selfId() })) return false;
     this.files.want(null);
+    return true;
+  }
+
+  /** The track as it is here, paused. (With its file, as with a score.) */
+  private asItIs() {
+    const { ver: _, by: _by, run: _run, ...now } = { ...this.shared.peek(), ...this.here() };
+    const { id } = now;
+    const file = this.files.file.peek();
+    return id ? { was: { ...now, id, playing: false, countIn: null }, file: file?.id === id ? file : null } : null;
+  }
+
+  private offerBack({ was, file }: NonNullable<ReturnType<BackingTrack['asItIs']>>): void {
     this.state.offerBack(was.id, t('The track was removed'), () => {
-      if (file?.id === was.id) this.files.give(file);
+      // (also when another one was loaded since: somebody may be playing along with that one by now)
+      const before = this.asItIs();
+      if (file) this.files.give(file);
       else this.files.want(was.id);
-      this.state.change({ ...was, playing: false, countIn: null, anchor: performance.now() });
+      this.state.change({ ...was, anchor: performance.now() });
       this.files.shareBack();
+      if (before) this.offerBack(before);
     });
   }
 
@@ -458,6 +484,7 @@ export class BackingTrack {
 
   /** It opened: kept in this device's library, for the next time, and said to whoever was sent it. */
   private playable(): void {
+    this.missed = 0;
     const f = this.files.file.peek()!;
     void keep('track', f.name, f.blob);
     const name = this.from?.id === f.id && this.from.name;
@@ -477,7 +504,26 @@ export class BackingTrack {
     return StretchPlayer.create(ctx, await f.blob.arrayBuffer(), engine.trackBus);
   }
 
+  /** how often in a row the player could not be downloaded */
+  private missed = 0;
+
+  /** It could not be opened for want of the player: once more, now. */
+  retry(): void {
+    if (this.failed.peek() instanceof NotLoaded) this.files.retry();
+  }
+
   private cannotPlay(f: HeldFile, e: unknown): void {
+    if (e instanceof NotLoaded) {
+      log('backing track', e);
+      setTimeout(() => this.retry(), Math.min(LOAD_AGAIN_MAX_MS, LOAD_AGAIN_MS * 2 ** this.missed));
+      if (!this.missed++)
+        toast({
+          kind: 'warn',
+          title: t('{file} cannot be opened yet', { file: f.name }),
+          body: t('A part of the app could not be downloaded. Check the internet connection, or reload the page.'),
+        });
+      return;
+    }
     if (e instanceof TooLong) sayTooLong();
     else {
       console.warn('[sonora] backing track', e);
@@ -488,7 +534,7 @@ export class BackingTrack {
       });
     }
     // nobody plays along with a track that whoever chose it cannot hear
-    if (this.loadedHere === f.id) this.remove();
+    if (this.loadedHere === f.id && this.shared.peek().id === f.id) this.takeAway();
   }
 
   private closed(): void {

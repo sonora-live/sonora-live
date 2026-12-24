@@ -76,6 +76,18 @@ describe('tempo', () => {
     expect(tapTempo([0, 500, 1000, 1500])).toBe(120);
     expect(tapTempo([0, 500, 1000, 5000, 5600])).toBe(100);
   });
+
+  it('tap tempo goes down to the slowest beat; a moment’s pause is no beat', () => {
+    expect(tapTempo([0, 3000, 6000])).toBe(20);
+    expect(tapTempo([0, 2400, 4850, 7200])).toBe(25);
+    // around 30, by hand
+    expect(tapTempo([0, 1960, 4000, 5990])).toBe(30);
+    // tapped fast, a pause to think, and tapped again: nothing at the first tap, then the new tempo
+    expect(tapTempo([0, 600, 1200, 1800, 4300])).toBeNull();
+    expect(tapTempo([600, 1200, 1800, 4300, 4900])).toBe(100);
+    // from fast to very slow
+    expect(tapTempo([0, 600, 1200, 3700, 6200])).toBe(24);
+  });
 });
 
 describe('the metronome follows the one it is in time with', () => {

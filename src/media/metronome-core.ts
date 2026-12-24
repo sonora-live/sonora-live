@@ -81,18 +81,27 @@ export function clicksBetween(tl: Timeline, setup: MetronomeSetup, from: number,
   return out;
 }
 
-/** Tap tempo: the tempo from the last taps (ms), or null with too few or too irregular ones. */
+/** the slowest beat, as a hand taps it */
+const MAX_TAP_MS = (60_000 / MIN_BPM) * 1.1;
+/** a gap this long may as well be a pause */
+const PAUSE_MS = 2000;
+
+/** Tap tempo: the tempo from the last taps (ms), or null with too few ones. A pause starts over; a gap that may be one
+ * is a (slow) beat when another as long goes with it. */
 export function tapTempo(taps: number[]): number | null {
   const recent = taps.slice(-6);
-  if (recent.length < 2) return null;
-  const gaps: number[] = [];
-  for (let i = 1; i < recent.length; i++) gaps.push(recent[i] - recent[i - 1]);
-  // a pause of more than two seconds starts over
-  const kept: number[] = [];
-  for (let i = gaps.length - 1; i >= 0 && gaps[i] < 2000; i--) kept.unshift(gaps[i]);
-  if (!kept.length) return null;
-  const mean = kept.reduce((a, b) => a + b, 0) / kept.length;
-  return clampBpm(60000 / mean);
+  let sum = 0;
+  let n = 0;
+  for (let i = recent.length - 1; i > 0; i--) {
+    const gap = recent[i] - recent[i - 1];
+    if (gap >= MAX_TAP_MS) break;
+    const mean = n ? sum / n : gap;
+    if (Math.max(gap, mean) >= PAUSE_MS && (gap > 1.5 * mean || mean > 1.5 * gap)) break;
+    sum += gap;
+    n++;
+  }
+  if (!n || (n === 1 && sum >= PAUSE_MS)) return null;
+  return clampBpm((60_000 * n) / sum);
 }
 
 /** a report this close to where this side already is: in time (ms) */

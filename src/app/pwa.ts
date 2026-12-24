@@ -35,10 +35,11 @@ export function setupPwa(): void {
 
 export async function promptInstall(): Promise<void> {
   if (deferred) {
-    await deferred.prompt();
-    await deferred.userChoice.catch(() => null);
+    // (it can be asked once)
+    const ask = deferred;
     deferred = null;
     installable.value = false;
+    await ask.prompt().catch(() => {});
     return;
   }
   if (os === 'ios') {

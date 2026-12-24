@@ -2359,29 +2359,44 @@ export class Session {
     );
   }
 
-  /** what stops each file of the chat that is on its way, by its id */
-  private sending = new Map<string, () => void>();
+  /** each file of the chat that is on its way, by its id: to those who were here, and to whoever came meanwhile */
+  private sending = new Map<string, { stop(): void; progress: number; is: 'moving' | 'done' | 'failed' }[]>();
 
   /** The wrong file was chosen: whoever has not got all of it does not get it. */
   stopFile(id: string): void {
     const waits = this.waitingFiles.some((f) => f.head.id === id);
     this.waitingFiles = this.waitingFiles.filter((f) => f.head.id !== id);
-    this.sending.get(id)?.();
+    for (const s of this.sending.get(id) ?? []) s.stop();
     if (waits) this.chat.removeFile(id);
   }
 
   private sendChatFile(links: PeerLink[], head: FileHead, file: Blob): void {
-    this.chat.updateFile(head.id, { state: 'moving', progress: 0 });
     const people = this.peers.peek();
     const names = links.map((l) => people.find((p) => p.id === l.id)?.info.name ?? t('Guest'));
-    const stop = this.filesOut.send(
+    const all = this.sending.get(head.id) ?? [];
+    this.sending.set(head.id, all);
+    const one: (typeof all)[number] = { stop: () => {}, progress: 0, is: 'moving' };
+    all.push(one);
+    /** as far as the slowest is; and over when the last one is */
+    const show = () => {
+      const moving = all.filter((s) => s.is === 'moving');
+      if (moving.length)
+        return this.chat.updateFile(head.id, { state: 'moving', progress: Math.min(...moving.map((s) => s.progress)) });
+      this.sending.delete(head.id);
+      this.chat.updateFile(head.id, { state: all.some((s) => s.is === 'failed') ? 'failed' : 'done' });
+    };
+    show();
+    one.stop = this.filesOut.send(
       links,
       head,
       file,
-      (progress) => this.chat.updateFile(head.id, { progress }),
+      (progress) => {
+        one.progress = progress;
+        show();
+      },
       (arrived, missed) => {
-        this.sending.delete(head.id);
-        this.chat.updateFile(head.id, { state: arrived ? 'done' : 'failed' });
+        one.is = arrived ? 'done' : 'failed';
+        show();
         // (nobody: it says so itself; and not in the chat of the next lesson)
         const here = this.chat.messages.peek().some((m) => m.id === head.id);
         if (arrived && missed.length && here)
@@ -2390,7 +2405,6 @@ export class Session {
           );
       },
     );
-    this.sending.set(head.id, stop);
   }
 
   /** Who files are sent to: everyone connected (or one of them), but no phone used as a camera. */

@@ -53,7 +53,7 @@ type Written = Omit<ChatMessage, 'mine' | 'lesson'>;
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
 /** Written while nobody was here, for whoever comes first. */
-const isWaiting = (m: ChatMessage): boolean => m.lesson === '';
+export const isWaiting = (m: ChatMessage): boolean => m.lesson === '';
 
 /** a message is this long at most (characters): whoever gets a longer one cuts it */
 export const MAX_TEXT = 4000;

@@ -106,6 +106,50 @@ describe('taken out of the library by mistake', () => {
     expect(names()).toEqual([]);
   });
 
+  it('and opened again from the disk: it is there once, whether one presses Undo or not', async () => {
+    await three();
+    const back = await lib.forget([lib.libraryItems.value.find((x) => x.name === 'Etude.pdf')!.id]);
+    await lib.keep('score', 'Etude.pdf', pdf('Etude'));
+    expect(names()).toEqual(['Etude.pdf', 'Sonata.pdf', 'Waltz.pdf']);
+    await back!();
+    expect(names()).toEqual(['Etude.pdf', 'Sonata.pdf', 'Waltz.pdf']);
+  });
+
+  it('gives its room to the next file: none that nobody touched goes for it', async () => {
+    const big = (name: string) => {
+      const f = new File(['x'], name, { type: 'application/pdf' });
+      Object.defineProperty(f, 'size', { value: 110 * 1024 * 1024 });
+      return f;
+    };
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    for (const n of ['1', '2', '3', '4', '5']) {
+      await lib.keep('score', n, big(n));
+      vi.setSystemTime(Date.now() + 1000);
+    }
+    await lib.forget(lib.libraryItems.value.filter((x) => x.name > '3').map((x) => x.id));
+    await lib.keep('score', '6', big('6'));
+    expect(names()).toEqual(['1', '2', '3', '6']);
+  });
+
+  it('another tab that is closed takes away only what it took out itself', async () => {
+    await three();
+    const [here] = [lib];
+    vi.resetModules();
+    const there = await import('../../src/media/library.ts');
+    // (each tab is a window of its own)
+    const win = globalThis.window;
+    Object.assign(globalThis, { window: new EventTarget() });
+    await there.refreshLibrary();
+    await there.forget([there.libraryItems.value.find((x) => x.name === 'Waltz.pdf')!.id]);
+    const closed = globalThis.window;
+    Object.assign(globalThis, { window: win });
+    const back = await here.forget([here.libraryItems.value.find((x) => x.name === 'Etude.pdf')!.id]);
+    closed.dispatchEvent(new Event('pagehide'));
+    await new Promise((r) => setTimeout(r, 20));
+    await back!();
+    expect(names()).toEqual(['Etude.pdf', 'Sonata.pdf']);
+  });
+
   it('the next visit deletes what a page that crashed had taken out', async () => {
     await three();
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });

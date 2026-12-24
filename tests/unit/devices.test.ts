@@ -45,6 +45,25 @@ function lesson() {
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe('MIDI that does not open', () => {
+  for (const [name, says] of [
+    ['InvalidStateError', 'failed'],
+    ['NotSupportedError', 'failed'],
+    ['NotAllowedError', 'denied'],
+    ['SecurityError', 'denied'],
+  ])
+    it(`${name}: ${says === 'denied' ? 'to be allowed' : 'the computer’s, there is nothing to allow'}`, async () => {
+      vi.stubGlobal('navigator', {
+        requestMIDIAccess: async () => {
+          throw new DOMException('no', name);
+        },
+      });
+      const { d } = lesson();
+      expect(await d.request()).toBe(false);
+      expect(d.status.value).toBe(says);
+    });
+});
+
 describe('an instrument on a cable', () => {
   it('is used in both directions once picked', async () => {
     const pc = computer();

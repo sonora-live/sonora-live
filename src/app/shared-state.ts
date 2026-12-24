@@ -89,7 +89,7 @@ export class SharedState<T extends object> {
     this.now = signal({ ...kind.nothing(), ver: 0, by: '' });
   }
 
-  /** The host took the controls while one was choosing a file: nothing happens with it, and this is why. */
+  /** The host took the controls while one was choosing a file, or about to undo: nothing happens, and this is why. */
   sayHeld(): void {
     toast({
       kind: 'info',
@@ -117,7 +117,7 @@ export class SharedState<T extends object> {
   offerBack(id: string, title: string, back: () => void): void {
     if (!this.canControl) return;
     this.away?.withdraw();
-    this.away = { id, withdraw: offerUndo(title, () => this.canControl && back()) };
+    this.away = { id, withdraw: offerUndo(title, () => (this.canControl ? back() : this.sayHeld())) };
   }
 
   /** It is back, or the lesson is over. */

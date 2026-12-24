@@ -23,6 +23,8 @@ const h = vi.hoisted(() => {
     toasts: [] as { title: string; body?: string; action?: { label: string; run(): void } }[],
     /** files this browser cannot open */
     unreadable: new Set<string>(),
+    /** the site cannot be reached: what plays a track, loaded the first time one is there, does not come */
+    offline: false,
     /** what went to the library of this device (tracks, scores), to be opened again */
     kept: [] as string[],
     /** how long a file's sound is, by its name (seconds) */
@@ -67,12 +69,15 @@ vi.mock('../../src/media/clicks.ts', () => ({
     dispose() {}
   },
 }));
+class NotLoaded extends Error {}
 vi.mock('../../src/media/stretch.ts', () => ({
+  NotLoaded,
   StretchPlayer: class P {
     seg: { at: number; input: number; rate: number; semis: number } | null = null;
     duration = 240;
     static async create(_ctx: unknown, data: ArrayBuffer) {
       if (h.opening) await new Promise((r) => setTimeout(r, h.opening));
+      if (h.offline) throw new NotLoaded();
       if (h.unreadable.has(new TextDecoder().decode(data).split('|')[0])) throw new Error('cannot decode');
       return new P();
     }
@@ -347,6 +352,7 @@ beforeEach(() => {
   h.voices.length = 0;
   toasts.value = [];
   h.unreadable.clear();
+  h.offline = false;
   h.kept.length = 0;
   h.lengths.clear();
   h.soon = 150;
@@ -630,6 +636,28 @@ describe('the track and the score reach everyone', () => {
     expect(h.kept).toEqual(['song.mp3', 'song.mp3']);
     expect(h.toasts.map((x) => x.title).join()).toContain('Backing track from');
   });
+
+  it.each(['teacher', 'student'])(
+    'the network is away for a moment as the first track opens at the %s: it opens once it is back, and nobody calls the file broken',
+    async (who) => {
+      const [t, s] = [w.join('teacher'), w.join('student')];
+      const [here, there] = who === 'teacher' ? [t, s] : [s, t];
+      h.offline = who === 'teacher';
+      void t.backing.load(track());
+      await wait(100);
+      h.offline = who === 'student';
+      await wait(1000);
+      const titles = () => h.toasts.map((x) => x.title);
+      expect([here.backing.duration.value, there.backing.duration.value]).toEqual([0, 240]);
+      // (tried again meanwhile, and said once)
+      await wait(20_000);
+      expect(titles().filter((x) => x === 'song.mp3 cannot be opened yet')).toHaveLength(1);
+      h.offline = false;
+      await wait(30_000);
+      expect([here.backing.duration.value, there.backing.duration.value]).toEqual([240, 240]);
+      expect(titles().join()).not.toContain('cannot play');
+    },
+  );
 
   it('a track that does not open here ends here too; a metronome started after it is in time with whoever started it', async () => {
     const [t, s] = [w.join('teacher'), w.join('student')];
@@ -1832,6 +1860,67 @@ describe('taken away by mistake: a press on Undo brings it back', () => {
     t.backing.play();
     await wait(1000);
     expect([t, s].map((p) => p.backing.sounding.value)).toEqual([true, true]);
+  });
+
+  it('the track, while the other one has loaded theirs: that one can be had back as well', async () => {
+    const [t, s] = [w.join('teacher'), w.join('student')];
+    void t.backing.load(track('a'));
+    await wait(1000);
+    t.backing.remove();
+    await wait(1000);
+    void s.backing.load(track('b'));
+    await wait(1000);
+    s.backing.setLoop({ a: 10, b: 20 });
+    await wait(1000);
+    undo();
+    await wait(1000);
+    for (const p of [t, s]) expect(p.backing.track.value?.name).toBe('a.mp3');
+    expect(offers()).toEqual(['The track was removed']);
+    undo();
+    await wait(1000);
+    for (const p of [t, s]) {
+      expect(p.backing.track.value?.name).toBe('b.mp3');
+      expect(p.backing.shared.value.loop).toEqual({ a: 10, b: 20 });
+    }
+  });
+
+  it('a track set up for the lesson, when the wrong file is chosen after it', async () => {
+    const [t, s] = [w.join('teacher'), w.join('student')];
+    void t.backing.load(track('a'));
+    await wait(1000);
+    void t.backing.load(track('b'));
+    await wait(1000);
+    // (nothing to lose: the library has it)
+    expect(offers()).toEqual([]);
+    t.backing.setRate(0.6);
+    void t.backing.load(track('c'));
+    await wait(1000);
+    expect(s.backing.track.value?.name).toBe('c.mp3');
+    undo();
+    await wait(1000);
+    for (const p of [t, s]) expect([p.backing.track.value?.name, p.backing.shared.value.rate]).toEqual(['b.mp3', 0.6]);
+  });
+
+  it('a file that does not play here is taken away again: having it back would only fail once more', async () => {
+    const t = w.join('teacher');
+    h.unreadable.add('song');
+    void t.backing.load(track());
+    await wait(1000);
+    expect(t.backing.track.value).toBeNull();
+    expect(offers()).toEqual([]);
+  });
+
+  it('while the host has taken the controls: says so', async () => {
+    const [t, s] = [w.join('teacher'), w.join('student')];
+    void s.backing.load(track());
+    await wait(1000);
+    s.backing.remove();
+    await wait(100);
+    w.host = 'teacher';
+    undo();
+    await wait(1000);
+    expect([t.backing.track.value, s.backing.track.value]).toEqual([null, null]);
+    expect(h.toasts.map((x) => x.title)).toContain('The host holds the shared controls');
   });
 
   it('the video, where it was; the other reads who closed it', async () => {

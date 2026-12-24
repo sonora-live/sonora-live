@@ -627,6 +627,19 @@ describe('when something goes wrong', () => {
     expect(h.toasts.map((x) => x.title)).toEqual(['The recording stopped by itself']);
   });
 
+  it('an encoder that stops before it gave anything: not said to be saved', async () => {
+    const { rec } = await tab();
+    await rec.start();
+    const [r] = h.recorders;
+    clearInterval(r.timer);
+    r.state = 'inactive';
+    r.ondataavailable({ data: new Blob([]) });
+    r.onstop();
+    await wait(8000);
+    expect([rec.state.value, h.saved, rec.kept.value]).toEqual(['idle', [], []]);
+    expect(h.toasts.map((x) => x.body)).toEqual(['Nothing was recorded. Start another one, or try another browser.']);
+  });
+
   it('an encoder that never says it stopped does not hold the file back', async () => {
     const { rec } = await tab();
     await rec.start();
@@ -855,6 +868,20 @@ describe('each person’s own sound', () => {
     expect(await own('Clara')!.blob.text()).toBe(pieces(9));
     expect(await own('Leo')!.blob.text()).toBe(pieces(9));
     expect(rec.kept.value[0].files.map((m) => m.durationMs)).toEqual([9000, 9000, 9000]);
+  });
+
+  it('that ends early while the recording goes on: whose file is not whole is said', async () => {
+    const { rec, peers } = await tab(true);
+    peers.value = [person('leo', 'Leo')];
+    await rec.start();
+    await wait(3000);
+    h.recorders[2].onerror({ error: new Error('EncodingError') });
+    await wait(3000);
+    void rec.stop();
+    await wait(500);
+    expect(await text(0)).toBe(pieces(6));
+    expect(await own('Leo')!.blob.text()).toBe(pieces(3));
+    expect(h.toasts.map((x) => x.title)).toEqual(['Not all of Leo is in their own file']);
   });
 
   it('says where it starts when they came later', async () => {

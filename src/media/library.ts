@@ -65,8 +65,10 @@ export async function keep(kind: LibKind, name: string, blob: Blob): Promise<voi
   try {
     await refreshLibrary();
     const now = Date.now();
-    const known = libraryItems.peek().find((x) => sameFile(x, { kind, name, size: blob.size }));
-    if (known) {
+    const found = (await recordsOf()).filter((x) => sameFile(x, { kind, name, size: blob.size }));
+    if (found.length) {
+      // (one taken out a moment ago, and opened again: it is back)
+      const { away: _, ...known } = found.find((x) => !x.away) ?? found[0];
       await tx(['items', 'blobs'], 'readwrite', (t) => {
         t.objectStore('items').put({ ...known, used: now });
         if (!own.has(blob)) t.objectStore('blobs').put(blob, known.id);
@@ -136,7 +138,9 @@ export async function forget(ids?: string[]): Promise<(() => Promise<void>) | nu
     const away = Date.now();
     out = (await recordsOf()).filter((x) => !x.away && (!ids || ids.includes(x.id)));
     await write(out.map((x) => ({ ...x, away })));
-    window.addEventListener('pagehide', () => void eraseDue(0).catch(() => {}), { once: true });
+    // (not what another tab has just taken out)
+    const mine = new Set(out.map((x) => x.id));
+    window.addEventListener('pagehide', () => void eraseDue(0, mine).catch(() => {}), { once: true });
     setTimeout(() => void refreshLibrary(), AWAY_KEPT_MS + 1000);
     back = async () => {
       const still = new Set((await recordsOf().catch(() => [])).map((x) => x.id));
@@ -156,15 +160,17 @@ const write = (items: LibItem[]) =>
     for (const x of items) t.objectStore('items').put(x);
   });
 
-/** Those taken out longer ago than `ms` (or, by a clock that was set back since, in the future) are deleted. */
-async function eraseDue(ms: number): Promise<void> {
-  const due = (await recordsOf()).filter((x) => x.away && Math.abs(Date.now() - x.away) >= ms);
+/** Those taken out longer ago than `ms` (or, by a clock that was set back since, in the future) are deleted; of all, or
+ * of some. */
+async function eraseDue(ms: number, of?: Set<string>): Promise<void> {
+  const due = (await recordsOf()).filter((x) => x.away && Math.abs(Date.now() - x.away) >= ms && (!of || of.has(x.id)));
   if (due.length) await erase(due);
 }
 
-/** Past the budget, the least recently used go. */
+/** Past the budget, those taken out go first, then the least recently used. */
 async function trim(): Promise<void> {
-  const all = (await recordsOf()).sort((a, b) => b.used - a.used);
+  const age = (x: LibItem) => (x.away ? 0 : x.used);
+  const all = (await recordsOf()).sort((a, b) => age(b) - age(a));
   let total = 0;
   const drop: LibItem[] = [];
   for (const it of all) {

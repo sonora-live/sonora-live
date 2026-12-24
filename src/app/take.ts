@@ -125,6 +125,8 @@ export class Take {
   private main: Track | null = null;
   /** each person's own (null: this browser could not) */
   private voices = new Map<string, { into: AudioNode; track: Track } | null>();
+  /** whose own file is missing or ends early, though the recording went on */
+  readonly cut = new Set<string>();
   private comp: Compositor | null = null;
   private ctx: AudioContext | null = null;
   private mix: MediaStreamAudioDestinationNode | null = null;
@@ -214,6 +216,9 @@ export class Take {
   async close(): Promise<RecWriter[]> {
     this.ending = true;
     const tracks = this.tracks();
+    // (what ends all of it says so itself)
+    if (!this.over)
+      for (const { writer, length } of tracks) if (length !== null && writer.meta.name) this.cut.add(writer.meta.name);
     for (const x of tracks) halt(x);
     this.unfollow?.();
     this.unfollow = null;
@@ -409,6 +414,7 @@ export class Take {
       return into;
     } catch (e) {
       log('voice recording failed', e);
+      this.cut.add(who.name);
       return null;
     }
   }
