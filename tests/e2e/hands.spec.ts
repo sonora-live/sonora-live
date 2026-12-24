@@ -728,17 +728,26 @@ test('the keyboard comes up on an Android phone, one writes several lines: the m
   );
   await expect(last).toContainText('Meanwhile');
   await expect(last).toBeInViewport({ ratio: 1 });
-  // (also when it comes in the same moment as a message)
-  await write.fill('Yes');
-  await p.evaluate(async () => {
-    const count = () => document.querySelectorAll('.chat-list .msg').length;
-    const before = count();
-    document.querySelector<HTMLElement>('[data-testid=chat-send]')!.click();
-    while (count() === before) await new Promise((r) => setTimeout(r));
-    document.querySelector<HTMLElement>('.composer')!.style.paddingTop = '120px';
-  });
-  await expect(last).toContainText('Yes');
-  await expect(last).toBeInViewport({ ratio: 1 });
+  // (also when it comes in the same moment as a message; or as the list gets higher, the box of several lines being
+  // empty again, and the browser has moved the list because of that)
+  for (const moment of ['a message', 'the box']) {
+    await write.fill(`Yes, ${moment}\n\n\n\n\n`);
+    await p.evaluate(async (moment) => {
+      const composer = document.querySelector<HTMLElement>('.composer')!;
+      const now = () =>
+        moment === 'the box'
+          ? document.querySelector('.chat-list')!.clientHeight
+          : document.querySelectorAll('.chat-list .msg').length;
+      composer.style.paddingTop = '';
+      await new Promise((r) => setTimeout(r, 100));
+      const before = now();
+      document.querySelector<HTMLElement>('[data-testid=chat-send]')!.click();
+      while (now() === before) await new Promise((r) => setTimeout(r));
+      composer.style.paddingTop = '120px';
+    }, moment);
+    await expect(last).toContainText(moment);
+    await expect(last).toBeInViewport({ ratio: 1 });
+  }
   // (who has scrolled up to read is left there, also when the list gets higher at that moment)
   await p.evaluate(() => {
     document.querySelector<HTMLElement>('.composer')!.style.paddingTop = '';

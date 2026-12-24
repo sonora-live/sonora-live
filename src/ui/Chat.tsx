@@ -171,7 +171,10 @@ function Messages({ stick }: { stick: { current: boolean } }) {
   const width = useRef(0);
   const toEnd = () => {
     const el = list.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    if (!el || !stick.current) return;
+    el.scrollTop = el.scrollHeight;
+    // (from here on: whether the browser has moved it since, or a person, is judged by this)
+    at.current = el.scrollTop;
   };
   useLayoutEffect(() => {
     toEnd();
