@@ -1711,7 +1711,8 @@ a {
   top: 8px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 20;
+  /* (over a music tool that lies over whoever plays, on a low screen: they are at the door, or are not heard) */
+  z-index: 21;
   display: grid;
   gap: 8px;
   width: min(620px, calc(100% - 24px));

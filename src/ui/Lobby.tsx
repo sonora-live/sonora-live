@@ -22,7 +22,7 @@ import {
 import { session, watching } from '../app/session.ts';
 import { askNotifications, notifyPermission, toast } from '../app/notify.ts';
 import { settings, update } from '../app/settings.ts';
-import { os, REPO_URL } from '../app/platform.ts';
+import { insideApp, isMobile, os, REPO_URL } from '../app/platform.ts';
 import { PictureWatch, type Picture } from '../media/picture.ts';
 import { listDevices, type DeviceLists } from '../media/local.ts';
 import { normalizeRoomCode, prettyCode } from '../net/code.ts';
@@ -251,7 +251,9 @@ export function Lobby() {
                     </>
                   ) : media.asking.value ? (
                     <b data-testid="camera-asking">
-                      {t("Allow the camera and microphone in your browser's request, at the top of the window.")}
+                      {isMobile
+                        ? t("Allow the camera and microphone in your browser's request.")
+                        : t("Allow the camera and microphone in your browser's request, at the top of the window.")}
                     </b>
                   ) : media.camOn.value ? (
                     t('Starting camera…')
@@ -428,9 +430,15 @@ export function Lobby() {
             <div class="hint hint-bad">
               <TriangleAlert />
               <span>{problemText(ap, 'microphone')}</span>
-              <button class="btn btn-sm" onClick={() => void startMedia()}>
-                {t('Try again')}
-              </button>
+              {insideApp() ? (
+                <button class="btn btn-sm" onClick={() => void copyLink(code)}>
+                  <Copy /> {t('Copy link')}
+                </button>
+              ) : (
+                <button class="btn btn-sm" onClick={() => void startMedia()}>
+                  {t('Try again')}
+                </button>
+              )}
             </div>
           )}
 

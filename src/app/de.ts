@@ -553,6 +553,12 @@ export const DE: Record<string, string> = {
     'Dieser Browser kann dich mit niemandem verbinden: WebRTC ist darin ausgeschaltet, vielleicht durch eine Erweiterung. Erlaube es für diese Seite oder nimm einen anderen Browser.',
   'No picture from your camera: another app may be using it, or it is switched off by a key on the keyboard.':
     'Kein Bild von deiner Kamera: Vielleicht nutzt eine andere App sie, oder sie ist per Taste auf der Tastatur ausgeschaltet.',
+  "Allow the camera and microphone in your browser's request.":
+    'Erlaube Kamera und Mikrofon in der Anfrage deines Browsers.',
+  'This page is open inside another app, which does not let it use the camera. Open it in {browser} instead: from the menu of this window, or with the link.':
+    'Diese Seite ist in einer anderen App geöffnet, die sie die Kamera nicht benutzen lässt. Öffne sie stattdessen in {browser}: über das Menü dieses Fensters oder mit dem Link.',
+  'This page is open inside another app, which does not let it use the microphone. Open it in {browser} instead: from the menu of this window, or with the link.':
+    'Diese Seite ist in einer anderen App geöffnet, die sie das Mikrofon nicht benutzen lässt. Öffne sie stattdessen in {browser}: über das Menü dieses Fensters oder mit dem Link.',
   "Allow the camera and microphone in your browser's request, at the top of the window.":
     'Erlaube Kamera und Mikrofon in der Anfrage deines Browsers, oben im Fenster.',
   "Camera blocked. Allow it from the icon in {browser}'s address bar: it starts at once.":
@@ -592,6 +598,10 @@ export const DE: Record<string, string> = {
   'Copy the link to watch': 'Link zum Zuschauen kopieren',
   'Waiting for the musicians': 'Warte auf die Musiker',
   'Invite your student or your teacher': 'Lade deinen Schüler oder Lehrer ein',
+  'Nobody else is here yet': 'Noch ist niemand sonst hier',
+  'If they are waiting as well, compare this code with theirs: another code is another room. Then ask for their link.':
+    'Warten die anderen auch schon, vergleiche diesen Code mit ihrem: Ein anderer Code ist ein anderer Raum. Lass dir dann ihren Link schicken.',
+  'An older link may lead to another room.': 'Ein älterer Link führt vielleicht in einen anderen Raum.',
   'Send the link or the code. They open it and appear here.':
     'Schick den Link oder den Code. Sie öffnen ihn und erscheinen hier.',
   "You'll hear a chime.": 'Ein Klingelton sagt dir Bescheid.',
@@ -734,9 +744,9 @@ export const DE: Record<string, string> = {
   'Reference pitch of A4': 'Kammerton a¹',
   Music: 'Musik',
   'Listening…': 'Höre zu…',
-  'Two short sweeps from your speakers: if your microphone hears them, you are on speakers. Takes 2 seconds.':
-    'Zwei kurze Sweeps aus deinen Lautsprechern: Hört dein Mikrofon sie, bist du auf Lautsprechern. Dauert 2 Sekunden.',
-  'Playing two short sweeps…': 'Spiele zwei kurze Sweeps…',
+  'Two short sounds from your speakers: if your microphone hears them, you are on speakers. Takes 2 seconds.':
+    'Zwei kurze Töne aus deinen Lautsprechern: Hört dein Mikrofon sie, bist du auf Lautsprechern. Dauert 2 Sekunden.',
+  'Playing two short sounds…': 'Spiele zwei kurze Töne…',
   'Speakers: your microphone hears them, so their sound is taken out of it.':
     'Lautsprecher: Dein Mikrofon hört sie, also wird ihr Ton herausgerechnet.',
   'Round trip {ms} ms.': 'Hin und zurück: {ms} ms.',
@@ -967,8 +977,8 @@ export const DE: Record<string, string> = {
   'This browser plays the lesson on your computer’s sound output, all of it on the same one: to use an audio interface or other headphones, choose it in your system’s sound settings (on a Mac: System Settings → Sound → Output). Chrome and Edge can choose it here.':
     'Dieser Browser spielt die ganze Stunde über die Tonausgabe des Computers, alles über dieselbe: Um ein Audio-Interface oder andere Kopfhörer zu nutzen, wähle es in den Toneinstellungen des Systems (auf dem Mac: Systemeinstellungen → Ton → Ausgabe). Chrome und Edge können es hier wählen.',
   'Measuring your speakers’ delay': 'Verzögerung deiner Lautsprecher wird gemessen',
-  'Two short sweeps, once: so the others hear you in time with the track and the metronome.':
-    'Zwei kurze Sweeps, einmalig: damit die anderen dich im Takt mit dem Track und dem Metronom hören.',
+  'Two short sounds, once: so the others hear you in time with the track and the metronome.':
+    'Zwei kurze Töne, einmalig: damit die anderen dich im Takt mit dem Track und dem Metronom hören.',
   '{name} still sounds behind the clicks and the track here? Press + to play them later. Ahead? Press −. Kept for {name}.':
     '{name} klingt hier noch hinter den Klicks und dem Track? Drücke +, um sie später zu spielen. Davor? Drücke −. Für {name} gespeichert.',
   'Earlier here': 'Hier früher',

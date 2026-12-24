@@ -5,7 +5,7 @@ import { useSignalEffect } from '@preact/signals';
 import { useRef } from 'preact/hooks';
 import { capital, t } from '../app/i18n.ts';
 import { dismiss, toast } from '../app/notify.ts';
-import { browserName } from '../app/platform.ts';
+import { browserName, insideApp, os } from '../app/platform.ts';
 import { session } from '../app/session.ts';
 import { settings, update } from '../app/settings.ts';
 import type { MediaProblem } from '../media/local.ts';
@@ -14,6 +14,18 @@ import type { MediaProblem } from '../media/local.ts';
 export function problemText(p: MediaProblem, what: 'camera' | 'microphone'): string {
   const cam = what === 'camera';
   const name = browserName();
+  if ((p === 'denied' || p === 'unsupported') && insideApp()) {
+    const real = { browser: os === 'ios' ? 'Safari' : 'Chrome' };
+    return cam
+      ? t(
+          'This page is open inside another app, which does not let it use the camera. Open it in {browser} instead: from the menu of this window, or with the link.',
+          real,
+        )
+      : t(
+          'This page is open inside another app, which does not let it use the microphone. Open it in {browser} instead: from the menu of this window, or with the link.',
+          real,
+        );
+  }
   switch (p) {
     case 'denied':
       return cam

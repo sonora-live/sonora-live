@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { FileMusic, FileText, Trash2 } from 'lucide-preact';
 import { t, tn } from '../app/i18n.ts';
-import { offerUndo, toast } from '../app/notify.ts';
+import { keyboardIsAt, offerUndo, toast } from '../app/notify.ts';
 import { size } from './common.tsx';
 import {
   fetchItem,
@@ -58,8 +58,10 @@ export function Recent({ kind, onOpen, max = 6 }: { kind: LibKind; onOpen: (f: F
 }
 
 async function takeOut(title: string, ids?: string[]): Promise<void> {
+  // (asked before the wait: what was pressed goes with the last file)
+  const byKeys = keyboardIsAt();
   const back = await forget(ids);
-  if (back) offerUndo(title, () => void back());
+  if (back) offerUndo(title, () => void back(), byKeys);
 }
 
 /** Settings: what the library holds, and a way to empty it. */

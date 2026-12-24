@@ -108,7 +108,9 @@ test('a teacher who does not see the screen hears who comes, knocks, records and
   await expect(clara.getByRole('group', { name: 'Settings', exact: true })).toBeFocused();
   await clara.keyboard.press('Escape');
 
-  await leo.context().close();
+  // (pressed: a browser that is shut may be gone before its goodbye is)
+  await leo.getByTestId('btn-leave').click();
+  await leo.getByRole('button', { name: 'Leave the lesson' }).click();
   await once(clara, /Leo left/);
   await clara.getByTestId('btn-leave').click();
   await once(clara, /^You left the lesson$/);

@@ -62,7 +62,7 @@ export function SoundCheckButton({ compact = false }: { compact?: boolean } = {}
         onClick={() => void run('detect')}
         data-testid="check-run"
         title={t(
-          'Two short sweeps from your speakers: if your microphone hears them, you are on speakers. Takes 2 seconds.',
+          'Two short sounds from your speakers: if your microphone hears them, you are on speakers. Takes 2 seconds.',
         )}
       >
         <AudioWaveform /> {busy && phase.mode === 'detect' ? t('Listening…') : t('Sound check')}
@@ -71,9 +71,9 @@ export function SoundCheckButton({ compact = false }: { compact?: boolean } = {}
         {phase.k === 'idle' &&
           !compact &&
           t(
-            'Two short sweeps from your speakers: if your microphone hears them, you are on speakers. Takes 2 seconds.',
+            'Two short sounds from your speakers: if your microphone hears them, you are on speakers. Takes 2 seconds.',
           )}
-        {phase.k === 'running' && phase.mode === 'detect' && t('Playing two short sweeps…')}
+        {phase.k === 'running' && phase.mode === 'detect' && t('Playing two short sounds…')}
         {phase.k === 'speakers' && (
           <>
             <Volume2 size={15} /> {t('Speakers: your microphone hears them, so their sound is taken out of it.')}{' '}

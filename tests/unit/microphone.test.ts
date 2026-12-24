@@ -372,6 +372,19 @@ describe('a microphone the system silences', () => {
     expect(media.micSilent.peek()).toBe(false);
   });
 
+  it('the teacher sees it too, and does not look for the fault in their own loudspeakers', async () => {
+    const { app, ana } = await alone();
+    const ben = await app.enter('Ben', ana.code);
+    const heard = () => ben.session.peers.peek()[0]?.remote?.mic;
+    await until(() => heard() === true);
+    silence(ana, true);
+    await pass(5000);
+    expect(heard()).toBe(false);
+    silence(ana, false);
+    await pass(1000);
+    expect(heard()).toBe(true);
+  });
+
   it('while the page is in the background: only if it stays so once it is looked at', async () => {
     const { ana, media } = await alone();
     ana.hide();

@@ -209,3 +209,51 @@ test('the teacher who holds the controls does not read that everyone may change 
   await expect(sheet).toContainText('Only you can change this while you hold the controls.');
   await expect(sheet).not.toContainText('Everyone in the room can change this.');
 });
+
+test('the student opened last week’s link, the teacher a new room: both read what may be wrong, also once the page was loaded again', async ({
+  browser,
+}) => {
+  const teacher = await person(browser, 'Clara', 'teacher');
+  await enter(teacher);
+  await expect(teacher.getByTestId('waiting')).toContainText('An older link may lead to another room');
+  const student = await person(browser, 'Leo', 'student', 'NRWPEB');
+  await enter(student);
+  const waiting = student.getByTestId('waiting');
+  await expect(waiting).toContainText('compare this code with theirs');
+  await expect(waiting).not.toContainText('Invite your student');
+  await student.reload();
+  await expect(waiting).toContainText('compare this code with theirs');
+  await teacher.reload();
+  await expect(teacher.getByTestId('waiting')).toContainText('Invite your student or your teacher');
+  // (that student gone home, whoever waits for the next one has the right room)
+  const other = await person(browser, 'Mia', 'student', 'NRWPEB');
+  await enter(other);
+  await connected(student, 1);
+  await other.getByTestId('btn-leave').click();
+  await other.getByRole('button', { name: 'Leave the lesson' }).click();
+  await expect(waiting).toContainText('Invite your student or your teacher');
+});
+
+test('the link opened inside a messenger, which gives no microphone: how to get out of there is said', async ({
+  browser,
+}) => {
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 664 },
+    userAgent:
+      'Mozilla/5.0 (Linux; Android 15; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/143.0.0.0 Mobile Safari/537.36 [FBAN/Orca-Android]',
+  });
+  await ctx.addInitScript(() => {
+    // (the system is asked before the address line)
+    Object.defineProperty(navigator, 'userAgentData', { value: { platform: 'Android' } });
+    navigator.mediaDevices.getUserMedia = async () => {
+      throw new DOMException('Permission denied', 'NotAllowedError');
+    };
+  });
+  const p = await ctx.newPage();
+  await p.goto(`/${Q}#NRWPEB`);
+  const said = p.locator('.join-card .hint-bad');
+  await expect(said).toContainText('This page is open inside another app');
+  await expect(said).toContainText('Open it in Chrome instead');
+  await said.getByRole('button', { name: 'Copy link' }).click();
+  await expect(p.locator('.toast', { hasText: /Link copied|Could not copy/ })).toBeVisible();
+});

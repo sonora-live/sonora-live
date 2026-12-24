@@ -76,6 +76,15 @@ export function isStandalone(): boolean {
   );
 }
 
+/** Opened inside another app, as a link tapped in a messenger is: not in the browser but in a window of that app, which
+ * often gives a page neither camera nor microphone, and has no address bar to allow them. (Android says so; Apple's does
+ * not call itself Safari, as every browser there does. Nor does a page on the home screen.) */
+export function insideApp(): boolean {
+  const ua = navigator.userAgent;
+  if (os === 'android') return /; wv\)/.test(ua);
+  return os === 'ios' && !/Safari\//.test(ua) && !isStandalone();
+}
+
 /**
  * Swiping back to a lesson left by a link or the back button: some browsers (Safari on a phone) bring the page back
  * as it was, only without its connections, which said goodbye when it went away. It looks like the lesson, with

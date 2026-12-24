@@ -108,7 +108,7 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
   it.
 - **Kept in time for the whole lesson**: whoever the track and the metronome follow tells everyone where they are
   every two seconds, so two computers' clocks drifting apart (tens of milliseconds an hour) never add up. On
-  speakers, the delay of your speakers and microphone is measured once by itself (two short sweeps) and remembered
+  speakers, the delay of your speakers and microphone is measured once by itself (two short sounds) and remembered
   for that output: browsers report only part of it (Safari little). Still hear someone a little ahead of the clicks or
   behind them? Move them by ear with **− / +** next to *+N ms here*; it is kept for that person.
 - **One output for everything**: the voices, the track, the metronome and the piano always play on the same device.

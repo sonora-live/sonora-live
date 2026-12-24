@@ -292,6 +292,8 @@ export class Session {
   private readonly made = signal(madeHere());
   /** the room is one's own, and new: not an invitation */
   readonly fresh = computed(() => this.code.value === this.made.value);
+  /** in the lesson: this side came by a link or a code (the room was not made here) */
+  readonly invited = signal(false);
   /** where this browser stands with the room, for the screen (until the room is being entered: a new one is ours) */
   readonly roomPhase = computed<RoomPhase>(() => {
     const { at } = this.room.state.value;
@@ -771,12 +773,12 @@ export class Session {
 
   /** That lesson, with the room's rules as they were: whoever comes back to an empty room keeps them (its limit, and
    * who its host is: someone reloading while the host is out of touch would be the host otherwise). */
-  private lessonBefore(): { policy: Policy | null; clock: Clock } | null {
+  private lessonBefore(): { policy: Policy | null; clock: Clock; invited: boolean } | null {
     try {
       const v = JSON.parse(sessionStorage.getItem(LESSON_KEY) ?? 'null') as
-        ({ code?: string; at?: number; policy?: unknown } & KeptClock) | null;
+        ({ code?: string; at?: number; policy?: unknown; invited?: boolean } & KeptClock) | null;
       if (!v || v.code !== this.code.peek() || Date.now() - (v.at ?? 0) >= LESSON_KEPT_MS) return null;
-      return { policy: validPolicy(v.policy), clock: clockOf(v) };
+      return { policy: validPolicy(v.policy), clock: clockOf(v), invited: v.invited === true };
     } catch {
       return null;
     }
@@ -834,6 +836,7 @@ export class Session {
         code: this.code.peek(),
         at: Date.now(),
         policy: this.policy.peek(),
+        invited: this.invited.peek(),
         began: this.began.peek(),
         inTouch: this.inTouch,
         together: this.together,
@@ -860,6 +863,7 @@ export class Session {
     this.began.value = clock?.began ?? 0;
     this.inTouch = clock?.inTouch ?? 0;
     this.together = clock?.together ?? 0;
+    this.invited.value = before ? before.invited : !this.fresh.peek();
     this.lesson.start(last?.lesson);
     this.chat.begins(this.lesson.name);
     this.markInLesson(true);
@@ -1572,7 +1576,7 @@ export class Session {
     const d = this.midi.devices;
     const extra = m.extra.peek().is;
     const state: RemoteState = {
-      mic: m.micOn.peek() && !!m.audio.peek(),
+      mic: m.micOn.peek() && !!m.audio.peek() && !m.micSilent.peek(),
       cam: m.camOn.peek() && !!m.video.peek() && this.films.peek(),
       extra: extra === 'off' ? null : extra,
       screenSound: !!m.screenAudio.peek(),
@@ -1703,6 +1707,7 @@ export class Session {
     // tell the others whenever something they show changes
     effect(() => {
       void this.media.micOn.value;
+      void this.media.micSilent.value;
       void this.media.camOn.value;
       void this.media.extra.value;
       void this.media.screenAudio.value;
@@ -2227,7 +2232,7 @@ export class Session {
     toast({
       kind: 'info',
       title: t('Measuring your speakers’ delay'),
-      body: t('Two short sweeps, once: so the others hear you in time with the track and the metronome.'),
+      body: t('Two short sounds, once: so the others hear you in time with the track and the metronome.'),
     });
     try {
       await this.soundCheck('measure');

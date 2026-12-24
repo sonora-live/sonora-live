@@ -170,4 +170,14 @@ test('the library emptied by mistake: one press brings it back', async ({ browse
   await list.first().getByRole('button', { name: 'Delete' }).click();
   await expect(list).toHaveCount(1);
   await expect(a.locator('.toast', { hasText: 'was taken out of the library' })).toBeVisible();
+  // with the keyboard: what was pressed goes with the last file, and Undo is what one is on
+  await list.getByRole('button', { name: 'Delete' }).focus();
+  await a.keyboard.press('Tab');
+  await expect(a.getByRole('button', { name: 'Empty the library' })).toBeFocused();
+  await a.keyboard.press('Enter');
+  await expect(
+    a.locator('.toast', { hasText: 'The library was emptied' }).getByRole('button', { name: 'Undo' }),
+  ).toBeFocused();
+  await a.keyboard.press('Enter');
+  await expect(list).toHaveCount(1);
 });

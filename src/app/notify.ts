@@ -38,15 +38,18 @@ export function dismiss(id: number): void {
 /** what one press took away can be had back for this long */
 const UNDO_MS = 15_000;
 
+/** The keyboard is what presses here (not the mouse, nor a finger). */
+export const keyboardIsAt = (): boolean => !!document.activeElement?.matches?.(':focus-visible');
+
 /** One press took something away (the score, the track, the library): for a moment, the way back. Returns what withdraws
  * it, when there is nothing to have back any more: pressed after that, as it goes, it does nothing. */
-export function offerUndo(title: string, back: () => void): () => void {
+export function offerUndo(title: string, back: () => void, focus = keyboardIsAt()): () => void {
   let holds = true;
   const id = toast({
     kind: 'info',
     title,
     timeout: UNDO_MS,
-    focus: !!document.activeElement?.matches?.(':focus-visible'),
+    focus,
     action: { label: t('Undo'), run: () => holds && back() },
   });
   return () => {

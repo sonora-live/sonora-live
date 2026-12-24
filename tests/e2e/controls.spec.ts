@@ -3,7 +3,7 @@
 
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { closeAll, media } from './media.ts';
-import { codeOf, Q } from './people.ts';
+import { codeOf, connected, Q } from './people.ts';
 import { openTool } from './sim.ts';
 
 test.afterEach(closeAll);
@@ -602,6 +602,40 @@ test('on a phone, what one has opened is not covered: neither by someone who kno
   // (and goes by itself, in its time)
   await expect(a.locator('.toast', { hasText: 'Leo' })).toHaveCount(0, { timeout: 8000 });
   await c.close();
+});
+
+test('on a phone held sideways, a music tool open: who knocks, and that one is not heard, lie over it with their buttons', async ({
+  browser,
+}) => {
+  const a = await inLesson(browser, 'Clara', { width: 750, height: 342 });
+  const code = await codeOf(a);
+  await inLesson(browser, 'Leo', { width: 1360 }, code);
+  await connected(a, 1);
+  await inLesson(browser, 'Max', { width: 1360 }, code);
+  const letIn = a.getByTestId('knock').getByRole('button', { name: 'Let in' });
+  await expect(letIn).toBeVisible({ timeout: 20_000 });
+  for (const tool of ['track', 'keys'] as const) {
+    await openTool(a, tool);
+    for (const [width, height] of [
+      [667, 375],
+      [844, 390],
+      [750, 342],
+    ]) {
+      await a.setViewportSize({ width, height });
+      await a.waitForTimeout(100);
+      // (what a finger would press: not merely there. A message that says who came goes by itself)
+      await letIn.click({ trial: true, timeout: 20_000 });
+    }
+  }
+  await letIn.click();
+  await connected(a, 2);
+  // a call takes the microphone
+  await a.evaluate(() => {
+    const { media } = (window as any).sonora;
+    media.mic.value = { ...media.mic.value, silent: true };
+  });
+  await a.getByTestId('mic-trouble').getByRole('button', { name: 'Try again' }).click({ timeout: 20_000 });
+  await expect(a.getByTestId('mic-trouble')).toHaveCount(0);
 });
 
 test('someone turns the camera off and on again: their initials until the first picture, not a dark box', async ({

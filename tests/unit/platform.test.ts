@@ -42,3 +42,33 @@ describe('a tablet that calls itself a computer', () => {
     expect(await on({ ...laptop, maxTouchPoints: 0 }, false)).toEqual({ os: 'linux', music: false });
   });
 });
+
+describe('a link tapped in a messenger opens in a window of that app, without the browser’s address bar', () => {
+  const APPLE = 'AppleWebKit/605.1.15 (KHTML, like Gecko)';
+  const IPHONE = `Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) ${APPLE}`;
+  const PIXEL = 'Mozilla/5.0 (Linux; Android 15; Pixel 8';
+  const CHROME = 'AppleWebKit/537.36 (KHTML, like Gecko)';
+  it.each([
+    [
+      'Messenger on Android',
+      `${PIXEL}; wv) ${CHROME} Version/4.0 Chrome/143.0.0.0 Mobile Safari/537.36 [FBAN/Orca]`,
+      true,
+    ],
+    ['Chrome on Android', `${PIXEL}) ${CHROME} Chrome/143.0.0.0 Mobile Safari/537.36`, false],
+    ['Firefox on Android', 'Mozilla/5.0 (Android 15; Mobile; rv:146.0) Gecko/146.0 Firefox/146.0', false],
+    ['Messenger on an iPhone', `${IPHONE} Mobile/22F76 [FBAN/MessengerForiOS;FBAV/500.0]`, true],
+    ['Safari on an iPhone', `${IPHONE} Version/18.5 Mobile/15E148 Safari/604.1`, false],
+    ['Chrome on an iPhone', `${IPHONE} CriOS/143.0.0.0 Mobile/15E148 Safari/604.1`, false],
+    ['a computer', LINUX, false],
+  ])('%s', async (_, userAgent, inside) => {
+    await on({ userAgent }, true);
+    const { insideApp } = await import('../../src/app/platform.ts');
+    expect(insideApp()).toBe(inside);
+  });
+
+  it('nor is the app on an iPhone’s home screen, which does not name Safari either', async () => {
+    await on({ userAgent: `${IPHONE} Mobile/15E148`, standalone: true }, true);
+    const { insideApp } = await import('../../src/app/platform.ts');
+    expect(insideApp()).toBe(false);
+  });
+});

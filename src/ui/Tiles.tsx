@@ -282,15 +282,29 @@ export function SelfPip() {
 
 export function Waiting() {
   const code = session.code.value;
+  // (whoever came by last week's link waits in last week's room, and the teacher in another: neither would suspect it)
+  const first = !session.startedAt.value;
+  const guest = first && session.invited.value;
   return (
     <div class="card waiting" data-testid="waiting">
       <div>
         <div class="status-line">
           <span class="pulse-ring" /> {t("You're in. Waiting for others…")}
         </div>
-        <h2>{watching() ? t('Waiting for the musicians') : t('Invite your student or your teacher')}</h2>
+        <h2>
+          {watching()
+            ? t('Waiting for the musicians')
+            : guest
+              ? t('Nobody else is here yet')
+              : t('Invite your student or your teacher')}
+        </h2>
         <p>
-          {t('Send the link or the code. They open it and appear here.')}
+          {guest
+            ? t(
+                'If they are waiting as well, compare this code with theirs: another code is another room. Then ask for their link.',
+              )
+            : t('Send the link or the code. They open it and appear here.')}
+          {first && !guest && ` ${t('An older link may lead to another room.')}`}
           {settings.value.joinSound && ` ${t("You'll hear a chime.")}`}
         </p>
         <div class="code" aria-label={t('Room code {code}', { code: code.split('').join(' ') })}>
