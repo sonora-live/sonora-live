@@ -289,6 +289,28 @@ test('the phone is turned with the sound menu open: no menu is left beside the s
   await expect(p.locator('.menu')).toHaveCount(0);
 });
 
+test('an iPhone, the page enlarged with two fingers: a menu that is opened stays open', async ({ browser }) => {
+  const p = await inLesson(browser, 'Clara', { width: 390, height: 664, touch: true });
+  // (Safari counts from the part of the page one sees, and gives its size as the window's)
+  await p.evaluate(() => {
+    const zoom = 2;
+    Object.defineProperty(window, 'innerWidth', { get: () => document.documentElement.clientWidth / zoom });
+    const measured = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function () {
+      const r = measured.call(this);
+      return new DOMRect(r.x - 100, r.y, r.width, r.height);
+    };
+  });
+  for (let i = 0; i < 2; i++) {
+    await p.getByTestId('btn-more').evaluate((b: HTMLElement) => b.click());
+    await expect(p.locator('.menu')).toBeAttached();
+    await p.waitForTimeout(400);
+    await expect(p.locator('.menu')).toBeAttached();
+    await p.keyboard.press('Escape');
+    await expect(p.locator('.menu')).toHaveCount(0);
+  }
+});
+
 test('two people on the screen of a phone: beside each other sideways, one above the other upright', async ({
   browser,
 }) => {

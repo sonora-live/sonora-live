@@ -463,7 +463,9 @@ function ControlBar() {
     // the phone is turned: the button it hung from may be under More now, and the menu beside the screen
     const turned = () => {
       const r = document.querySelector('.menu')?.getBoundingClientRect();
-      if (r && (r.left < 0 || r.right > innerWidth)) menu.value = null;
+      // (beside the page, not beside what is seen of it: on an iPhone enlarged with two fingers, innerWidth is that part)
+      const page = document.documentElement.getBoundingClientRect();
+      if (r && (r.left < page.left || r.right > page.right)) menu.value = null;
     };
     window.addEventListener('pointerdown', close);
     window.addEventListener('resize', turned);
