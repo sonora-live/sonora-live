@@ -20,6 +20,13 @@ async function filming(app: App, ana: Visitor): Promise<Visitor> {
   return phone;
 }
 
+/** The code is scanned again: the page is loaded from the address in it. */
+const scanned = (phone: Visitor) => {
+  const at = phone.tab.location;
+  expect(at.search).toContain('&filmed');
+  at.search = at.search.replace('&filmed', '');
+};
+
 it('no note, no bell, nothing that makes the picture shake', async () => {
   audioGlobals();
   const app = new App();
@@ -274,6 +281,7 @@ describe('its owner is back in a new tab', () => {
     const phone = await filming(app, ana);
     for (const v of [ana, ben, phone]) v.close();
     await pass(60 * 60_000);
+    scanned(phone);
     const [a, b] = [await app.again('Ana, again', ana), await app.again('Ben, again', ben)];
     await pass(15_000);
     await phone.load();
@@ -318,13 +326,89 @@ it.each(['', 'Anna'])(
   },
 );
 
+/** They see a phone's picture. */
+const seen = (v: Visitor) => v.session.peers.peek().some((p) => !!p.info.of && p.remote?.cam === true);
+
+// (a phone's browser puts away the tabs nobody looks at, and loads them again when somebody opens it for something else)
+describe('the phone’s browser loads the page again by itself', () => {
+  const stopped = async (phone: Visitor) => {
+    await phone.load();
+    await pass(20_000);
+    expect([phone.session.camState.peek(), phone.tab.using]).toEqual(['stopped', []]);
+  };
+
+  it.each(['stopped on the phone', 'taken away', 'the lesson was over'])('%s: it does not film again', async (how) => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    const ben = await app.enter('Ben', ana.code);
+    const phone = await filming(app, ana);
+    if (how === 'taken away') ana.do((s) => s.stopPhoneCam(phone.session.selfId));
+    else if (how === 'the lesson was over') ana.do((s) => s.leave());
+    else phone.do((s) => s.leaveCamera());
+    await pass(10_000);
+    phone.close();
+    await pass(10 * 60_000);
+    if (how === 'the lesson was over') ana.comeBack();
+    await pass(10_000);
+    await stopped(phone);
+    expect(ben.sees('Ana')).toBe(true);
+    // its own button is another matter
+    phone.do((s) => s.filmAgain());
+    await phone.reload();
+    await app.until(() => seen(ben), 20_000);
+  });
+
+  it('in the next lesson, a day later, when it never heard that the last one was over', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    const ben = await app.enter('Ben', ana.code);
+    const phone = await filming(app, ana);
+    phone.close(true);
+    for (const v of [ana, ben]) v.do((s) => s.leave());
+    await pass(24 * 60 * 60_000);
+    for (const v of [ana, ben]) v.comeBack();
+    await pass(10_000);
+    await stopped(phone);
+    expect(ben.sees('Ana')).toBe(true);
+  });
+
+  it('in the middle of a long lesson, because it crashed: it goes on filming', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    const ben = await app.enter('Ben', ana.code);
+    const phone = await filming(app, ana);
+    await pass(50 * 60_000);
+    await phone.reload(true);
+    await app.until(() => seen(ben), 20_000);
+  });
+});
+
+it('a student who is early does not see what the teacher’s phone films at home', async () => {
+  const app = new App();
+  const ana = await app.enter('Ana');
+  const ben = await app.enter('Ben', ana.code);
+  const phone = await filming(app, ana);
+  phone.close();
+  ana.do((s) => s.leave());
+  await pass(60 * 60_000);
+  scanned(phone);
+  await phone.load();
+  for (let s = 0; s < 40; s++) {
+    await pass(500);
+    expect(seen(ben)).toBe(false);
+  }
+  ana.comeBack();
+  await app.until(() => seen(ben), 20_000);
+});
+
 describe('the phone is there first, before the next lesson', () => {
-  /** The lesson is over, and the phone, stopped with it, is started again (its page is loaded anew). */
+  /** The lesson is over, and the phone, stopped with it, is started again from its button (its page is loaded anew). */
   const over = async (app: App, ana: Visitor, ...others: Visitor[]) => {
     const phone = await filming(app, ana);
     for (const v of [ana, ...others]) v.do((s) => s.leave());
     await pass(60_000);
     expect(phone.session.camState.peek()).toBe('stopped');
+    phone.do((s) => s.filmAgain());
     await phone.reload();
     await pass(10_000);
     ana.comeBack();

@@ -1198,6 +1198,9 @@ test('someone leaves the lesson: their phone, a camera until then, films for nob
   await expect(b.getByText('Camera and microphone are off')).toBeVisible();
   await expect(phone.getByTestId('camera-mode')).toContainText('This camera is stopped', { timeout: 5000 });
   await expect(tile).toHaveCount(0);
+  // (nor does it film again when its browser loads the page anew, as phones do when one looks at an old tab)
+  await phone.reload();
+  await expect(phone.getByTestId('camera-mode')).toContainText('This camera is stopped');
   // Leo comes back for another hour: the phone is still where it was, and starts again from its own button
   await b.getByRole('button', { name: 'Rejoin' }).click();
   await enter(b);

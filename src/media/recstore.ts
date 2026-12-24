@@ -170,10 +170,11 @@ class IdbBackend implements Backend {
     return (await this.tx('meta', 'readonly', (s) => s.get(id) as IDBRequest<RecMeta | undefined>)) ?? null;
   }
   async open(m: RecMeta): Promise<void> {
-    await this.saveMeta(m);
+    await this.tx('meta', 'readwrite', (s) => s.put(m));
   }
   async saveMeta(m: RecMeta): Promise<void> {
-    await this.tx('meta', 'readwrite', (s) => s.put(m));
+    // (cleared by the browser meanwhile: its beginning is gone, and what follows does not make it a recording)
+    if (await this.meta(m.id)) await this.open(m);
   }
   async put(id: string, n: number, data: Blob): Promise<void> {
     await this.tx('parts', 'readwrite', (s) => s.put(data, `${id}/${pad(n)}`));

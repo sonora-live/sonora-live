@@ -106,6 +106,10 @@ function cameraOf(): { owner: string; name: string; browser?: string } | null {
   return { owner, name: (q.get('of') ?? '').slice(0, 40), browser: q.get('by')?.slice(0, 39) };
 }
 
+/** In the address of such a phone once it has filmed. A phone's browser puts its tabs away, and loads them again whenever
+ * one looks: the camera must not come on then by itself, in a lesson that has nothing to do with it any more. */
+const FILMED = '&filmed';
+
 /** Of a lesson one comes back to: when it began, when one was last in touch with someone in it, and when with somebody
  * else than one's own tablet (0: never). */
 interface Clock {
@@ -350,7 +354,7 @@ export class Session {
   /** what this phone does as a camera */
   private readonly cam = signal<CameraPhase>('opening');
   /** its picture is sent: whose camera it is, is in the lesson (always so for whoever is no such phone) */
-  private readonly films = signal(true);
+  private readonly films = signal(!this.lentBy);
   /** the same, as it shows it: live once connected to its owner */
   readonly camState = computed<Exclude<CameraPhase, 'opening' | 'joined'> | 'connecting' | 'live'>(() => {
     const st = this.cam.value;
@@ -591,7 +595,7 @@ export class Session {
       const c = normalizeRoomCode(location.hash.slice(1));
       if (c === this.code.peek()) return;
       // (the code of another lesson, scanned with a phone that is a camera already)
-      if (c && this.lentBy) return location.reload();
+      if (c && this.lentBy) return this.filmAgain();
       if (this.phase.peek() !== 'room') {
         if (!c) return;
         // (not "You left the lesson" any more: that was another one)
@@ -1465,8 +1469,13 @@ export class Session {
 
   /** The phone joins as its owner's camera: the back camera, no microphone, nothing played. (One that could not be opened
    * joins as soon as it is: it is tried again from the phone's button, when the page is looked at again, and when the
-   * browser allows it after all.) */
+   * browser allows it after all.) By itself only when the code was scanned, or in the middle of a lesson (the page
+   * crashed, or was put away for a moment). */
   async enterAsCamera(): Promise<void> {
+    if (location.search.includes(FILMED) && !this.wasInLesson()) {
+      this.cam.value = 'stopped';
+      return;
+    }
     const ok = await this.media.startCameraOnly(settings.peek().videoQuality);
     // stopped while the browser was asking
     if (this.cam.peek() !== 'opening') return;
@@ -1474,15 +1483,21 @@ export class Session {
     if (ok) await this.enter();
   }
 
+  /** The button of a stopped phone, for the next student: a page loaded anew, as if the code had been scanned again. */
+  filmAgain(): void {
+    history.replaceState(null, '', location.search.replace(FILMED, '') + location.hash);
+    location.reload();
+  }
+
   /**
-   * A phone films for the lesson its owner is in. When they have gone without a word to it (the page closed, the laptop
-   * shut), its picture is sent to nobody, until they are back; after the time a lesson is kept, the camera is off.
+   * A phone films for the lesson its owner is in: from when it has met them there. When they have gone without a word to
+   * it (the page closed, the laptop shut), its picture is sent to nobody, until they are back; after the time a lesson is
+   * kept, the camera is off.
    */
   private followOwner(): void {
     if (!this.lentBy) return;
-    const here = computed(
-      () => this.cam.value !== 'joined' || this.peers.value.some((p) => p.id === this.ownerId.value),
-    );
+    const joined = computed(() => this.cam.value === 'joined');
+    const here = computed(() => this.peers.value.some((p) => p.id === this.ownerId.value));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const set = (films: boolean) => {
       if (this.films.peek() === films) return;
@@ -1491,19 +1506,27 @@ export class Session {
     };
     const look = () => {
       // (it is only we who do not reach them)
-      if (this.parts.vouchedFor(this.ownerId.peek()!)) return void (timer = setTimeout(look, OWNER_BACK_MS));
-      set(false);
+      const there = this.parts.vouchedFor(this.ownerId.peek()!);
+      set(there);
+      if (there) return void (timer = setTimeout(look, OWNER_BACK_MS));
       timer = setTimeout(() => this.leaveCamera(), LESSON_KEPT_MS);
     };
     effect(() => {
       clearTimeout(timer);
+      if (!joined.value) return;
+      this.noteFilmed();
       if (here.value) set(true);
       else timer = setTimeout(look, OWNER_BACK_MS);
     });
   }
 
+  private noteFilmed(): void {
+    if (!location.search.includes(FILMED)) history.replaceState(null, '', location.search + FILMED + location.hash);
+  }
+
   /** Stopped on the phone, or (`taken`) by its owner. */
   leaveCamera(taken = false): void {
+    this.noteFilmed();
     this.cam.value = taken ? 'taken' : 'stopped';
     this.leave();
   }

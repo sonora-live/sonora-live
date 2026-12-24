@@ -303,7 +303,14 @@ export class Tab {
         querySelector: () => null,
       }),
       location: this.location,
-      history: { replaceState: (_: unknown, __: unknown, url: string) => void (this.location.hash = url) },
+      history: {
+        replaceState: (_: unknown, __: unknown, url: string) => {
+          const { origin, pathname, search, hash } = this.location;
+          const to = new URL(url, `${origin}${pathname}${search}${hash}`);
+          this.location.search = to.search;
+          this.location.hash = to.hash;
+        },
+      },
       localStorage: this.localStorage,
       sessionStorage: this.sessionStorage,
       navigator: {

@@ -89,8 +89,7 @@ export function CameraMode() {
       </div>
       <div class="cam-bottom">
         {st === 'stopped' || st === 'taken' ? (
-          // (for the next student: a page loaded anew, as if the code had been scanned again)
-          <button class="ctl" onClick={() => location.reload()} data-testid="cam-restart">
+          <button class="ctl" onClick={() => session.filmAgain()} data-testid="cam-restart">
             <RotateCcw />
             <span>{t('Start again')}</span>
           </button>
