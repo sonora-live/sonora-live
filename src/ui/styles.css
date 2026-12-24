@@ -1412,11 +1412,11 @@ a {
   padding: 16px;
 }
 
-/* (above the name) */
+/* (under the chips: at the lower edge one's own picture lies over the tile) */
 .tile-note {
   position: absolute;
   left: 12px;
-  bottom: 54px;
+  top: 52px;
   z-index: 2;
   display: flex;
   align-items: center;

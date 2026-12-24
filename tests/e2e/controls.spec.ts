@@ -704,8 +704,10 @@ test('what is wrong is said in a few lines on a narrow phone, in every language,
         navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException(message, name));
         mic.value = { is: 'lost', why, again: false };
       }, why);
+      const said = p.getByTestId('mic-trouble');
+      await expect(said).toBeVisible();
       await p.waitForTimeout(100);
-      const box = (await p.getByTestId('mic-trouble').boundingBox())!;
+      const box = (await said.boundingBox())!;
       expect(box.height, `${language} ${why}`).toBeLessThan(250);
       expect(await past(p, '[data-testid=mic-trouble]'), language).toBe(0);
     }
