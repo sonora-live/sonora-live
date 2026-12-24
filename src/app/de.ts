@@ -996,6 +996,8 @@ export const DE: Record<string, string> = {
     'Dieses Gerät hat kein Bluetooth, oder {browser} darf es nicht benutzen. Ein USB-Kabel geht genauso.',
   'Not heard by {names}: it does not open on their device. An MP3 of up to 15 minutes plays everywhere.':
     'Nicht zu hören für {names}: Die Datei lässt sich auf dem Gerät dort nicht öffnen. Eine MP3 bis 15 Minuten läuft überall.',
+  'Not heard by {names} yet: a part of the app could not be downloaded there. It is tried again by itself.':
+    'Noch nicht zu hören für {names}: Ein Teil der App konnte dort nicht geladen werden. Es wird automatisch neu versucht.',
   'Not seen by {names}: it does not open on their device.':
     'Nicht zu sehen für {names}: Die Datei lässt sich auf dem Gerät dort nicht öffnen.',
   'This is not the link of one YouTube video. Open the video there, then Share → Copy.':

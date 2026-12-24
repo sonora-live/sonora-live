@@ -7,20 +7,33 @@ import { session } from '../app/session.ts';
 
 export function CannotOpen({ id, what }: { id: string | null; what: 'track' | 'score' }) {
   if (!id) return null;
-  const names = session.peers.value
-    .filter((p) => p.remote?.cannotOpen?.includes(id))
-    .map((p) => p.info.name)
-    .join(', ');
-  if (!names) return null;
+  const whose = (list: 'cannotOpen' | 'cannotYet') =>
+    session.peers.value
+      .filter((p) => p.remote?.[list]?.includes(id))
+      .map((p) => p.info.name)
+      .join(', ');
+  const names = whose('cannotOpen');
+  const later = whose('cannotYet');
+  if (!names && !later) return null;
   return (
     <p class="held-note" role="status" data-testid={`${what}-cannot`}>
       <TriangleAlert size={14} />
       <span>
-        {what === 'track'
-          ? t('Not heard by {names}: it does not open on their device. An MP3 of up to 15 minutes plays everywhere.', {
-              names,
-            })
-          : t('Not seen by {names}: it does not open on their device.', { names })}
+        {!names
+          ? t(
+              'Not heard by {names} yet: a part of the app could not be downloaded there. It is tried again by itself.',
+              {
+                names: later,
+              },
+            )
+          : what === 'track'
+            ? t(
+                'Not heard by {names}: it does not open on their device. An MP3 of up to 15 minutes plays everywhere.',
+                {
+                  names,
+                },
+              )
+            : t('Not seen by {names}: it does not open on their device.', { names })}
       </span>
     </p>
   );

@@ -695,9 +695,10 @@ describe('what someone says of themselves', () => {
       sendMs: 1e300,
       hearExtra: '40',
       cannotOpen: 'all',
+      cannotYet: { 0: 'song' },
       midi: { device: 'x'.repeat(1e5) },
     })!;
-    expect([odd.sendMs, odd.hearExtra, odd.cannotOpen]).toEqual([undefined, undefined, undefined]);
+    for (const x of [odd.sendMs, odd.hearExtra, odd.cannotOpen, odd.cannotYet]) expect(x).toBeUndefined();
     expect(odd.midi.device.length).toBeLessThan(100);
   });
 });

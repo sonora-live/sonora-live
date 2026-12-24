@@ -1509,10 +1509,24 @@ test('recording the lesson: everyone is told, the video and each voice are saved
   // the bin pressed twice: its only copy is still there (what deletes it is not where the bin was)
   await student.getByRole('button', { name: 'Settings' }).first().click();
   await student.getByRole('tab', { name: 'Room' }).click();
-  await student.getByTestId('rec-delete').dblclick();
-  await student.waitForTimeout(300);
-  await expect(student.getByTestId('rec-list').locator('li')).toHaveCount(1);
-  await expect(student.getByTestId('rec-delete-sure')).toHaveCount(0);
+  // (the longer the words of the buttons, the more of them there were beside the name, or under it)
+  const desk = student.viewportSize()!;
+  const tabs = student.getByRole('dialog').getByRole('tab');
+  for (const language of ['de', 'fr', 'en']) {
+    await tabs.last().click();
+    await student.getByTestId('language').selectOption(language);
+    await expect(student.locator('html')).toHaveAttribute('lang', language);
+    await tabs.nth(2).click();
+    for (const width of [360, 390, 412, desk.width]) {
+      await student.setViewportSize({ width, height: desk.height });
+      await student.getByTestId('rec-delete').dblclick();
+      await student.waitForTimeout(300);
+      await expect(student.getByTestId('rec-list').locator('li'), `${language}, ${width} px`).toHaveCount(1);
+      // (the second press fell on "Keep", or beside it)
+      const keep = student.getByTestId('rec-keep');
+      if (await keep.isVisible()) await keep.click();
+    }
+  }
   await student.keyboard.press('Escape');
   await student.reload();
   await expect(student.getByTestId('rec-recover')).toBeVisible({ timeout: 20_000 });

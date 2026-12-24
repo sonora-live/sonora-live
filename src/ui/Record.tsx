@@ -246,7 +246,7 @@ export function RecordingsSection() {
                     >
                       {t('Delete it for good')}
                     </button>
-                    {/* (last: where the bin was, and a second press of it lands) */}
+                    {/* (last, and both under the name: a second press of the bin lands on this one or on nothing) */}
                     <button class="btn btn-sm btn-ghost" onClick={() => setSure(null)} data-testid="rec-keep">
                       {t('Keep')}
                     </button>

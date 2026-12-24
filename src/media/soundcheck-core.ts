@@ -75,7 +75,8 @@ export function findSweep(sweep: Float32Array, rec: Float32Array, start: number,
   if (maxL <= 0) return { lag: 0, strength: 0, prominence: 0 };
   const span = sweep.length + maxL;
   let n = 1;
-  while (n < span * 2) n <<= 1;
+  // (no sweep that starts within `maxLag` reaches past the end: nothing wraps around)
+  while (n < span) n <<= 1;
   const ar = new Float64Array(n);
   const ai = new Float64Array(n);
   const br = new Float64Array(n);
@@ -107,18 +108,18 @@ export function findSweep(sweep: Float32Array, rec: Float32Array, start: number,
   }
   let best = 0;
   let bestLag = 0;
-  const mags: number[] = [];
+  const mags = new Float64Array(maxL + 1);
   for (let l = 0; l <= maxL; l++) {
     const c = ar[l] / n;
     const norm = Math.sqrt(sweepEnergy * win[l]) || 1;
     const v = Math.abs(c) / norm;
-    mags.push(Math.abs(c));
+    mags[l] = Math.abs(c);
     if (v > best) {
       best = v;
       bestLag = l;
     }
   }
-  mags.sort((x, y) => x - y);
+  mags.sort();
   const typical = mags[Math.floor(mags.length * 0.5)] || 1e-12;
   const peak = Math.abs(ar[bestLag] / n);
   return { lag: bestLag / rate, strength: best, prominence: peak / typical };

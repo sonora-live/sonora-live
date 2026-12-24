@@ -246,7 +246,7 @@ export function VideoView(props: {
 }
 
 /**
- * Level bars (0..1). The level changes at every frame: only this small component follows it, and only when the
+ * Level bars (0..1). The level changes ten times a second: only this small component follows it, and only when the
  * number of lit bars changes (the components around it do not re-render with the meter).
  */
 export function LevelBars({
@@ -325,13 +325,18 @@ const TOAST_ICONS: Record<ToastKind, typeof Info> = {
 /** One message. Its time runs while it is on the screen. */
 function ToastCard({ item }: { item: Toast }) {
   const Ico = TOAST_ICONS[item.kind];
+  const button = useRef<HTMLButtonElement>(null);
+  // what the keyboard pressed is gone, and with it the place of the focus: here is what takes it back
+  useEffect(() => {
+    if (item.focus && (document.activeElement ?? document.body) === document.body) button.current?.focus();
+  }, []);
   useEffect(() => {
     if (!item.timeout) return;
     const over = setTimeout(() => dismiss(item.id), item.timeout);
     return () => clearTimeout(over);
   }, [item]);
   return (
-    <div class={`toast ${item.kind}`}>
+    <div class={`toast ${item.kind} ${item.action ? 'asks' : ''}`}>
       <div class="t-ico">
         <Ico />
       </div>
@@ -341,6 +346,7 @@ function ToastCard({ item }: { item: Toast }) {
       </div>
       {item.action && (
         <button
+          ref={button}
           class="btn btn-sm btn-primary"
           onClick={() => {
             item.action!.run();

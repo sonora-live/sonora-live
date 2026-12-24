@@ -1009,6 +1009,8 @@ export const FR: Record<string, string> = spaced({
     'Cet appareil n’a pas de Bluetooth, ou {browser} n’a pas le droit de l’utiliser. Un câble USB fonctionne aussi.',
   'Not heard by {names}: it does not open on their device. An MP3 of up to 15 minutes plays everywhere.':
     '{names} n’entend pas la piste : elle ne s’ouvre pas sur cet appareil. Un MP3 de 15 minutes au plus se lit partout.',
+  'Not heard by {names} yet: a part of the app could not be downloaded there. It is tried again by itself.':
+    '{names} n’entend pas encore la piste : une partie de l’application n’a pas pu être téléchargée sur cet appareil. Nouvel essai automatique.',
   'Not seen by {names}: it does not open on their device.':
     '{names} ne voit pas la partition : elle ne s’ouvre pas sur cet appareil.',
   'This is not the link of one YouTube video. Open the video there, then Share → Copy.':

@@ -649,12 +649,16 @@ describe('the track and the score reach everyone', () => {
       await wait(1000);
       const titles = () => h.toasts.map((x) => x.title);
       expect([here.backing.duration.value, there.backing.duration.value]).toEqual([0, 240]);
+      // (and what the others are told of it: waiting, not a file that does not open)
+      expect([here.backing.unloaded.value, here.backing.unopened.value]).toEqual([here.backing.track.value!.id, null]);
+      expect([there.backing.unloaded.value, there.backing.unopened.value]).toEqual([null, null]);
       // (tried again meanwhile, and said once)
       await wait(20_000);
       expect(titles().filter((x) => x === 'song.mp3 cannot be opened yet')).toHaveLength(1);
       h.offline = false;
       await wait(30_000);
       expect([here.backing.duration.value, there.backing.duration.value]).toEqual([240, 240]);
+      expect(here.backing.unloaded.value).toBeNull();
       expect(titles().join()).not.toContain('cannot play');
     },
   );

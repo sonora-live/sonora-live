@@ -4,7 +4,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import { closeAll, media } from './media.ts';
-import { codeOf, connected, enter, person } from './people.ts';
+import { codeOf, connected, enter, person, urlFor } from './people.ts';
 import { openTool } from './sim.ts';
 
 test.afterEach(closeAll);
@@ -292,6 +292,30 @@ test('a track the student’s browser cannot play: both are told, for as long as
   await ana.getByRole('button', { name: 'Remove the track for everyone' }).click();
   await expect(ana.getByTestId('track-cannot')).toHaveCount(0);
   await expect(ben.getByTestId('track-failed')).toHaveCount(0);
+});
+
+test('the student’s network is away as the first track comes: nobody calls the file broken, and it opens by itself', async ({
+  browser,
+}) => {
+  const ana = await person(browser, 'Ana', 'teacher');
+  await enter(ana);
+  const ctx = await browser.newContext({ permissions: media(), serviceWorkers: 'block' });
+  const ben = await ctx.newPage();
+  let away = true;
+  await ctx.route(/signalsmith-?stretch[^/]*\.js/i, (route) => (away ? route.abort() : route.continue()));
+  await ben.goto(urlFor('student', await codeOf(ana)));
+  await ben.getByPlaceholder('e.g. Clara').fill('Ben');
+  await enter(ben);
+  await connected(ana, 1);
+  await openTrack(ana, 5);
+  await expect(ana.getByTestId('track-cannot')).toContainText('Not heard by Ben yet', { timeout: 15_000 });
+  await openTool(ben, 'track');
+  await expect(ben.getByTestId('track-failed')).toContainText('could not be downloaded');
+  away = false;
+  await ben.getByTestId('track-retry').click();
+  await expect(ben.getByTestId('track-failed')).toHaveCount(0);
+  await expect(ana.getByTestId('track-cannot')).toHaveCount(0);
+  await ctx.close();
 });
 
 test('a link that is no YouTube video: that is said, with Enter and with the button', async ({ browser }) => {

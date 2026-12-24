@@ -65,6 +65,76 @@ test('waiting alone: the wrong file is taken out again; what waits is not lost b
   await expect(chat.getByRole('button', { name: 'Do not send it' })).toHaveCount(0);
 });
 
+test('the wrong picture, which one’s own tablet has already: it can still be stopped', async ({ browser }) => {
+  const a = await person(browser, 'Clara', 'teacher');
+  await enter(a);
+  const picture = await a.screenshot({ clip: { x: 0, y: 0, width: 40, height: 40 } });
+  await a
+    .locator('input[type=file][multiple]')
+    .first()
+    .setInputFiles({ name: 'private.png', mimeType: 'image/png', buffer: picture });
+  const file = a.locator('.chat-list .file-card');
+  await expect(file).toContainText('sent as soon as someone joins');
+  // (as it is once it has arrived there)
+  await a.evaluate(() => {
+    const { chat } = (window as any).sonora;
+    chat.updateFile(chat.messages.peek().find((m: any) => m.file).file.id, { state: 'done' });
+  });
+  await expect(file).toContainText('on your other device; whoever joins gets it too');
+  await file.getByRole('button', { name: 'Do not send it' }).click();
+  await expect(file).toHaveCount(0);
+});
+
+test('the wrong track removed: Undo is not in the way of loading the right one, and the keyboard is on it', async ({
+  browser,
+}) => {
+  const a = await person(browser, 'Clara', 'teacher');
+  await enter(a);
+  await a.getByTestId('btn-music').click();
+  await a.getByTestId('music').getByRole('button', { name: 'Track' }).click();
+  const second = Buffer.alloc(44 + 16_000);
+  second.write('RIFF', 0);
+  second.writeUInt32LE(36 + 16_000, 4);
+  second.write('WAVEfmt ', 8);
+  second.writeUInt32LE(16, 16);
+  for (const [at, x] of [
+    [20, 1],
+    [22, 1],
+    [32, 2],
+    [34, 16],
+  ])
+    second.writeUInt16LE(x, at);
+  second.writeUInt32LE(8000, 24);
+  second.writeUInt32LE(16_000, 28);
+  second.write('data', 36);
+  second.writeUInt32LE(16_000, 40);
+  const player = a.getByTestId('backing-track');
+  await player.locator('input[type=file]').setInputFiles({ name: 'wrong.wav', mimeType: 'audio/wav', buffer: second });
+  await expect(player).toContainText('wrong.wav');
+  // (as with a keyboard: from the button before it)
+  await player.getByTestId('track-load').focus();
+  await a.keyboard.press('Tab');
+  await expect(player.getByRole('button', { name: 'Remove the track for everyone' })).toBeFocused();
+  await a.keyboard.press('Enter');
+  const undo = a.locator('.toast', { hasText: 'The track was removed' }).getByRole('button', { name: 'Undo' });
+  await expect(undo).toBeFocused();
+  for (const [width, height] of [
+    [1366, 768],
+    [1024, 768],
+    [740, 360],
+    [568, 320],
+    [390, 780],
+  ]) {
+    await a.setViewportSize({ width, height });
+    await a.waitForTimeout(100);
+    // (what a finger would press: not merely visible)
+    await a.getByTestId('track-load').click({ trial: true, timeout: 2000 });
+    await a.getByTestId('music').getByRole('button', { name: 'Metronome' }).click({ trial: true, timeout: 2000 });
+  }
+  await a.keyboard.press('Enter');
+  await expect(player).toContainText('wrong.wav');
+});
+
 test('the library emptied by mistake: one press brings it back', async ({ browser }) => {
   const a = await person(browser, 'Clara', 'teacher');
   // (two scores of last week)

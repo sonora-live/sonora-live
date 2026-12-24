@@ -27,8 +27,9 @@ import { oneWay, SoundDelay, startsWith, wayFrom } from './sync.ts';
  * this long after the first moment they can */
 const LEAD_MS = 200;
 const LEAD_LATE_MS = 60;
-/** clicks are scheduled this far ahead of what the audio thread has made already */
-const LOOKAHEAD_MS = 160;
+/** clicks are scheduled this far ahead of what the audio thread has made already: a slow phone's page stands still for
+ * 300 ms when a large score opens. (Whatever changes takes them back) */
+const LOOKAHEAD_MS = 400;
 const TICK_MS = 25;
 
 interface Metro extends MetronomeSetup {

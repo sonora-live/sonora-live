@@ -38,7 +38,8 @@ function Linkified({ text }: { text: string }) {
 function FileBubble({ m }: { m: ChatMessage }) {
   const f = m.file!;
   const done = f.state === 'done';
-  if (done && f.mime.startsWith('image/')) {
+  // (one that still waits for somebody says so, and can be stopped, as any file)
+  if (done && f.mime.startsWith('image/') && !(m.mine && isWaiting(m))) {
     return (
       <a href={f.url!} target="_blank" rel="noopener">
         <img class="file-img" src={f.url!} alt={f.name} />

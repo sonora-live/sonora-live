@@ -106,6 +106,22 @@ describe.each([20, 160, 300])('with sound heard %i ms after it is made', (latenc
   });
 });
 
+it('a slow phone opens a large score, and its page stands still for a third of a second: no click is missing', async () => {
+  h.latency = 20;
+  m.start();
+  const page = m as unknown as { tick(): void };
+  const { tick } = page;
+  for (let i = 0; i < 20; i++) {
+    await wait(470);
+    page.tick = () => {};
+    await wait(330);
+    page.tick = tick;
+  }
+  const t = heard();
+  expect(t.length).toBeGreaterThan(24);
+  for (let k = 1; k < t.length; k++) expect(Math.abs(t[k] - t[k - 1] - 60_000 / 97)).toBeLessThan(1);
+});
+
 describe('in time with the teacher, whose reports come over an ordinary Wi-Fi', () => {
   const teacher = {
     id: 'teacher',

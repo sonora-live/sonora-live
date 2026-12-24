@@ -15,6 +15,8 @@ export interface Toast {
   action?: { label: string; run: () => void };
   /** ms on the screen (counted there: `Toasts`); 0 = until dismissed */
   timeout: number;
+  /** the keyboard goes to its button, should it have no other place (its last one went with what was pressed) */
+  focus?: boolean;
 }
 
 export const toasts = signal<Toast[]>([]);
@@ -44,6 +46,7 @@ export function offerUndo(title: string, back: () => void): () => void {
     kind: 'info',
     title,
     timeout: UNDO_MS,
+    focus: !!document.activeElement?.matches?.(':focus-visible'),
     action: { label: t('Undo'), run: () => holds && back() },
   });
   return () => {

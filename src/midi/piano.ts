@@ -195,7 +195,9 @@ export class Piano {
     this.reverbSend = ctx.createGain();
     this.reverbSend.gain.value = this.reverbOn ? 0.16 : 0;
     const conv = ctx.createConvolver();
-    conv.buffer = roomImpulse(ctx);
+    // (a slow phone needs a moment to make it: not in the one that opens the lesson)
+    if (rooms.has(ctx)) conv.buffer = roomImpulse(ctx);
+    else setTimeout(() => (conv.buffer = roomImpulse(ctx)), ROOM_AFTER_MS);
     this.bus.connect(this.reverbSend);
     this.reverbSend.connect(conv);
     conv.connect(this.master);
@@ -525,6 +527,7 @@ function halfPedalTau(value: number): number {
   return 0.15 + ((value - 20) / 44) * 1.5;
 }
 
+const ROOM_AFTER_MS = 1500;
 /** (one for all pianos: it takes a moment to make) */
 const rooms = new WeakMap<BaseAudioContext, AudioBuffer>();
 
@@ -535,7 +538,8 @@ function roomImpulse(ctx: BaseAudioContext): AudioBuffer {
   const rate = ctx.sampleRate;
   const len = Math.floor(rate * 2.2);
   const ir = ctx.createBuffer(2, len, rate);
-  const rt60 = 1.7;
+  /** what is left of the tail from one sample to the next (it falls by 60 dB in 1.7 s) */
+  const fall = Math.pow(10, -3 / (1.7 * rate));
   const pre = Math.floor(rate * 0.012);
   for (let c = 0; c < 2; c++) {
     const d = ir.getChannelData(c);
@@ -547,9 +551,9 @@ function roomImpulse(ctx: BaseAudioContext): AudioBuffer {
       seed ^= seed << 5;
       return ((seed >>> 0) / 0xffffffff) * 2 - 1;
     };
-    for (let i = pre; i < len; i++) {
+    let env = 1;
+    for (let i = pre; i < len; i++, env *= fall) {
       const t = (i - pre) / rate;
-      const env = Math.pow(10, (-3 * t) / rt60);
       // the tail loses its highs as it decays
       const a = 0.25 + 0.7 * Math.min(1, t / 1.2);
       lp = lp * a + rnd() * (1 - a);

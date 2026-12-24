@@ -2110,7 +2110,6 @@ a {
   inset: 0;
   background: var(--green);
   transform-origin: bottom;
-  transition: transform 0.06s linear;
 }
 
 /* popovers and sheets */
@@ -2578,13 +2577,20 @@ a {
   position: fixed;
   z-index: 80;
   right: calc(16px + var(--safe-r));
-  bottom: calc(96px + var(--safe-b));
+  /* above the music tools too: "Undo" stays a while, and the next track is loaded meanwhile. (On a low screen as far as
+     two of them are still whole) */
+  bottom: min(calc(96px + var(--safe-b) + var(--music-h, 0px)), calc(100vh - 150px));
   display: grid;
   /* (not as wide as a file's name without a space in it) */
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   width: min(380px, calc(100vw - 32px));
   pointer-events: none;
+}
+
+/* (over a sheet, what is behind it does not matter) */
+.toasts.bottom {
+  --music-h: 0px;
 }
 
 /* not over what one has just opened to press something in it; nor, in the lobby, over the button to enter the room */
@@ -2612,6 +2618,23 @@ body:has(.lobby) .toasts:not(.bottom) {
   from {
     opacity: 0;
     transform: translateY(10px) scale(0.98);
+  }
+}
+
+/* on a phone its button goes under the words: beside them it left them a column of a few letters */
+@media (max-width: 480px) {
+  .toast.asks {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .toast.asks .grow {
+    flex-basis: calc(100% - 80px);
+  }
+
+  .toast.asks > .btn {
+    order: 1;
+    margin: 0 0 2px 41px;
   }
 }
 
@@ -4582,17 +4605,14 @@ kbd {
   height: 9px;
   border-radius: 50%;
   background: var(--red);
-  box-shadow: 0 0 0 0 rgba(255, 93, 85, 0.55);
-  animation: rec-pulse 1.6s ease-out infinite;
+  /* (its opacity only: a glow around it was painted anew at every frame, for as long as the recording) */
+  animation: rec-pulse 1.6s ease-in-out infinite;
   flex: none;
 }
 
 @keyframes rec-pulse {
-  70% {
-    box-shadow: 0 0 0 7px rgba(255, 93, 85, 0);
-  }
-  100% {
-    box-shadow: 0 0 0 0 rgba(255, 93, 85, 0);
+  50% {
+    opacity: 0.35;
   }
 }
 
@@ -4739,13 +4759,14 @@ kbd {
   flex: 1;
 }
 
-/* (its question goes under the name where there is no room beside it) */
+/* (its question goes under the name at any width: beside it, or in two lines, "Delete it for good" may lie where the bin
+   was, and the bin is pressed twice) */
 .rec-list .asks {
   flex-wrap: wrap;
   justify-content: flex-end;
 }
 .rec-list .asks .grow {
-  min-width: 150px;
+  flex: 1 0 100%;
 }
 
 .rec-list b {
@@ -5026,6 +5047,13 @@ kbd {
 
   .preview-empty .btn {
     margin-top: 8px;
+  }
+}
+
+/* a small phone held sideways: the music tools begin there, with their tabs and their ✕ */
+@media (max-width: 640px) and (max-height: 420px) {
+  .toasts:not(.bottom) {
+    top: calc(6px + var(--safe-t));
   }
 }
 

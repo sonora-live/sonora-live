@@ -111,6 +111,8 @@ export class BackingTrack {
   /** this browser cannot play the file */
   readonly failed;
   readonly unopened;
+  /** or for want of the player, which could not be downloaded */
+  readonly unloaded;
   /** how long it is (seconds; 0 until it is decoded) */
   readonly duration;
   /** where this side's track is now (seconds), for the screen */
@@ -178,7 +180,9 @@ export class BackingTrack {
     this.track = this.files.file;
     this.incoming = this.files.incoming;
     this.failed = this.files.failed;
-    this.unopened = this.files.unopened;
+    const missing = computed(() => this.files.failed.value instanceof NotLoaded);
+    this.unopened = computed(() => (missing.value ? null : this.files.unopened.value));
+    this.unloaded = computed(() => (missing.value ? this.files.unopened.value : null));
     this.duration = computed(() => this.files.doc.value?.duration ?? 0);
   }
 

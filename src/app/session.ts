@@ -1596,6 +1596,7 @@ export class Session {
       },
       asks: true,
       cannotOpen: [this.backing.unopened.peek(), this.score.unopened.peek()].filter((id) => id !== null),
+      cannotYet: [this.backing.unloaded.peek()].filter((id) => id !== null),
     };
     return { t: 'state', info: { ...this.self.peek(), since: this.since }, state };
   }
@@ -1722,6 +1723,7 @@ export class Session {
       void this.midi.playOn.value;
       void this.self.value;
       void this.backing.unopened.value;
+      void this.backing.unloaded.value;
       void this.score.unopened.value;
       this.room.setSelf({ ...this.self.peek(), since: this.since });
       this.broadcastState();
@@ -1790,7 +1792,8 @@ export class Session {
     // which echo canceller, and the automatic level, follow their settings
     effect(() => void this.media.setCanceller(canceller.value));
     // the automatic level runs on speakers only: with headphones, nothing is processed
-    effect(() => void this.media.setAutoLevel(autoLevel.value && this.listening.value === 'speakers'));
+    const levels = computed(() => autoLevel.value && this.listening.value === 'speakers');
+    effect(() => void this.media.setAutoLevel(levels.value));
     // a backing track loaded here, or the metronome running: on speakers, its echo is cancelled
     effect(() => void this.media.setPlaysHere(!!this.backing.track.value || this.metronome.shared.value.running));
     // echo cancelling in pure sound follows its setting and the output (headphones or not)
@@ -1809,7 +1812,7 @@ export class Session {
     // brings up what is left of their echo
     let farUntil = 0;
     setInterval(() => {
-      if (this.phase.peek() !== 'room') return;
+      if (this.phase.peek() !== 'room' || !levels.peek()) return;
       const now = performance.now();
       // −34 dB and above: someone is playing or talking
       if (this.parts.links().some((l) => l.audioLevel() > 0.02)) farUntil = now + 500;

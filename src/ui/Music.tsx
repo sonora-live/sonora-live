@@ -144,15 +144,15 @@ export function setKeys(on: boolean): void {
 
 export function MusicStrip() {
   const strip = useRef<HTMLElement>(null);
-  // how high it is, for what lies under it on a low screen (styles.css)
+  // how high it is, for what lies under it on a low screen, and for the messages above it (styles.css)
   useLayoutEffect(() => {
     const el = strip.current!;
-    const room = el.parentElement!;
-    const ro = new ResizeObserver(() => room.style.setProperty('--music-h', `${el.offsetHeight}px`));
+    const root = document.documentElement;
+    const ro = new ResizeObserver(() => root.style.setProperty('--music-h', `${el.offsetHeight}px`));
     ro.observe(el);
     return () => {
       ro.disconnect();
-      room.style.removeProperty('--music-h');
+      root.style.removeProperty('--music-h');
     };
   }, []);
   const s = shown.value;
