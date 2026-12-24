@@ -50,7 +50,16 @@ it('its owner’s microphone stays as it was: the piano still reaches a student 
   await app.until(() => app.whole());
   ana.do((s) => {
     const port = { name: 'FP-30X', send() {} } as never;
-    s.midi.devices.selected.value = { kind: 'port', key: 'port:fp-30x', name: 'FP-30X', input: port, output: port };
+    const key = 'port:fp-30x';
+    const name = 'FP-30X';
+    s.midi.devices.selected.value = {
+      kind: 'port',
+      key,
+      name,
+      input: port,
+      output: port,
+      choice: { wanted: key, others: [] },
+    };
   });
   await pass(8000);
   expect(ana.session.soundMode.peek()).toBe('pure');

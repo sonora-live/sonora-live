@@ -502,7 +502,9 @@ describe('the settings of someone’s sound', () => {
   it('a loose cable, in again at once: that the microphone carries the voice only is not said again', async () => {
     const app = new App();
     const { ben } = await pair(app);
-    const piano = { kind: 'port', key: 'port:FP', name: 'FP-30X', input: {}, output: { name: 'FP-30X', send() {} } };
+    const choice = { wanted: 'port:FP', others: [] };
+    const output = { name: 'FP-30X', send() {} };
+    const piano = { kind: 'port', key: 'port:FP', name: 'FP-30X', input: {}, output, choice };
     const plug = (x: unknown) => ben.do((s) => (s.midi.devices.selected.value = x as never));
     // (whenever something new is said: all that is on the screen, the newest last)
     const said = () => ben.toasts.splice(0).filter((x) => x.startsWith('Microphone: '));

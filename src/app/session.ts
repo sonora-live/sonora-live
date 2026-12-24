@@ -1760,7 +1760,7 @@ export class Session {
     // remember the instrument
     this.disposers.push(
       effect(() => {
-        const key = this.midi.devices.current.value;
+        const key = this.midi.devices.chosen.value;
         if (key && key !== settings.peek().midi.instrument) updateMidi({ instrument: key });
       }),
     );

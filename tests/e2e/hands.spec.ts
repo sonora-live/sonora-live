@@ -729,9 +729,11 @@ test('the keyboard comes up on an Android phone, one writes several lines: the m
   });
   await expect(last).toContainText('Yes');
   await expect(last).toBeInViewport({ ratio: 1 });
-  await p.locator('.composer').evaluate((el) => (el.style.paddingTop = ''));
-  // (who has scrolled up to read is left there)
-  await p.locator('.chat-list').evaluate((el) => (el.scrollTop = 0));
+  // (who has scrolled up to read is left there, also when the list gets higher at that moment)
+  await p.evaluate(() => {
+    document.querySelector<HTMLElement>('.composer')!.style.paddingTop = '';
+    document.querySelector('.chat-list')!.scrollTop = 0;
+  });
   await p.waitForTimeout(200);
   await p.setViewportSize({ width: 390, height: 664 });
   await expect(p.locator('.chat-list .msg').first()).toBeInViewport({ ratio: 1 });

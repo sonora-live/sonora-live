@@ -10,7 +10,8 @@
 //     └────chosen in the Bluetooth chooser────► bluetooth (connected, or lost and looked for: src/midi/ble.ts)
 //
 // and back to none when it is deselected. `waiting` is how the instrument of the last lesson is picked up by itself
-// when it is switched on after the page was opened.
+// when it is switched on after the page was opened. What was chosen (`wanted`) and the port in use (`key`) are two things:
+// Windows gives a keyboard another name in another socket. The choice stays, so its own name comes first when it is back.
 
 import { computed, signal } from '@preact/signals';
 import { BleMidiDevice, chooseBluetooth, webBluetoothAvailable } from './ble.ts';
@@ -24,10 +25,24 @@ export interface Instrument {
   output: boolean;
 }
 
+/** What was chosen: the key it had then, and those of the same model that were seen beside it. They are other instruments,
+ * and not this one in another socket. */
+interface Choice {
+  wanted: string;
+  others: string[];
+}
+
 export type InstrumentState =
   | { kind: 'none' }
-  | { kind: 'waiting'; key: string }
-  | { kind: 'port'; key: string; name: string; input: MIDIInput | null; output: MIDIOutput | null }
+  | { kind: 'waiting'; choice: Choice }
+  | {
+      kind: 'port';
+      key: string;
+      name: string;
+      input: MIDIInput | null;
+      output: MIDIOutput | null;
+      choice: Choice;
+    }
   | { kind: 'bluetooth'; key: string; name: string; ble: BleMidiDevice };
 
 export type MidiStatus = 'idle' | 'asking' | 'ready' | 'denied' | 'unsupported';
@@ -69,7 +84,12 @@ export class MidiDevices {
   /** key of the instrument in use, here or waited for */
   readonly current = computed(() => {
     const s = this.selected.value;
-    return s.kind === 'none' ? null : s.key;
+    return s.kind === 'none' ? null : s.kind === 'waiting' ? s.choice.wanted : s.key;
+  });
+  /** the one to look for next time: as it was chosen, whatever it is called in the socket it is in now */
+  readonly chosen = computed(() => {
+    const s = this.selected.value;
+    return s.kind === 'none' ? null : s.kind === 'bluetooth' ? s.key : s.choice.wanted;
   });
   readonly currentName = computed(() => {
     const s = this.selected.value;
@@ -169,24 +189,27 @@ export class MidiDevices {
     // the instrument in use: unplugged, or (back) again
     const cur = this.selected.peek();
     if (cur.kind !== 'port' && cur.kind !== 'waiting') return;
-    const next = this.find(cur.key);
+    const next = this.find(cur.choice);
     this.use(next);
     if (cur.kind === 'port' && next.kind !== 'port') this.onPresence(false, cur.name);
-    if (cur.kind !== 'port' && next.kind === 'port') this.onPresence(true, next.name);
+    // (or the one that was chosen is switched on, and another of its model stood in for it)
+    if (next.kind === 'port' && (cur.kind !== 'port' || cur.key !== next.key)) this.onPresence(true, next.name);
   }
 
   /** Use instrument `key` (both directions), as soon as it is here; null: none. */
   select(key: string | null): void {
     if (key === this.current.peek()) return;
-    this.use(key === null ? { kind: 'none' } : this.find(key));
+    this.use(key === null ? { kind: 'none' } : this.find({ wanted: key, others: [] }));
   }
 
-  /** The ports of instrument `wanted`, or that it is waited for. */
-  private find(wanted: string): InstrumentState {
+  /** The ports of the instrument that was chosen, or that it is waited for. */
+  private find({ wanted, others }: Choice): InstrumentState {
     const { inputs, outputs } = this.ports();
     const here = new Set([...inputs, ...outputs].map((p) => `port:${instrumentKey(p.name ?? '')}`));
+    const alike = [...here].filter((k) => k !== wanted && inAnySocket(k) === inAnySocket(wanted));
+    const choice = here.has(wanted) ? { wanted, others: alike } : { wanted, others };
     // (in another socket than last time, where there is no doubt which one it is)
-    const moved = [...here].filter((k) => inAnySocket(k) === inAnySocket(wanted));
+    const moved = alike.filter((k) => !others.includes(k));
     const key = !here.has(wanted) && moved.length === 1 ? moved[0] : wanted;
     const match = <T extends MIDIPort>(list: T[]) =>
       list
@@ -197,8 +220,8 @@ export class MidiDevices {
         )[0] ?? null;
     const input = match(inputs);
     const output = match(outputs);
-    if (!input && !output) return { kind: 'waiting', key };
-    return { kind: 'port', key, name: cleanName(input?.name ?? output?.name ?? ''), input, output };
+    if (!input && !output) return { kind: 'waiting', choice };
+    return { kind: 'port', key, name: cleanName(input?.name ?? output?.name ?? ''), input, output, choice };
   }
 
   /** The only place where the instrument in use changes: the old one is let go of, the new one wired. */
@@ -224,9 +247,11 @@ export class MidiDevices {
   }
 
   private same(a: InstrumentState, b: InstrumentState): boolean {
+    if ((a.kind !== 'port' && a.kind !== 'waiting') || (b.kind !== 'port' && b.kind !== 'waiting')) return false;
+    if (a.choice.wanted !== b.choice.wanted || a.choice.others.join() !== b.choice.others.join()) return false;
     if (a.kind === 'port' && b.kind === 'port')
       return a.key === b.key && a.name === b.name && a.input === b.input && a.output === b.output;
-    return a.kind === 'waiting' && b.kind === 'waiting' && a.key === b.key;
+    return a.kind === b.kind;
   }
 
   /** Bluetooth chooser (Web Bluetooth). Must be called from a click. */

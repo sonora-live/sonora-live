@@ -161,16 +161,14 @@ function Message({ m, first }: { m: ChatMessage; first: boolean }) {
   );
 }
 
-const sizeOf = (el: HTMLElement) => `${el.clientWidth}×${el.clientHeight}`;
-
 /** The messages, kept at the last one unless one scrolled up to read (`stick`). */
 function Messages({ stick }: { stick: { current: boolean } }) {
   const chat = session.chat;
   const messages = chat.messages.value;
   const list = useRef<HTMLDivElement>(null);
-  /** where it was scrolled to last, and its size then */
+  /** where it was scrolled to last, and how wide it was then */
   const at = useRef(0);
-  const size = useRef('');
+  const width = useRef(0);
   const toEnd = () => {
     const el = list.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
@@ -185,7 +183,7 @@ function Messages({ stick }: { stick: { current: boolean } }) {
     const el = list.current!;
     // (told once more, sometimes, after the panel is gone)
     const seen = new ResizeObserver(() => {
-      size.current = sizeOf(el);
+      width.current = el.clientWidth;
       toEnd();
     });
     seen.observe(el);
@@ -200,11 +198,10 @@ function Messages({ stick }: { stick: { current: boolean } }) {
         // Only who has moved up has scrolled up. This may be told after the list became lower, and then it is far from
         // its end because of that; or wider (the phone is turned), and then the browser itself has moved it up, to keep
         // the same lines in sight.
-        const now = sizeOf(el);
         if (el.scrollHeight - el.scrollTop - el.clientHeight < 60) stick.current = true;
-        else if (el.scrollTop < at.current && now === size.current) stick.current = false;
+        else if (el.scrollTop < at.current && el.clientWidth === width.current) stick.current = false;
         at.current = el.scrollTop;
-        size.current = now;
+        width.current = el.clientWidth;
       }}
       // a picture has its height only once loaded: it pushed itself, and what followed, out of sight
       onLoadCapture={toEnd}

@@ -367,7 +367,7 @@ function Card({ peer }: { peer: PeerView | null }) {
 
 /** A long press on a label (touch screens) shows what it does, like hovering with a mouse. */
 function useLongPressTips(root: { current: HTMLElement | null }) {
-  const [tip, setTip] = useState<{ text: string; at: { left: string; top?: string; bottom?: string } } | null>(null);
+  const [tip, setTip] = useState<{ text: string; at: { left: string; top: string; transform?: string } } | null>(null);
   useEffect(() => {
     const el = root.current;
     if (!el) return;
@@ -380,7 +380,8 @@ function useLongPressTips(root: { current: HTMLElement | null }) {
       const page = document.documentElement.getBoundingClientRect();
       const [left, top, bottom] = [r.left - page.left, r.top - page.top, r.bottom - page.top];
       // under the label, or above it in the lower half of the screen
-      const y = top < page.height / 2 ? { top: `${bottom + 6}px` } : { bottom: `${page.height - top + 6}px` };
+      const y =
+        top < page.height / 2 ? { top: `${bottom + 6}px` } : { top: `${top - 6}px`, transform: 'translateY(-100%)' };
       const at = { left: `${Math.max(8, left)}px`, ...y };
       timer = setTimeout(() => setTip({ text: target.dataset.tip ?? '', at }), 450);
     };

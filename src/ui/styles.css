@@ -2981,14 +2981,18 @@ emoji-picker {
 
 .music-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 4px;
-  flex-wrap: wrap;
   padding: 2px 0 4px;
 }
 
-.music-head .grow {
+/* (on two lines where a long language leaves no room, with the button that hides the strip in its place) */
+.music-chips {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .music-chip {

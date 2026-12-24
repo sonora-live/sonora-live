@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { InstrumentState } from '../../src/midi/devices.ts';
 import { MidiHub } from '../../src/midi/hub.ts';
 import { MidiSender, NoteState } from '../../src/midi/wire.ts';
 
@@ -9,7 +10,9 @@ import { MidiSender, NoteState } from '../../src/midi/wire.ts';
 function instrument(name = 'FP-30X') {
   const sent: number[][] = [];
   const output = { name, send: (m: number[]) => void sent.push(m.slice()) } as unknown as MIDIOutput;
-  return { sent, port: { kind: 'port', key: `port:${name}`, name, input: null, output } as const };
+  const key = `port:${name}`;
+  const port: InstrumentState = { kind: 'port', key, name, input: null, output, choice: { wanted: key, others: [] } };
+  return { sent, port };
 }
 
 /** What still sounds on an instrument, from everything it was sent. */
@@ -388,7 +391,8 @@ describe('a student’s page that stands still for a moment while they play', ()
       const heard: number[] = [];
       const send = (m: number[]) => (m[0] & 0xf0) === 0x90 && heard.push(performance.now());
       const output = { name: 'FP', send } as unknown as MIDIOutput;
-      teacher.devices.selected.value = { kind: 'port', key: 'port:FP', name: 'FP', input: null, output };
+      const choice = { wanted: 'port:FP', others: [] };
+      teacher.devices.selected.value = { kind: 'port', key: 'port:FP', name: 'FP', input: null, output, choice };
       teacher.playOn.value = 'instrument';
       teacher.setDelay('s', 120); // in time with their sound
       student.broadcast = (p) => void setTimeout(() => teacher.fromPeer('s', p.slice().buffer as ArrayBuffer), 20);

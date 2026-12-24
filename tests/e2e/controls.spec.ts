@@ -113,8 +113,16 @@ test('on a small laptop, the chat open: the tools and the button that hides them
     const p = await inLesson(browser, 'Clara', { width: 901, height: 640, language });
     await expect(p.getByTestId('chat')).toBeVisible();
     await p.getByTestId('btn-music').click();
+    // (the metronome says its tempo there while it runs)
+    await p.getByTestId('chip-metronome').click();
+    await p.getByTestId('metro-play').click();
+    const hides = await p.locator('.music-head > .icon-btn').boundingBox();
+    const chip = await p.locator('.music-chip').first().boundingBox();
+    expect(Math.abs(hides!.y - chip!.y), language).toBeLessThan(5);
+    await p.getByTestId('metro-play').click();
+    await p.getByTestId('chip-metronome').click();
     const tops = await p
-      .locator('.music-head > button')
+      .locator('.music-head button')
       .evaluateAll((all) => all.map((b) => b.getBoundingClientRect().top + b.getBoundingClientRect().height / 2));
     expect(Math.max(...tops) - Math.min(...tops), language).toBeLessThan(5);
     await p.context().close();

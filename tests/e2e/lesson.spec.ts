@@ -234,6 +234,7 @@ test('auto sound switches the microphone to voice while MIDI carries the instrum
       name: 'Test Piano',
       input: {},
       output: null,
+      choice: { wanted: 'port:test piano', others: [] },
     };
   });
   await expect.poll(ec, { timeout: 10_000 }).toBe(true);

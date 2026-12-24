@@ -99,8 +99,9 @@ describe('an instrument on a cable', () => {
     pc.plug('3- Impulse');
     pc.play('3- Impulse', [0x90, 62, 90]);
     expect(hub.local.held(0)).toEqual([62]);
-    // (the list marks it, and the next lesson knows it by this name)
+    // (the list marks it; what is remembered for the next lesson is the choice)
     expect(d.current.value).toBe('port:3- impulse');
+    expect(d.chosen.value).toBe('port:impulse');
     expect(d.instruments.value.map((i) => i.key)).toEqual(['port:3- impulse']);
     expect(told).toHaveLength(2);
     // back in the first socket
@@ -116,6 +117,37 @@ describe('an instrument on a cable', () => {
     expect(d.selected.value.kind).toBe('waiting');
     pc.plug('Impulse');
     expect(d.current.value).toBe('port:impulse');
+  });
+
+  it('two of one model: one is switched off, and the other is not taken for it; it is played again once it is back', async () => {
+    const pc = computer();
+    pc.plug('USB MIDI');
+    pc.plug('2- USB MIDI');
+    const { hub, d, told } = lesson();
+    await d.request();
+    d.select('port:2- usb midi');
+    pc.unplug('2- USB MIDI');
+    expect(d.selected.value.kind).toBe('waiting');
+    pc.plug('2- USB MIDI');
+    pc.play('2- USB MIDI', [0x90, 62, 90]);
+    expect(hub.local.held(0)).toEqual([62]);
+    expect(told).toEqual(['2- USB MIDI disconnected', '2- USB MIDI connected']);
+    // (and in a third socket)
+    pc.unplug('2- USB MIDI');
+    pc.plug('3- USB MIDI');
+    expect(d.current.value).toBe('port:3- usb midi');
+  });
+
+  it('two of one model, the page opened while the chosen one is off: once it is on, it is the one, and that is said', async () => {
+    const pc = computer();
+    pc.plug('USB MIDI');
+    const { d, told } = lesson();
+    await d.request();
+    d.select('port:2- usb midi');
+    expect(d.chosen.value).toBe('port:2- usb midi');
+    pc.plug('2- USB MIDI');
+    expect(d.current.value).toBe('port:2- usb midi');
+    expect(told).toEqual(['2- USB MIDI connected']);
   });
 
   it('only what is played on it can no longer arrive: nothing stays held, and it no longer counts as playing', async () => {
