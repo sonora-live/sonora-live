@@ -36,7 +36,8 @@ with the source and fails when they differ.
 The room's rules (its limit, its host, who holds the shared controls) are no machine but a value that everybody has a copy
 of, like the shared tools below. Copies meet again after any absence, and [`agree()`](../src/net/policy.ts) says which
 holds, the same on both sides: ask it, wherever two of them meet. (Rules marked `stale` are not compared: a phone lent as
-a camera has them left from people who are gone, and whoever comes in opens the room again.)
+a camera has them left from people who are gone, and whoever comes in opens the room again.) `limit` is `chosen` plus the
+places made for those who knocked, and comes down again when these have been empty for a while (`giveBackPlace()`).
 
 A room is not a lesson: a teacher stays in it all afternoon, and one student follows the other. Which lesson this is has
 an id that everyone in it shares, and whoever meets compares theirs ([`goOn()`](../src/app/lesson.ts) says which goes on,
@@ -72,7 +73,7 @@ top. Nothing below knows what is above it: it calls the hooks it was given.
 The transport itself (track, metronome, video, page of the score) is one small value that everybody has a copy of, the
 newest version winning: [`SharedState`](../src/app/shared-state.ts). It never is "loading" or "asked for".
 Two people press at the same moment (Play, or the next page at the last bar): what the other has just pressed is
-remembered for a moment (`otherPressed()`), so that a button that changed under the finger does not undo it.
+remembered for a moment (`pressedAsWell()`), so that a button that changed under the finger does not undo it.
 
 ## MIDI
 

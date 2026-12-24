@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { hasBuiltInTurn, iceServers } from '../../src/net/ice.ts';
+import { hasBuiltInTurn, iceServers, relayIncomplete } from '../../src/net/ice.ts';
 import { NO_TURN, scramble, unscramble } from '../../src/net/scramble.ts';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -117,6 +117,52 @@ describe('ICE servers', () => {
     const { servers: list } = await iceServers(null, NO_TURN);
     expect(list.flatMap((s) => [s.urls].flat()).every((u) => u.startsWith('stun:'))).toBe(true);
     expect(hasBuiltInTurn(NO_TURN)).toBe(false);
+  });
+});
+
+describe('a relay of one’s own, typed in the settings', () => {
+  /** a browser: it refuses the whole connection for one address that it cannot read */
+  class Browser {
+    constructor({ iceServers = [] }: RTCConfiguration = {}) {
+      for (const u of iceServers.flatMap((s) => s.urls))
+        if (!/^(stuns?|turns?):[\w.-]+(:\d+)?(\?transport=(udp|tcp))?$/i.test(u)) throw new SyntaxError(u);
+    }
+    close() {}
+  }
+  const typed = (urls: string, username = 'ana', credential = 'secret') => ({ urls, username, credential });
+  const used = async (r: ReturnType<typeof typed>) =>
+    (await iceServers(r, NO_TURN)).servers.slice(1).flatMap((s) => s.urls);
+
+  beforeEach(() => vi.stubGlobal('RTCPeerConnection', Browser));
+
+  it('is used as it was meant, with a space or two strokes in the address as well', async () => {
+    const both = ['turn:relay.example.com:3478', 'turns:relay.example.com:443?transport=tcp'];
+    for (const urls of [
+      both.join(', '),
+      both.join('\n'),
+      both.join(',').replaceAll(':r', ': r'),
+      `turn://${both[0].slice(5)}`,
+    ]) {
+      expect(relayIncomplete(typed(urls)), urls).toBe(false);
+      expect(await used(typed(urls)), urls).toEqual(urls.includes('//') ? both.slice(0, 1) : both);
+    }
+  });
+
+  it('is said to be of no use where some of it is; and the lesson connects all the same', async () => {
+    for (const r of [
+      typed('turn:'),
+      typed('relay.example.com'),
+      typed('turn:relay.example.com:port'),
+      typed('turn:relay.example.com', ''),
+      typed('stun:relay.example.com, turn:relay.example.com', 'ana', ''),
+    ]) {
+      expect(relayIncomplete(r), r.urls).toBe(true);
+      const { servers } = await iceServers(r, NO_TURN);
+      expect(() => new Browser({ iceServers: servers })).not.toThrow();
+    }
+    // (nothing typed, or a STUN server alone, which needs no name)
+    for (const r of [typed('', '', ''), typed(' ', '', ''), typed('stun:relay.example.com', '', '')])
+      expect(relayIncomplete(r), r.urls).toBe(false);
   });
 });
 

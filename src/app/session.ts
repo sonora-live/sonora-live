@@ -27,7 +27,7 @@ import {
   type Role,
   type RoomPhase,
 } from '../net/room.ts';
-import { agree, newerPolicy, validPolicy, type Policy } from '../net/policy.ts';
+import { agree, newerPolicy, size, validPolicy, type Policy } from '../net/policy.ts';
 import { DEFAULT_TUNING } from '../net/sdp.ts';
 import { Chat, inMessages, MAX_FILE_BYTES, MAX_TEXT, newId, type ChatMessage } from './chat.ts';
 import { Lesson, validWord } from './lesson.ts';
@@ -49,6 +49,7 @@ import {
   type Settings,
   type SoundSetting,
 } from './settings.ts';
+import { keptUnder } from './sync.ts';
 import type { PlayOn } from '../midi/hub.ts';
 
 /** what one musician may change of another's sound settings */
@@ -157,6 +158,8 @@ const TOOL_MESSAGES = new Set([
 const KNOCK_KEPT_MS = 20_000;
 /** someone left outside is not asked about again for this long */
 const IGNORE_KNOCK_MS = 5 * 60_000;
+/** a place made for someone who knocked is kept this long after they have gone */
+const PLACE_KEPT_MS = 5 * 60_000;
 /** changes of what the others are told are gathered for this long */
 const STATE_SOON_MS = 60;
 /** the microphone's sound leaves in pieces this long */
@@ -345,10 +348,13 @@ export class Session {
       const { owner: of, name, browser: ofBrowser } = cam;
       return { id: this.id.value, name, role: 'observer', since: this.since, of, ofBrowser };
     }
+    const name = settings.value.name.trim();
     return {
       id: this.id.value,
       browser: browserMark(this.code.value, newPeerId),
-      name: settings.value.name.trim() || roleLabel(watching() ? 'observer' : 'player'),
+      name: name || roleLabel(watching() ? 'observer' : 'player'),
+      // (said either way: Room.setSelf keeps what it is not told)
+      unnamed: name ? undefined : true,
       role: watching() ? 'observer' : 'player',
       since: this.since,
     };
@@ -569,8 +575,7 @@ export class Session {
         if (!c) return;
         // (not "You left the lesson" any more: that was another one)
         if (this.phase.peek() === 'left') return this.toLobby(c);
-        this.code.value = c;
-        setTitleRoom(c);
+        this.useCode(c);
       } else if (c && !this.peers.peek().some((p) => !p.info.of) && !this.score.unsaved.peek()) {
         // (alone, as one is who had the wrong link, and nothing would be lost)
         this.toLobby(c);
@@ -701,7 +706,11 @@ export class Session {
 
   /** Use another room code (typed, or from a link). */
   useCode(code: string): void {
+    // (the microphone is as that lesson was left, unless it was pressed since)
+    const muted = !!this.lastLesson()?.micOff;
     this.code.value = code;
+    const now = !!this.lastLesson()?.micOff;
+    if (now !== muted && this.media.micOn.peek() === !muted) void this.media.setMicOn(!now);
     history.replaceState(null, '', `#${code}`);
     setTitleRoom(code);
   }
@@ -798,7 +807,7 @@ export class Session {
    * stays muted); any other lesson starts unmuted, so no one starts a new lesson talking unheard.
    */
   restoreMute(): void {
-    this.media.setMicOn(!this.lastLesson()?.micOff);
+    void this.media.setMicOn(!this.lastLesson()?.micOff);
   }
 
   private markInLesson(on: boolean): void {
@@ -869,6 +878,7 @@ export class Session {
     let tick = 0;
     visit.stats = setInterval(() => {
       void this.pollStats();
+      this.giveBackPlace();
       if (++tick % 6 === 0) {
         this.sendRoster();
         // (what everyone shares, once more: it was said when it changed, to those who were in reach then)
@@ -935,7 +945,11 @@ export class Session {
     this.metronome.clear();
     this.knocks.value = [];
     this.ignored.clear();
+    this.spare = 0;
     this.reactions.value = [];
+    // (what was allowed, or refused, in this lesson)
+    this.observerPlays.value = false;
+    this.recorder.error.value = null;
     void this.wakeLock?.release().catch(() => {});
     this.wakeLock = null;
     this.setAudioSession('auto');
@@ -1095,11 +1109,11 @@ export class Session {
     if (this.knocks.peek().some((k) => k.id === id)) this.knocks.value = this.knocks.peek().filter((k) => k.id !== id);
   }
 
-  /** Let a knocking person in: the room grows by one (phones used as cameras take no place). */
+  /** Let a knocking person in: the room grows by one, for as long as it takes (phones used as cameras take no place). */
   letIn(info: Pick<MemberInfo, 'id'>): void {
     const p = this.policy.peek();
     const limit = Math.max(p.limit, this.room.taken(info.id) + 1);
-    if (!this.setPolicy({ locked: p.locked, limit }, info.id)) return;
+    if (!this.change({ limit, chosen: p.chosen ?? p.limit }, info.id)) return;
     this.lastIn = { id: info.id, rules: this.policy.peek() };
     this.expect(info.id);
   }
@@ -1110,6 +1124,22 @@ export class Session {
   private expect(id: string): void {
     this.room.invite(id);
     this.endKnock(id);
+  }
+
+  /** since when the room has had an empty place that was made for someone who knocked (0: it has none) */
+  private spare = 0;
+
+  /**
+   * A place made for someone who knocked goes with them. (A teacher has one room for the afternoon: a student who was
+   * early is let in, and from then on whoever is early would walk into the lesson before theirs, unasked.) Not at once:
+   * whoever closed the tab by mistake, or whose laptop went flat, is back in a minute. Looked at every second.
+   */
+  private giveBackPlace(): void {
+    const { limit, chosen } = this.policy.peek();
+    const need = chosen && Math.max(chosen, this.room.taken('') || 1);
+    if (!need || need >= limit || this.knocks.peek().length) this.spare = 0;
+    else if (!this.spare) this.spare = Date.now();
+    else if (Date.now() - this.spare > PLACE_KEPT_MS && !this.camOf.peek()) this.change({ limit: need, chosen });
   }
 
   /** Leave them outside: not asked again for a while. */
@@ -1145,15 +1175,23 @@ export class Session {
     return !hostHere;
   }
 
-  /** Change the room's rules; false: not from here (the host holds the shared controls). `guest`: to let them in. */
-  setPolicy(p: { locked: boolean; limit: number; controls?: boolean }, guest?: string): boolean {
+  /** Somebody changes the room's rules; false: not from here (the host holds the shared controls). */
+  setPolicy(p: { locked?: boolean; limit?: number; controls?: boolean }): boolean {
+    return this.change(p.limit === undefined ? p : { ...p, chosen: undefined });
+  }
+
+  /** The same, also by itself. `guest`: to let them in. */
+  private change(p: Partial<Pick<Policy, 'locked' | 'limit' | 'chosen' | 'controls'>>, guest?: string): boolean {
     const cur = this.policy.peek();
     // the room's rules are the host's while they hold the controls; holding them is theirs alone
     if (!this.mayControl(this.selfId)) return false;
     const controls = this.isHost.peek() && p.controls !== undefined ? p.controls : cur.controls;
+    const limit = size(p.limit ?? cur.limit);
+    const chosen = 'chosen' in p ? p.chosen : cur.chosen;
     const next: Policy = {
-      locked: p.locked,
-      limit: Math.max(2, Math.min(12, p.limit)),
+      locked: p.locked ?? cur.locked,
+      limit,
+      chosen: chosen && chosen < limit ? chosen : undefined,
       ver: cur.ver + 1,
       by: this.selfId,
       host: cur.host,
@@ -1339,17 +1377,18 @@ export class Session {
 
   /** This listener reduces the steady background noise in `id`'s sound. */
   cleansNoise(id: string): boolean {
-    const name = this.peers.peek().find((p) => p.id === id)?.info.name;
-    return !!name && settings.peek().cleanNoise.includes(name);
+    const info = this.peers.peek().find((p) => p.id === id)?.info;
+    return !!info && settings.peek().cleanNoise.includes(keptUnder(info));
   }
 
   /** Reduce (or not) the steady background noise in `id`'s sound, for this listener only. Remembered by name. */
   setCleanNoise(id: string, on: boolean): void {
-    const name = this.peers.peek().find((p) => p.id === id)?.info.name;
-    if (!name) return;
+    const info = this.peers.peek().find((p) => p.id === id)?.info;
+    if (!info) return;
     engine.ensure();
-    const list = settings.peek().cleanNoise.filter((n) => n !== name);
-    update({ cleanNoise: on ? [...list, name].slice(-50) : list });
+    const kept = keptUnder(info);
+    const list = settings.peek().cleanNoise.filter((n) => n !== kept);
+    update({ cleanNoise: on ? [...list, kept].slice(-50) : list });
   }
 
   /** Someone's screen sound plays while they share it (their state says so), and stops with it. */
@@ -1578,6 +1617,7 @@ export class Session {
     // seconds into the lesson (two short sweeps). Whoever the others play in time with must be measured: what the
     // browser reports misses much of it on some devices (Safari reports little of its output's and microphone's
     // delay, which a laptop's echo cancelling can make several times longer than assumed)
+    /** (in this lesson: the next one asks again) */
     const tried = new Set<string>();
     let pending: ReturnType<typeof setTimeout> | null = null;
     this.disposers.push(
@@ -1597,6 +1637,7 @@ export class Session {
         void this.media.outputLabel.value;
         if (pending) clearTimeout(pending);
         pending = null;
+        if (this.phase.value !== 'room') tried.clear();
         if (!ready) return;
         const key = this.deviceKey();
         if (key in settings.peek().calibration || tried.has(key)) return;
@@ -1902,7 +1943,9 @@ export class Session {
             body: next.controls ? t('The track, the metronome and recording.') : undefined,
           });
         }
-        if (next.locked !== cur.locked || next.limit !== cur.limit) {
+        // (nobody has changed anything where a place that had been made for someone went with them)
+        const givenBack = next.limit < cur.limit && next.limit >= (cur.chosen ?? Infinity);
+        if (next.locked !== cur.locked || (next.limit !== cur.limit && !givenBack)) {
           const who = this.peers.peek().find((x) => x.id === next.by)?.info.name ?? t('Someone');
           toast({
             kind: 'info',

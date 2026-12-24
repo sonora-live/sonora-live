@@ -20,7 +20,7 @@
 
 // Two people press at the same moment ("Ready? Go!", or both at the last bar of a page). The first press arrives, and turns
 // the other's Play into Pause, or the page, just before they press: then theirs would undo it, or turn two pages. So what
-// someone else has just done with a press is remembered for a moment (otherPressed()), and the same press here is not
+// someone else has just done with a press is remembered for a moment (pressedAsWell()), and the same press here is not
 // taken for another one.
 
 import { signal, type Signal } from '@preact/signals';
@@ -131,15 +131,18 @@ export class SharedState<T extends object> {
     if (!newer) return null;
     const next = this.kind.read(msg, from);
     if (!next) return null;
-    const way = cur.by && by !== this.host.selfId() ? this.kind.way(cur, next) : 0;
+    const way = by !== this.host.selfId() ? this.kind.way(cur, next) : 0;
     if (way) this.press = { way, at: performance.now() };
     this.now.value = { ...next, ver, by, run };
     return cur;
   }
 
-  /** What someone else has pressed just now (`way`), or 0. */
-  otherPressed(): number {
-    return performance.now() - this.press.at < SAME_PRESS_MS ? this.press.way : 0;
+  /** Is a press `way` the one that someone else has just made as well? Asked by each press, and true once: two pages on
+   * are two presses. */
+  pressedAsWell(way = this.press.way): boolean {
+    if (performance.now() - this.press.at >= SAME_PRESS_MS || way !== this.press.way) return false;
+    this.press.at = -Infinity;
+    return true;
   }
 
   /** What someone has of the very change that holds here (null: of another one). What followed from it by itself may be

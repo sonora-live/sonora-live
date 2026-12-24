@@ -66,12 +66,14 @@ async function askApi(url: string): Promise<RTCIceServer[]> {
   }
 }
 
-function splitUrls(s: string): string[] {
-  return s
+/** the addresses in what was typed or set ("turn: relay.example.com" and "turn://relay.example.com" are meant so too) */
+const pieces = (s: string): string[] =>
+  s
+    .replace(/\b(stun|turns?):(\s+|\/\/)/gi, '$1:')
     .split(/[\s,]+/)
-    .map((u) => u.trim())
-    .filter((u) => /^(stun|turns?):/i.test(u));
-}
+    .filter(Boolean);
+
+const splitUrls = (s: string): string[] => pieces(s).filter((u) => /^(stun|turns?):./i.test(u));
 
 /**
  * A server entry the browser accepts: TURN needs a username and a credential (without them, creating any
@@ -83,9 +85,34 @@ export function usable(urls: string[], username?: string, credential?: string): 
   return ok.some((u) => /^turns?:/i.test(u)) ? { urls: ok, username, credential } : { urls: ok };
 }
 
+/** the last one tried on the browser: typing asks at every letter */
+let tried = { what: '', ok: true };
+
+/** Does the browser take it? At an address that it cannot read it refuses the whole connection, to everyone. */
+function taken(s: RTCIceServer): boolean {
+  if (!globalThis.RTCPeerConnection) return true;
+  const what = JSON.stringify(s);
+  if (what !== tried.what) {
+    let ok = true;
+    try {
+      new RTCPeerConnection({ iceServers: [s] }).close();
+    } catch {
+      ok = false;
+    }
+    tried = { what, ok };
+  }
+  return tried.ok;
+}
+
 /** The relay someone typed in the settings (null: none, or not as the browser takes it). */
-export const ownRelay = (r: { urls: string; username: string; credential: string }): RTCIceServer | null =>
-  usable(splitUrls(r.urls), r.username || undefined, r.credential || undefined);
+export function ownRelay(r: TurnConfig): RTCIceServer | null {
+  const s = usable(splitUrls(r.urls), r.username || undefined, r.credential || undefined);
+  return s && taken(s) ? s : null;
+}
+
+/** Some of what was typed is of no use as it is. */
+export const relayIncomplete = (r: TurnConfig): boolean =>
+  pieces(r.urls).length !== ((ownRelay(r)?.urls ?? []) as string[]).length;
 
 export interface IceServers {
   servers: RTCIceServer[];

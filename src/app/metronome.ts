@@ -114,7 +114,7 @@ export class Metronome {
 
   /** The button, and T. */
   toggle(): void {
-    if (this.state.otherPressed()) return;
+    if (this.state.pressedAsWell()) return;
     if (this.shared.peek().running) this.stop();
     else this.start();
   }

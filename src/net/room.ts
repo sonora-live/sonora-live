@@ -51,6 +51,9 @@ export interface MemberInfo {
   /** random per browser tab (kept across reloads of the tab) */
   id: string;
   name: string;
+  /** they typed no name: it is only what they are ("Musician"), and so may the next one's be. (Pages of before 2027 do
+   * not say) */
+  unnamed?: true;
   role: Role;
   /** when it entered the room (its own clock, ms): the earliest member leads */
   since: number;

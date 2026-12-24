@@ -97,7 +97,8 @@ function FileBubble({ m }: { m: ChatMessage }) {
 function EmojiPicker(props: { onPick: (e: string) => void; onClose: () => void; onEscape: () => void }) {
   const { onPick, onClose, onEscape } = props;
   const host = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  // (a layout effect: what it set up goes with the window, not a frame later, when the next Escape is somebody else's)
+  useLayoutEffect(() => {
     let picker: HTMLElement | null = null;
     let alive = true;
     const l = lang.peek();

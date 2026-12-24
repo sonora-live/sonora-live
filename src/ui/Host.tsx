@@ -33,7 +33,7 @@ export function HostSection() {
           )}
           checked={p.controls}
           onChange={(v) => {
-            session.setPolicy({ locked: p.locked, limit: p.limit, controls: v });
+            session.setPolicy({ controls: v });
             update({ holdControls: v });
           }}
         />

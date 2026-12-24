@@ -24,7 +24,7 @@ import { installable, promptInstall } from '../app/pwa.ts';
 import { REPO_URL, isMobile } from '../app/platform.ts';
 import { AUDIO_QUALITY, VIDEO_QUALITY, type AudioQuality, type VideoQuality } from '../media/constraints.ts';
 import { canPickSpeaker, listDevices, type DeviceLists } from '../media/local.ts';
-import { hasBuiltInTurn, ownRelay } from '../net/ice.ts';
+import { hasBuiltInTurn, relayIncomplete } from '../net/ice.ts';
 import { LevelBars, NoneInUse, Rich, Seg, Sheet, ToggleRow } from './common.tsx';
 import { pickCamera, pickMicrophone, problemText, voiceOnlyHint } from './devices.ts';
 import { SoundCheck } from './SoundCheck.tsx';
@@ -507,7 +507,7 @@ function RoomTab() {
           checked={policy.locked}
           disabled={held}
           onChange={(v) => {
-            session.setPolicy({ locked: v, limit: policy.limit });
+            session.setPolicy({ locked: v });
             update({ lockRooms: v });
           }}
         />
@@ -679,7 +679,7 @@ function ConnectionTab() {
               aria-label={t('TURN credential')}
             />
           </div>
-          {turn.urls.trim() && !ownRelay(turn) && (
+          {relayIncomplete(turn) && (
             <div class="hint hint-warn" role="status" data-testid="turn-incomplete">
               <TriangleAlert />
               <span>

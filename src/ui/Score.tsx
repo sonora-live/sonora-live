@@ -26,21 +26,12 @@ import { session } from '../app/session.ts';
 import { t } from '../app/i18n.ts';
 import { log } from '../app/log.ts';
 import { takesTouches } from './common.tsx';
-import {
-  drawStroke,
-  drawText,
-  INK_COLORS,
-  MAX_NOTE,
-  ownColor,
-  type InkTool,
-  type Stroke,
-  type TextNote,
-} from '../media/ink-core.ts';
+import { drawStroke, drawText, INK_COLORS, MAX_NOTE, ownColor, type Stroke, type TextNote } from '../media/ink-core.ts';
 import { InkGesture } from '../media/ink-gesture.ts';
 import { pixelRatio } from '../media/canvas-size.ts';
 import { newId } from '../app/chat.ts';
 import { afterPress, focused, typesText } from './keys.ts';
-import { writing } from './state.ts';
+import { tool, writing } from './state.ts';
 import { HeldNote } from './Host.tsx';
 import { CannotOpen } from './CannotOpen.tsx';
 import { Recent } from './Library.tsx';
@@ -57,10 +48,7 @@ import {
 
 const score = session.score;
 
-type Tool = 'view' | InkTool | 'text' | 'eraser';
-
-/** this side's tool, and the colour picked by hand (null: one's own, see myColor) */
-export const tool = signal<Tool>('view');
+/** the colour picked by hand (null: one's own, see myColor) */
 const color = signal<string | null>(null);
 const size = signal<PageSize>('auto');
 /** hidden here by hand (until another score is opened) */

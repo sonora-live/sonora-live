@@ -149,7 +149,8 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
 - A **room is created the moment you open the page**, with a 6-character code (no look-alike characters), a link, a
   QR code and the phone's share sheet.
 - **Locked to 2 people by default** (adjustable from 2 to 12). Anyone else **knocks**; everyone inside sees who it is
-  and can let them in with one click.
+  and can let them in with one click. That place goes with them: five minutes after they left, the next one knocks
+  again.
 - **Join notifications**, on by default: a soft chime, a toast, a system notification when the tab is in the
   background (the browser asks for it when you open a room or copy its link), a counter in the tab title, and a
   vibration on phones.

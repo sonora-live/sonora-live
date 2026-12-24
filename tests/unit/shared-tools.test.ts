@@ -800,10 +800,41 @@ describe('in time', () => {
     await wait(200);
     expect(ana.backing.shared.peek().playing).toBe(false);
     // and one's own second press counts at once
+    await wait(1000);
     ana.backing.toggle();
     ana.backing.toggle();
     await wait(200);
     expect(ben.backing.shared.peek().playing).toBe(false);
+  });
+
+  it('… and so with a metronome that nobody has touched yet', async () => {
+    for (const apart of [0, 50, 300]) {
+      const l = new Lesson();
+      const [ana, ben] = [l.join('ana'), l.join('ben')];
+      ana.metronome.toggle();
+      await wait(apart);
+      ben.metronome.toggle();
+      await wait(1000);
+      const run = [ana, ben].map((p) => p.metronome.shared.peek().running);
+      expect(run, `${apart} ms apart`).toEqual([true, true]);
+    }
+  });
+
+  it('“From the top!”: one goes back to the start, the other presses Play at once, and it plays', async () => {
+    const l = new Lesson();
+    const [ana, ben] = [l.join('ana'), l.join('ben')];
+    void ana.backing.load(track());
+    await wait(1000);
+    for (const after of [100, 300]) {
+      ana.backing.play();
+      await wait(5000);
+      ana.backing.stop();
+      await wait(after);
+      ben.backing.toggle();
+      await wait(1000);
+      expect([ana, ben].map((p) => p.backing.shared.peek().playing)).toEqual([true, true]);
+      expect(trackAt(ben)).toBeLessThan(1.2);
+    }
   });
 
   it('both turn the page at its last bar: one page, not two', async () => {
@@ -825,6 +856,15 @@ describe('in time', () => {
     ana.score.turn(-1);
     await wait(100);
     expect(pages()).toEqual([2, 2]);
+    // a repeat, two pages back: he presses twice as she presses once
+    ana.score.setPage(3);
+    await wait(1000);
+    ana.score.turn(-1);
+    await wait(100);
+    ben.score.turn(-1);
+    ben.score.turn(-1);
+    await wait(100);
+    expect(pages()).toEqual([1, 1]);
   });
 
   it('two move the track while cut off from each other: afterwards it stays where the one change put it', async () => {

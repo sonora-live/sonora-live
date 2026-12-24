@@ -11,6 +11,9 @@ export interface Policy {
   /** limit the room to `limit` people */
   locked: boolean;
   limit: number;
+  /** what somebody chose, while `limit` is more because one who knocked was let in: it comes down to this again once
+   * their place has been empty for a while. (Pages of before 2027 do not say, and do not pass it on: it stays, there) */
+  chosen?: number;
   /** version: the highest wins when members disagree (ties: the larger author id) */
   ver: number;
   by: string;
@@ -63,6 +66,9 @@ export function agree(mine: Policy, theirs: Policy, here: { mine: boolean; their
   return { ...next, controls, opened, held };
 }
 
+/** how many people a room may be for */
+export const size = (n: number): number => Math.max(2, Math.min(12, Math.round(n)));
+
 const count = (x: unknown): number | undefined => (typeof x === 'number' && x >= 0 && x < Infinity ? x : undefined);
 
 /** What someone else's page says, if it is a policy: checked and cut to size. */
@@ -71,7 +77,8 @@ export function validPolicy(x: unknown): Policy | null {
   if (!p || typeof p.locked !== 'boolean' || typeof p.limit !== 'number' || typeof p.ver !== 'number') return null;
   return {
     locked: p.locked,
-    limit: Math.max(2, Math.min(12, Math.round(p.limit))),
+    limit: size(p.limit),
+    chosen: count(p.chosen) && size(p.chosen!),
     ver: p.ver,
     by: String(p.by ?? ''),
     host: String(p.host ?? p.by ?? ''),

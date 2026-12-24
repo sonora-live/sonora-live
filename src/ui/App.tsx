@@ -16,7 +16,8 @@ export function App() {
     const warn = (e: BeforeUnloadEvent) => {
       if (
         (session.phase.peek() === 'room' && (session.peers.peek().length > 0 || session.score.unsaved.peek())) ||
-        session.recorder.state.peek() !== 'idle'
+        session.recorder.state.peek() !== 'idle' ||
+        session.score.saving.peek()
       ) {
         e.preventDefault();
         e.returnValue = '';
@@ -46,6 +47,8 @@ export function App() {
 
 function Left() {
   const code = session.code.value;
+  // (a long recording, or a thick score, takes a moment: whoever shuts the laptop now has neither)
+  const saving = session.recorder.state.value === 'saving' || session.score.saving.value;
   return (
     <div class="left-page">
       <div class="atmos" />
@@ -53,6 +56,11 @@ function Left() {
         <Logo size={56} />
         <h2>{t('You left the lesson')}</h2>
         <p>{t('Camera and microphone are off. The room stays open for the others.')}</p>
+        {saving && (
+          <p class="left-saving" role="status">
+            <span class="spinner" /> {t('Saving…')}
+          </p>
+        )}
         <div class="code-actions" style="justify-content:center">
           <button class="btn btn-primary" onClick={() => session.toLobby(code)}>
             <RotateCcw /> {t('Rejoin {code}', { code: prettyCode(code) })}

@@ -217,7 +217,7 @@ export class Score {
   turn(by: 1 | -1): void {
     const pages = this.doc.peek()?.pages ?? 0;
     // (the score may have fewer pages here than its author's page says)
-    if (this.state.otherPressed() !== by) this.setPage(Math.min(this.shared.peek().page, pages - 1) + by);
+    if (!this.state.pressedAsWell(by)) this.setPage(Math.min(this.shared.peek().page, pages - 1) + by);
   }
 
   setPage(page: number): void {

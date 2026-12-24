@@ -4,6 +4,7 @@
 import { signal } from '@preact/signals';
 import { engine } from '../media/engine.ts';
 import { settings } from './settings.ts';
+import type { MemberInfo } from '../net/room.ts';
 import type { PeerView } from './participants.ts';
 
 /** Half the round trip (ms): the usual guess for the time one way. Of the shortest one lately: one slow answer on a busy
@@ -65,7 +66,7 @@ export class SoundDelay {
       this.ref = ref;
       this.measured = now;
     }
-    const byEar = nudgeFor(peers.find((p) => p.id === ref)?.info.name);
+    const byEar = nudgeFor(peers.find((p) => p.id === ref)?.info);
     this.ms.value = this.measured && Math.max(1, Math.round(this.measured + byEar));
     return this.ms.peek();
   }
@@ -75,8 +76,13 @@ export class SoundDelay {
 export const MAX_NUDGE_MS = 200;
 export const NUDGE_STEP_MS = 10;
 
-/** What this listener set by ear for `name` (ms). */
-export function nudgeFor(name: string | undefined): number {
-  const v = name ? settings.peek().nudge?.[name] : 0;
+/** What this listener set for someone is kept under their name, for the next lesson. Whoever typed none is kept apart by
+ * the tab they are in: the next one without a name is somebody else. */
+export const keptUnder = (info: Pick<MemberInfo, 'id' | 'name' | 'unnamed'>): string =>
+  info.unnamed ? info.id : info.name;
+
+/** What this listener set by ear for them (ms). */
+export function nudgeFor(info: MemberInfo | undefined): number {
+  const v = info ? settings.peek().nudge?.[keptUnder(info)] : 0;
   return typeof v === 'number' && Number.isFinite(v) ? Math.max(-MAX_NUDGE_MS, Math.min(MAX_NUDGE_MS, v)) : 0;
 }

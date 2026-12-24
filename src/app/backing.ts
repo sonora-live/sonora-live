@@ -139,7 +139,8 @@ export class BackingTrack {
       nothing: noTrack,
       write: (s) => this.write(s),
       read: (msg, from) => this.read(msg, from),
-      way: (a, b) => Number(b.playing) - Number(a.playing),
+      // (back at the start: that was no Pause, and whoever presses Play then means it)
+      way: (a, b) => (!b.playing && b.pos === (b.loop?.a ?? 0) ? 0 : Number(b.playing) - Number(a.playing)),
     });
     this.files = new SharedFile<StretchPlayer>(host, {
       what: 'track',
@@ -209,7 +210,7 @@ export class BackingTrack {
 
   /** The button, and Space: Play, or Pause. */
   toggle(): void {
-    if (this.state.otherPressed()) return;
+    if (this.state.pressedAsWell()) return;
     if (this.shared.peek().playing) this.pause();
     else this.play();
   }

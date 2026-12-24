@@ -81,43 +81,49 @@ test('teacher and student meet, with pure stereo Opus in 10 ms frames', async ({
 test('a piano on the left and the right is heard on the left and the right; on a phone’s speakers, and from one input of two, in the middle', async ({
   browser,
 }) => {
+  /** their notes, a low and a high one. (Not the same ones: the canceller would have reason to take his for her echo) */
+  const hers = [300, 900];
+  const his = [420, 1300];
   /** someone whose microphone is an interface with two inputs: a low note in the first, a high one in the second */
-  const pianist = async (name: string, hash = '', settings: object = {}) => {
+  const pianist = async (name: string, notes: number[], hash = '', settings: object = {}) => {
     const ctx = await browser.newContext({ permissions: media() });
-    await ctx.addInitScript((s) => {
-      localStorage.setItem('sonora.settings.v1', JSON.stringify({ level: false, ...s }));
-      const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-      navigator.mediaDevices.getUserMedia = async (want) => {
-        const given = await real(want);
-        if (!want?.audio) return given;
-        const ctx = new AudioContext();
-        const sides = ctx.createChannelMerger(2);
-        const out = ctx.createMediaStreamDestination();
-        const inputs = [300, 900].map((hz, side) => {
-          const tone = ctx.createOscillator();
-          tone.frequency.value = hz;
-          // (a player's notes: with an end, so that the empty input's own noise is known)
-          const notes = ctx.createGain();
-          for (let t = 0; t < 120; t++) {
-            notes.gain.setValueAtTime(0.5, ctx.currentTime + t);
-            notes.gain.setTargetAtTime(0, ctx.currentTime + t + 0.7, 0.03);
-          }
-          const input = ctx.createGain();
-          tone.connect(notes).connect(input).connect(sides, 0, side);
-          tone.start();
-          return input;
-        });
-        sides.connect(out);
-        // (it is opened again when he puts his headphones on)
-        const page = window as unknown as { second?: GainNode[] };
-        (page.second ??= []).push(inputs[1]);
-        document.addEventListener('click', () => void ctx.resume(), true);
-        const [track] = out.stream.getAudioTracks();
-        const set = given.getAudioTracks()[0].getSettings();
-        track.getSettings = () => ({ ...set, channelCount: 2 });
-        return new MediaStream([track, ...given.getVideoTracks()]);
-      };
-    }, settings);
+    await ctx.addInitScript(
+      ({ settings, notes: hertz }) => {
+        localStorage.setItem('sonora.settings.v1', JSON.stringify({ level: false, ...settings }));
+        const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        navigator.mediaDevices.getUserMedia = async (want) => {
+          const given = await real(want);
+          if (!want?.audio) return given;
+          const ctx = new AudioContext();
+          const sides = ctx.createChannelMerger(2);
+          const out = ctx.createMediaStreamDestination();
+          const inputs = hertz.map((hz, side) => {
+            const tone = ctx.createOscillator();
+            tone.frequency.value = hz;
+            // (a player's notes: with an end, so that the empty input's own noise is known)
+            const notes = ctx.createGain();
+            for (let t = 0; t < 120; t++) {
+              notes.gain.setValueAtTime(0.5, ctx.currentTime + t);
+              notes.gain.setTargetAtTime(0, ctx.currentTime + t + 0.7, 0.03);
+            }
+            const input = ctx.createGain();
+            tone.connect(notes).connect(input).connect(sides, 0, side);
+            tone.start();
+            return input;
+          });
+          sides.connect(out);
+          // (it is opened again when he puts his headphones on)
+          const page = window as unknown as { second?: GainNode[] };
+          (page.second ??= []).push(inputs[1]);
+          document.addEventListener('click', () => void ctx.resume(), true);
+          const [track] = out.stream.getAudioTracks();
+          const set = given.getAudioTracks()[0].getSettings();
+          track.getSettings = () => ({ ...set, channelCount: 2 });
+          return new MediaStream([track, ...given.getVideoTracks()]);
+        };
+      },
+      { settings, notes },
+    );
     const p = await ctx.newPage();
     await p.goto(urlFor('teacher', hash));
     await p.getByPlaceholder('e.g. Clara').fill(name);
@@ -126,8 +132,8 @@ test('a piano on the left and the right is heard on the left and the right; on a
     return p;
   };
   /** what is heard of the other: each note in its ear, or both in both */
-  const heard = (p: Page) =>
-    p.evaluate(async () => {
+  const heard = (p: Page, notes: number[]) =>
+    p.evaluate(async (notes) => {
       type Heard = { peers: { value: { audio: MediaStream | null }[] } };
       const stream = (window as unknown as { sonora: Heard }).sonora.peers.value[0]?.audio;
       if (!stream?.getAudioTracks().length) return 'nothing';
@@ -152,7 +158,7 @@ test('a piano on the left and the right is heard on the left and the right; on a
         ears.forEach((ear, side) => {
           const x = new Float32Array(ear.frequencyBinCount);
           ear.getFloatFrequencyData(x);
-          [300, 900].forEach((hz, note) => {
+          notes.forEach((hz, note) => {
             const bin = Math.round((hz * ear.fftSize) / ctx.sampleRate);
             most[side][note] = Math.max(most[side][note], ...x.subarray(bin - 2, bin + 3));
           });
@@ -164,14 +170,14 @@ test('a piano on the left and the right is heard on the left and the right; on a
       const second = high < -50 ? 'low note only, ' : '';
       if (lowRight < low - 20) return `${second}${highLeft < high - 20 || second ? 'each side its own' : '?'}`;
       return `${second}${Math.abs(lowRight - low) < 3 ? 'in the middle' : '?'}`;
-    });
+    }, notes);
 
-  const a = await pianist('Clara', '', { echo: 'off' });
-  const b = await pianist('Leo', await codeOf(a), { echo: 'on', canceller: 'music' });
+  const a = await pianist('Clara', hers, '', { echo: 'off' });
+  const b = await pianist('Leo', his, await codeOf(a), { echo: 'on', canceller: 'music' });
   await connected(a, 1);
   await connected(b, 1);
-  await expect.poll(() => heard(a), { timeout: 15_000 }).toBe('each side its own');
-  await expect.poll(() => heard(b), { timeout: 15_000 }).toBe('in the middle');
+  await expect.poll(() => heard(a, his), { timeout: 15_000 }).toBe('each side its own');
+  await expect.poll(() => heard(b, hers), { timeout: 15_000 }).toBe('in the middle');
   // headphones, and without them again: in the middle of the lesson
   for (const [listening, where, channels] of [
     ['headphones', 'each side its own', 2],
@@ -181,9 +187,9 @@ test('a piano on the left and the right is heard on the left and the right; on a
       (l) => (window as unknown as { sonora: { setListening(l: string): void } }).sonora.setListening(l),
       listening,
     );
-    await expect.poll(() => heard(b), { timeout: 15_000 }).toBe(where);
+    await expect.poll(() => heard(b, hers), { timeout: 15_000 }).toBe(where);
     await expect.poll(async () => (await peers(b))[0].stats?.audioChannels, { timeout: 15_000 }).toBe(channels);
-    expect(await heard(a), listening).toBe('each side its own');
+    expect(await heard(a, his), listening).toBe('each side its own');
   }
   // his only microphone is in the first input, nothing in the second: she would have him in her left ear
   await b.evaluate(() => {
@@ -191,7 +197,7 @@ test('a piano on the left and the right is heard on the left and the right; on a
     page.sonora.setListening('headphones');
     for (const input of page.second) input.gain.value = 0;
   });
-  await expect.poll(() => heard(a), { timeout: 20_000 }).toBe('low note only, in the middle');
+  await expect.poll(() => heard(a, his), { timeout: 20_000 }).toBe('low note only, in the middle');
 });
 
 test('an ordinary microphone, with one channel, is not taken for one that is in one input of two', async ({
@@ -1169,6 +1175,8 @@ test('a backing track plays on both sides, in time, with shared speed and key', 
   await expect.poll(async () => (await state(b)).shared?.semis).toBe(1);
   await expect(playerB).toContainText('95%');
 
+  /** the other one has seen it and answers (a press right after someone else's is taken for the same one) */
+  const seen = () => a.waitForTimeout(700);
   // pause from the student's side reaches the teacher
   await playerB.getByTestId('track-play').click();
   await expect.poll(async () => (await state(a)).shared?.playing).toBe(false);
@@ -1176,6 +1184,7 @@ test('a backing track plays on both sides, in time, with shared speed and key', 
 
   // she starts it for him to play along: chosen before it plays, and it is so when it does
   await chosen.selectOption(leoId);
+  await seen();
   await a.getByTestId('track-play').click();
   await expect.poll(async () => (await state(b)).sounding).toBe(true);
   expect((await state(b)).shared?.ref).toBe(leoId);
@@ -1184,6 +1193,7 @@ test('a backing track plays on both sides, in time, with shared speed and key', 
   await expect.poll(async () => (await state(b)).sounding).toBe(false);
   await expect(chosen).toHaveValue(leoId);
   // he presses Play: now it is in time with him
+  await seen();
   await playerB.getByTestId('track-play').click();
   await expect.poll(async () => (await state(a)).shared?.ref).toBe(leoId);
   await expect.poll(async () => (await state(a)).shared?.playing).toBe(true);
@@ -1197,6 +1207,7 @@ test('a backing track plays on both sides, in time, with shared speed and key', 
   await playerB.getByTestId('track-play').click(); // his Play pauses it
   await expect.poll(async () => (await state(a)).shared?.playing).toBe(false);
   const before = (await state(a)).pos;
+  await seen();
   await a.getByTestId('backing-track').getByTestId('track-play').click();
   await a.waitForTimeout(1200);
   // still counting in: the track has not moved

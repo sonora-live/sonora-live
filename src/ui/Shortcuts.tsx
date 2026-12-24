@@ -9,11 +9,11 @@ import { settings } from '../app/settings.ts';
 import { t } from '../app/i18n.ts';
 import { Sheet } from './common.tsx';
 import { turnCamera, turnMicrophone } from './devices.ts';
-import { menu, sheet, toggleChat } from './state.ts';
+import { menu, sheet, toggleChat, tool } from './state.ts';
 import { shown, toggleMusic } from './Music.tsx';
 import { isLeftOver, letterOf, pressedIn, pressedWithSpace, typesText, usesArrows } from './keys.ts';
 import { leaveMenu, stepThrough } from './focus.ts';
-import { scoreShown, tool } from './Score.tsx';
+import { scoreShown } from './Score.tsx';
 
 /** the computer keyboard plays the on-screen piano: its letters are notes */
 const keysPlay = () => shown.peek().keys && settings.peek().midi.qwerty;

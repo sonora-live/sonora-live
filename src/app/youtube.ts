@@ -179,7 +179,7 @@ export class SharedVideo {
         len: this.duration.peek() || undefined,
       }),
       read: (msg, from) => this.read(msg, from),
-      way: (a, b) => Number(b.playing) - Number(a.playing),
+      way: (a, b) => (a.id === b.id ? Number(b.playing) - Number(a.playing) : 0),
     });
     this.shared = this.state.now;
     this.delay = this.later.ms;
@@ -205,7 +205,7 @@ export class SharedVideo {
 
   /** The button: Play, or Pause. */
   toggle(): void {
-    if (this.state.otherPressed()) return;
+    if (this.state.pressedAsWell()) return;
     if (this.shared.peek().playing) this.pause();
     else this.play();
   }

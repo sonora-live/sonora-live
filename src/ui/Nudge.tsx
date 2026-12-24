@@ -4,7 +4,7 @@
 
 import { session } from '../app/session.ts';
 import { settings, update } from '../app/settings.ts';
-import { MAX_NUDGE_MS, NUDGE_STEP_MS, playsAlong, startsWith } from '../app/sync.ts';
+import { keptUnder, MAX_NUDGE_MS, NUDGE_STEP_MS, playsAlong, startsWith } from '../app/sync.ts';
 import { t } from '../app/i18n.ts';
 
 /** Who the metronome or the track is in time with (`refId`) or, while it does not run, will be once it is started here
@@ -57,14 +57,16 @@ export function InTimeWith({
 }
 
 function InTimeHere({ delay, refId }: { delay: number; refId: string }) {
-  const name = session.peers.value.find((p) => p.id === refId)?.info.name;
-  if (!name || delay <= 0) return null;
-  const cur = settings.value.nudge[name] ?? 0;
+  const info = session.peers.value.find((p) => p.id === refId)?.info;
+  if (!info || delay <= 0) return null;
+  const { name } = info;
+  const kept = keptUnder(info);
+  const cur = settings.value.nudge[kept] ?? 0;
   const set = (v: number) => {
     const next = { ...settings.peek().nudge };
     const ms = Math.max(-MAX_NUDGE_MS, Math.min(MAX_NUDGE_MS, Math.round(v)));
-    if (ms) next[name] = ms;
-    else delete next[name];
+    if (ms) next[kept] = ms;
+    else delete next[kept];
     update({ nudge: next });
   };
   return (

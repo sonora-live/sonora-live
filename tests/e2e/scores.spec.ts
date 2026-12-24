@@ -184,6 +184,24 @@ test('alone at the end, with writing on the score: leaving asks first, and offer
   await expect(p.getByTestId('leave-save-score')).toHaveCount(0);
   await p.getByTestId('confirm-leave').click();
   await expect(p.getByText('You left the lesson')).toBeVisible();
+  // left while a thick score is still being saved: the page says so, and asks before it is closed
+  const saving = (is: boolean) =>
+    p.evaluate((is) => {
+      const { score } = (window as unknown as { sonora: { score: { saving: { value: boolean } } } }).sonora;
+      score.saving.value = is;
+      const closing = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(closing);
+      return closing.defaultPrevented;
+    }, is);
+  expect(await saving(true)).toBe(true);
+  await expect(p.getByRole('status').filter({ hasText: 'Saving…' })).toBeVisible();
+  expect(await saving(false)).toBe(false);
+  await expect(p.getByText('Saving…')).toHaveCount(0);
+  // the next lesson, with a score of its own: the finger that scrolls it does not draw on it
+  await p.getByRole('button', { name: /^Rejoin/ }).click();
+  await enter(p);
+  await open(p);
+  await expect(p.getByTestId('ink-pen')).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('a score with writing on every page is saved: the lesson goes on meanwhile, and a second press does not save it twice', async ({

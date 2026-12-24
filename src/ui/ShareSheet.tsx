@@ -77,9 +77,9 @@ export function LockSheet() {
   const policy = session.policy.value;
   const count = session.headcount.value;
   const held = session.controlsHeld.value;
-  const set = (locked: boolean, limit: number) => {
-    session.setPolicy({ locked, limit });
-    update({ lockRooms: locked, roomLimit: limit });
+  const setSize = (limit: number) => {
+    session.setPolicy({ locked: true, limit });
+    update({ lockRooms: true, roomLimit: limit });
   };
   return (
     <Sheet
@@ -97,7 +97,10 @@ export function LockSheet() {
         }
         checked={policy.locked}
         disabled={held}
-        onChange={(v) => set(v, policy.limit)}
+        onChange={(v) => {
+          session.setPolicy({ locked: v });
+          update({ lockRooms: v });
+        }}
       />
       <div class="row-toggle" style={policy.locked && !held ? undefined : 'opacity:.45;pointer-events:none'}>
         <Users size={20} color="var(--muted)" />
@@ -110,7 +113,7 @@ export function LockSheet() {
         <button
           class="icon-btn"
           aria-label={t('Allow one person fewer')}
-          onClick={() => set(true, Math.max(2, policy.limit - 1))}
+          onClick={() => setSize(Math.max(2, policy.limit - 1))}
           disabled={policy.limit <= 2 || !policy.locked || held}
         >
           <Minus />
@@ -121,7 +124,7 @@ export function LockSheet() {
         <button
           class="icon-btn"
           aria-label={t('Allow one more person')}
-          onClick={() => set(true, Math.min(12, policy.limit + 1))}
+          onClick={() => setSize(Math.min(12, policy.limit + 1))}
           disabled={policy.limit >= 12 || !policy.locked || held}
         >
           <Plus />

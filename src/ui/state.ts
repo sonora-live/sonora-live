@@ -13,6 +13,7 @@
 
 import { computed, effect, signal, type ReadonlySignal } from '@preact/signals';
 import { settings, update, updateMidi } from '../app/settings.ts';
+import type { InkTool } from '../media/ink-core.ts';
 
 export type SheetName = 'midi' | 'settings' | 'share' | 'lock' | 'shortcuts' | 'phone-cam';
 /** the sheet with one person's sound, as this side hears it */
@@ -87,8 +88,14 @@ export function takesWriting(): boolean {
 /** what is typed in the chat and not sent yet: there again when the panel is */
 export const draft = signal('');
 
-/** The lesson is left: nothing of it stays open for the next one. */
+export type Tool = 'view' | InkTool | 'text' | 'eraser';
+/** what this side's hand holds on the score */
+export const tool = signal<Tool>('view');
+
+/** The lesson is left: nothing of it stays open for the next one, or in one's hand (the first finger that scrolls the next
+ * student's score would draw on it). */
 export function closeAll(): void {
+  tool.value = 'view';
   sheet.value = null;
   menu.value = null;
   asked.value = null;
