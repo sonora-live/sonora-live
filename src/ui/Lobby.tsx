@@ -26,7 +26,7 @@ import { os, REPO_URL } from '../app/platform.ts';
 import { PictureWatch, type Picture } from '../media/picture.ts';
 import { listDevices, type DeviceLists } from '../media/local.ts';
 import { normalizeRoomCode, prettyCode } from '../net/code.ts';
-import { LevelBars, NoneInUse, Qr, Seg, VideoView } from './common.tsx';
+import { isEnter, LevelBars, NoneInUse, Qr, Seg, VideoView } from './common.tsx';
 import { SoundCheckButton } from './Check.tsx';
 import { initials } from '../media/initials.ts';
 import { GitHubIcon, Logo, RoleIcon, Wordmark } from './icons.tsx';
@@ -407,7 +407,7 @@ export function Lobby() {
               enterKeyHint="go"
               onInput={(e) => update({ name: (e.currentTarget as HTMLInputElement).value })}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') void enter();
+                if (isEnter(e)) void enter();
               }}
             />
           </label>
@@ -434,6 +434,17 @@ export function Lobby() {
             </div>
           )}
 
+          {typeof RTCPeerConnection === 'undefined' && (
+            <div class="hint hint-bad" data-testid="no-webrtc">
+              <TriangleAlert />
+              <span>
+                {t(
+                  'This browser cannot connect you with anyone: WebRTC is switched off in it, perhaps by an extension. Allow it for this page, or use another browser.',
+                )}
+              </span>
+            </div>
+          )}
+
           <button class="btn btn-primary btn-lg btn-block" onClick={() => void enter()} disabled={busy}>
             {busy ? <span class="spinner" /> : null}
             {fresh ? t('Enter the room') : t('Join the lesson')} <ArrowRight />
@@ -455,7 +466,7 @@ export function Lobby() {
                   enterKeyHint="go"
                   onInput={(e) => (typed.value = (e.currentTarget as HTMLInputElement).value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && typed.peek().trim()) join();
+                    if (isEnter(e) && typed.peek().trim()) join();
                   }}
                 />
                 <button class="btn" disabled={!typed.value.trim()} onClick={() => void join()}>

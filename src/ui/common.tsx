@@ -33,6 +33,10 @@ export function size(bytes: number): string {
   return text(Math.max(1, bytes / 1e3), 'kilobyte');
 }
 
+/** Enter, pressed to go on. (In Japanese, Chinese and Korean it also takes the word being written; Safari says so by the
+ * number of the key only.) */
+export const isEnter = (e: KeyboardEvent): boolean => e.key === 'Enter' && !e.isComposing && e.keyCode !== 229;
+
 /**
  * For what is played or drawn on with a finger, not pressed: on a touch screen, Chrome gives a touch near a button to
  * that button (a finger is wide), unless what is under the finger takes clicks as well. The top of a piano key, near

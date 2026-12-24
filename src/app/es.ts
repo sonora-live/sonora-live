@@ -545,6 +545,8 @@ export const ES: Record<string, string> = {
   'Still trying, by itself.': 'Sigue intentándolo solo.',
   'Your camera sends a black picture: is its cover closed, or is it switched off by a key on the keyboard?':
     'Tu cámara envía una imagen negra: ¿tiene la tapa cerrada o está apagada con una tecla del teclado?',
+  'This browser cannot connect you with anyone: WebRTC is switched off in it, perhaps by an extension. Allow it for this page, or use another browser.':
+    'Este navegador no puede conectarte con nadie: tiene WebRTC desactivado, quizá por una extensión. Permítelo para esta página o usa otro navegador.',
   'No picture from your camera: another app may be using it, or it is switched off by a key on the keyboard.':
     'No llega imagen de tu cámara: puede que otra app la esté usando o que esté apagada con una tecla del teclado.',
   "Allow the camera and microphone in your browser's request, at the top of the window.":

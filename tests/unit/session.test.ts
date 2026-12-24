@@ -48,6 +48,12 @@ describe('a lesson', () => {
     for (const v of [ana, ben]) expectNothingLeft(app, v);
   });
 
+  it('in a browser that keeps nothing for the page (cookies blocked), and refuses it a way to its other tabs', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana', '', {}, { keepsNothing: true });
+    expect(ana.session.phase.peek()).toBe('room');
+  });
+
   it('left while it was still being entered, at whatever moment: as if never entered', async () => {
     for (const reachable of [true, false])
       for (const after of [0, 20, 100, 1000]) {

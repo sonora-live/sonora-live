@@ -184,6 +184,8 @@ export class Tab {
   userAgent = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0.0.0';
   /** its AudioContext, for a test that needs one (audio.ts) */
   AudioContext: typeof FakeContext | undefined;
+  /** cookies are blocked for the site: a page may keep nothing, nor speak with its other tabs (Firefox) */
+  keepsNothing = false;
   /** the audio elements the page made */
   audio: Element[] = [];
   private media = new EventTarget();
@@ -350,6 +352,7 @@ export function loadTab(tab: Tab, page: Page): Record<string, unknown> {
   const globals = tab.load();
   globals.BroadcastChannel = class extends Channel {
     constructor(name: string) {
+      if (tab.keepsNothing) throw new DOMException('The operation is insecure.', 'SecurityError');
       super(name, tab, page);
     }
   };

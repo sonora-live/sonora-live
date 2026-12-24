@@ -24,7 +24,7 @@ export interface ScoreDoc {
 const loadPdfJs = lazy(async () => {
   await import('./pdf-older.ts');
   const [lib, parts] = await Promise.all([import('pdfjs-dist/legacy/build/pdf.mjs'), import('./pdf-parts.ts')]);
-  return { lib, partsFor: parts.partsFor };
+  return { lib, ...parts };
 });
 
 export const isPdf = (mime: string, name: string) => mime === 'application/pdf' || /\.pdf$/i.test(name);
@@ -38,12 +38,18 @@ export async function openScore(blob: Blob, name: string): Promise<ScoreDoc> {
 
 /** A PDF opened by pdf.js, in a worker of its own. */
 async function openPdf(blob: Blob): Promise<OpenPdf> {
-  const { lib, partsFor } = await loadPdfJs();
+  const { lib, partsFor, DECODERS } = await loadPdfJs();
   const { Parts, missing } = partsFor();
   const data = new Uint8Array(await blob.arrayBuffer());
   const port = new Worker(new URL('./pdf-worker.ts', import.meta.url), { type: 'module', name: 'pdf' });
   const worker = lib.PDFWorker.create({ port });
-  const loading = lib.getDocument({ data, worker, BinaryDataFactory: Parts, useWorkerFetch: false });
+  const loading = lib.getDocument({
+    data,
+    worker,
+    BinaryDataFactory: Parts,
+    useWorkerFetch: false,
+    wasmUrl: DECODERS,
+  });
   const close = () =>
     void loading
       .destroy()

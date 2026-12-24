@@ -248,7 +248,7 @@ class Lesson {
       role,
       of,
       chat,
-      backing: new BackingTrack({ ...host, sendFile: sendFile('backing') }, () => me.metronome.shared.peek()),
+      backing: new BackingTrack({ ...host, sendFile: sendFile('backing') }, () => me.metronome),
       score: new Score({ ...host, sendFile: sendFile('score') }),
       video: new SharedVideo(host),
       metronome: new Metronome(host),
@@ -1070,6 +1070,34 @@ describe('in time', () => {
     await wait(500);
     s.backing.play();
     expect(s.backing.shared.value.countIn).toEqual({ bpm: 72, beats: 3 });
+  });
+
+  it('with the metronome running already, its next bar is the count-in: one row of clicks, and the track starts on a “one”', async () => {
+    for (const first of ['teacher', 'student'])
+      for (const apart of [0, 130, 700, 1500]) {
+        metronome({ countIn: true, bpm: 100, beats: 4 });
+        const l = new Lesson();
+        const both = [l.join('teacher'), l.join('student')];
+        void l.people.get(first)!.backing.load(track());
+        await wait(1000);
+        h.voices.length = 0;
+        l.people.get('teacher')!.metronome.start();
+        await wait(2400 + apart);
+        both[1].backing.play();
+        await wait(6000);
+        for (const p of both) {
+          // (each bar from the metronome's own start, 2.4 s long: how far from one the track began)
+          const m = p.metronome.shared.peek();
+          const bars = (p.backing.shared.peek().anchor - m.anchor) / 2400;
+          expect(Math.abs(bars - Math.round(bars)) * 2400, `${p.id}, ${apart} ms later`).toBeLessThan(2);
+          expect(trackAt(p)).toBeGreaterThan(0);
+        }
+        const clicks = h.voices.map((v) => v.log.map((c) => c.at).sort((a, b) => a - b));
+        expect(clicks.filter((c) => c.length)).toHaveLength(2);
+        for (const c of clicks)
+          for (let i = 1; i < c.length; i++) expect(Math.abs(c[i] - c[i - 1] - 600)).toBeLessThan(2);
+        for (const p of both) l.leave(p.id);
+      }
   });
 
   it('Pause during the count-in stops its clicks', async () => {

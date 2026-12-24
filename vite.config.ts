@@ -3,6 +3,7 @@ import type { Server } from 'node:http';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { attachRelay } from './server/relay.ts';
+import { olderPdf, pdfDecoders } from './tools/pdf-older.ts';
 import { versioning } from './tools/versioning.ts';
 import { randomBytes } from 'node:crypto';
 import { scramble } from './src/net/scramble.ts';
@@ -92,6 +93,8 @@ export default defineConfig({
   plugins: [
     localRelay(),
     versioning(),
+    pdfDecoders(),
+    olderPdf(),
     webAnalytics(),
     VitePWA({
       // registered by src/app/update.ts, which also decides when a page reloads (never during a lesson)
@@ -147,6 +150,7 @@ export default defineConfig({
           'assets/selfie_segmentation*',
           'assets/{jbig2,openjpeg}-*.wasm',
           'assets/pdf-worker-*',
+          'assets/pdf-decoders-*/**',
         ],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallback: null,
@@ -166,7 +170,9 @@ export default defineConfig({
           {
             // what pdf.js loads for a score: its worker (1.3 MB), decoders, fonts (hashed names, as above)
             urlPattern: ({ url }) =>
-              /\/assets\/(pdf-worker|jbig2|openjpeg|Foxit|LiberationSans)|\/assets\/[^/]*\.bcmap$/.test(url.pathname),
+              /\/assets\/(pdf-worker|pdf-decoders|jbig2|openjpeg|Foxit|LiberationSans)|\/assets\/[^/]*\.bcmap$/.test(
+                url.pathname,
+              ),
             handler: 'CacheFirst',
             options: { cacheName: 'sonora-pdf-v1', expiration: { maxEntries: 40 } },
           },
@@ -198,6 +204,7 @@ export default defineConfig({
   ],
   // (the development server finds out about a worker's imports only when it runs, and would reload the page then)
   optimizeDeps: { exclude: ['pdfjs-dist/legacy/build/pdf.worker.min.mjs'] },
+  worker: { plugins: () => [olderPdf()] },
   server: {
     host: true,
     port: 5173,

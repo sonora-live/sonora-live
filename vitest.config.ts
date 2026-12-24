@@ -1,8 +1,9 @@
 import { defineConfig } from 'vitest/config';
+import { pdfDecoders } from './tools/pdf-older.ts';
 import { versioning } from './tools/versioning.ts';
 
 export default defineConfig({
-  plugins: [versioning()],
+  plugins: [versioning(), pdfDecoders()],
   oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
   define: {
     __APP_VERSION__: JSON.stringify('test'),

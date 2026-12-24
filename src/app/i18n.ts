@@ -122,7 +122,25 @@ export function capital(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-const timeOfDay = perLang((l) => new Intl.DateTimeFormat(l, { hour: '2-digit', minute: '2-digit' }));
+/** Times and dates as they are written where the reader is. English is read by people from everywhere (it is also what
+ * someone sees whose language the app does not have): 3:15 PM to one, 15:15 to another, as in the first of the browser's
+ * languages. */
+export function regional(
+  l: Lang,
+  prefs: readonly string[] = typeof navigator === 'undefined' ? [] : (navigator.languages ?? []),
+): { locale: string; hourCycle?: 'h11' | 'h12' | 'h23' | 'h24' } {
+  const locale = prefs.find((p) => p.toLowerCase().split('-')[0] === l) ?? l;
+  if (l !== 'en' || !prefs[0]) return { locale };
+  return { locale, hourCycle: new Intl.DateTimeFormat(prefs[0], { hour: 'numeric' }).resolvedOptions().hourCycle };
+}
+
+const dateFormat = (options: Intl.DateTimeFormatOptions) =>
+  perLang((l) => {
+    const { locale, hourCycle } = regional(l);
+    return new Intl.DateTimeFormat(locale, { ...options, hourCycle });
+  });
+
+const timeOfDay = dateFormat({ hour: '2-digit', minute: '2-digit' });
 
 /** A time of day, in the current language's format ('' for what is no time at all, whoever sent it). */
 export function clock(ms: number): string {
@@ -130,7 +148,7 @@ export function clock(ms: number): string {
   return Number.isNaN(d.getTime()) ? '' : timeOfDay().format(d);
 }
 
-const dayAndTime = perLang((l) => new Intl.DateTimeFormat(l, { dateStyle: 'medium', timeStyle: 'short' }));
+const dayAndTime = dateFormat({ dateStyle: 'medium', timeStyle: 'short' });
 
 /** A date and a time, the same way. */
 export function when(ms: number): string {

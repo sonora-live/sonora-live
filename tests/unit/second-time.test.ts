@@ -198,6 +198,33 @@ describe('the speakers’ delay', () => {
     await pass(5 * MINUTE);
     expect(said()).toBe(2);
   });
+
+  it('is measured with sweeps that the others hear: not while the sound of a shared screen is on, anyone’s', async () => {
+    for (const who of ['Ana', 'Ben']) {
+      audioGlobals();
+      const app = new App();
+      const ana = await app.enter('Ana', '', { echo: 'on' }, { AudioContext: FakeContext });
+      ana.do((s) => void s.media.setMicOn(false));
+      const ben = await app.enter('Ben', ana.code);
+      await app.until(() => app.whole());
+      const said = () => ana.toasts.filter((x) => x === 'Measuring your speakers’ delay').length;
+      const sharer = who === 'Ana' ? ana : ben;
+      sharer.do((s) => void s.media.shareScreen());
+      await pass(20_000);
+      expect([!!ana.session.media.screenAudio.peek(), !!ana.session.peers.peek()[0]?.remote?.screenSound]).toEqual([
+        who === 'Ana',
+        who === 'Ben',
+      ]);
+      ana.do((s) => void s.media.setMicOn(true));
+      await pass(20_000);
+      expect(said(), who).toBe(0);
+      // and once it is over
+      sharer.do((s) => s.media.stopExtra());
+      await pass(MINUTE);
+      expect(said(), who).toBe(1);
+      App.over();
+    }
+  });
 });
 
 describe('muted in one lesson, and the code of another one typed in its lobby', () => {

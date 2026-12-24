@@ -116,6 +116,15 @@ interface Clock {
 /** … as it was kept in this browser. */
 type KeptClock = { [K in keyof Clock]?: unknown };
 
+/** To this browser's other tabs; null where it lets a page keep nothing (Firefox, cookies blocked: it throws). */
+function channel(name: string): BroadcastChannel | null {
+  try {
+    return new BroadcastChannel(name);
+  } catch {
+    return null;
+  }
+}
+
 function clockOf({ began, inTouch, together = inTouch }: KeptClock): Clock {
   const past = (x: unknown) => Math.min(Number(x) || 0, Date.now());
   return { began: past(began), inTouch: past(inTouch), together: past(together) };
@@ -233,7 +242,7 @@ export class Session {
     mayControl: (id) => this.mayControl(id),
   };
   /** the backing track everyone plays in time (src/app/backing.ts) */
-  readonly backing = new BackingTrack(this.toolHost, () => this.metronome.shared.peek());
+  readonly backing = new BackingTrack(this.toolHost, () => this.metronome);
   /** the shared metronome (src/app/metronome.ts) */
   readonly metronome = new Metronome(this.toolHost);
   /** the shared score with everyone's ink (src/app/score.ts) */
@@ -645,8 +654,8 @@ export class Session {
       window.addEventListener(tap, wake, { capture: true, passive: true });
     this.startEffects();
     // a duplicated tab inherits this tab's id: tell it so it takes its own
-    if (typeof BroadcastChannel !== 'undefined') {
-      this.tabs = new BroadcastChannel('sonora-live-tabs');
+    this.tabs = channel('sonora-live-tabs');
+    if (this.tabs) {
       this.tabs.onmessage = (e) => {
         const { who, room, inside } = e.data ?? {};
         if (who === this.selfId && this.phase.peek() === 'room') this.tabs?.postMessage({ mine: this.selfId });
@@ -1223,16 +1232,7 @@ export class Session {
       cid,
       iceServers: ice.servers,
       reserve: ice.reserve,
-      // (a phone lent as a camera shows and plays nobody: everyone would make their picture once more for it, and it
-      // would receive them all, on its battery)
-      tracks: info.of
-        ? { audio: null, video: null, extra: null, screenAudio: null }
-        : {
-            audio: this.media.sentAudio.peek() ?? this.media.audio.peek(),
-            video: this.films.peek() ? this.media.sentVideo.peek() : null,
-            extra: this.media.extraTrack.peek(),
-            screenAudio: this.media.screenAudio.peek(),
-          },
+      tracks: this.tracksFor(info),
       streams: {
         audio: new MediaStream(),
         video: new MediaStream(),
@@ -1266,6 +1266,18 @@ export class Session {
     link.onLost = () => this.parts.lost(link);
     link.onMidiOpen = () => link.sendMidi(this.midi.helloPacket());
     return link;
+  }
+
+  /** What we send to them now. (A phone lent as a camera shows and plays nobody: everyone would make their picture once
+   * more for it, and it would receive them all, on its battery.) */
+  private tracksFor(info: MemberInfo): Record<Slot, MediaStreamTrack | null> {
+    if (info.of) return { audio: null, video: null, extra: null, screenAudio: null };
+    return {
+      audio: this.media.sentAudio.peek() ?? this.media.audio.peek(),
+      video: this.films.peek() ? this.media.sentVideo.peek() : null,
+      extra: this.media.extraTrack.peek(),
+      screenAudio: this.media.screenAudio.peek(),
+    };
   }
 
   private sendSignal(to: string, data: SignalData): void {
@@ -1623,6 +1635,10 @@ export class Session {
     /** who is here and by what name (`peers` changes every second, with their statistics) */
     const names = computed(() => this.peers.value.map((p) => `${p.id} ${p.info.name}`).join('\n'));
     const oneSided = computed(() => this.peers.value.map((p) => (p.remote?.oneSided ? p.id : '')).join('\n'));
+    /** a shared screen has a sound, anybody's */
+    const screenSounds = computed(
+      () => !!this.media.screenAudio.value || this.peers.value.some((p) => p.remote?.screenSound),
+    );
     // on speakers, a round trip never measured for this output and microphone: measured once, by itself, a few
     // seconds into the lesson (two short sweeps). Whoever the others play in time with must be measured: what the
     // browser reports misses much of it on some devices (Safari reports little of its output's and microphone's
@@ -1642,7 +1658,8 @@ export class Session {
           // never over music: the sweeps would be heard over it (and disturb the track's echo canceller)
           !this.backing.sounding.value &&
           !this.metronome.shared.value.running &&
-          !this.video.shared.value.playing;
+          !this.video.shared.value.playing &&
+          !screenSounds.value;
         void calibration.value;
         void this.media.outputLabel.value;
         if (pending) clearTimeout(pending);
@@ -1904,8 +1921,10 @@ export class Session {
           this.heardOn.add(link);
           this.room.joined(id);
           for (const tool of [this.backing, this.score]) tool.introduced(id);
-          // (their offer was here before anybody had said that they are a phone)
-          if (info.of) for (const slot of SLOTS) void link.setTrack(slot, null);
+          // (the link may be older than the word that they are a phone; or that they are one no more: the lesson opened as
+          // a person on the phone that filmed, the laptop's battery being empty)
+          const tracks = this.tracksFor(info);
+          for (const slot of SLOTS) void link.setTrack(slot, tracks[slot]);
         }
         const prevMidi = before?.midi;
         // (not when they send it again after a pause: it was connected all along. One without a name cannot be told)

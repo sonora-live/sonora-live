@@ -12,6 +12,14 @@ const urls = import.meta.glob<string>(
 );
 const byName = new Map(Object.entries(urls).map(([path, url]) => [path.slice(path.lastIndexOf('/') + 1), url]));
 
+/**
+ * The same decoders in plain JavaScript, where the browser cannot run those (the one for JPEG 2000 wants what no Safari
+ * has yet, so no iPad, nor a Firefox before 145; the other one, what Safari 16.4 brought). pdf.js then asks for them by
+ * itself, by name, in this folder (tools/pdf-older.ts).
+ */
+export const DECODERS = new URL(__PDF_DECODERS__, document.baseURI).href;
+const runs = (code: Uint8Array) => typeof WebAssembly === 'object' && WebAssembly.validate(code as BufferSource);
+
 const TRIES = 3;
 
 /** pdf.js's `BinaryDataFactory`, one for each PDF. */
@@ -36,6 +44,9 @@ export function partsFor() {
       if (!url) throw new Error(`no ${filename} here`);
       try {
         const data = await get(url);
+        // (here first, where it is known when it does not arrive: pdf.js would leave the page white without a word)
+        if (filename.endsWith('.wasm') && !runs(data))
+          await get(DECODERS + filename.replace('.wasm', '_nowasm_fallback.js'));
         missing.delete(filename);
         return data;
       } catch (e) {

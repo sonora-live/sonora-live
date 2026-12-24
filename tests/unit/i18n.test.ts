@@ -6,7 +6,7 @@ import { ES } from '../../src/app/es.ts';
 import { DE } from '../../src/app/de.ts';
 import { IT } from '../../src/app/it.ts';
 import { PT } from '../../src/app/pt.ts';
-import { browserLang, lang, loadLang, t, tn } from '../../src/app/i18n.ts';
+import { browserLang, lang, loadLang, regional, t, tn } from '../../src/app/i18n.ts';
 
 const DICTS: Record<string, Record<string, string>> = {
   French: FR,
@@ -122,6 +122,22 @@ describe('languages', () => {
     expect(browserLang(['es-419'])).toBe('es');
     expect(browserLang(['ja'])).toBe('en');
     expect(browserLang([])).toBe('en');
+  });
+
+  it('writes the time as it is written where the reader is', () => {
+    const time = (l: Parameters<typeof regional>[0], prefs: string[]) => {
+      const { locale, hourCycle } = regional(l, prefs);
+      return new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', hourCycle }).format(
+        new Date(2026, 4, 4, 15, 15),
+      );
+    };
+    expect(time('en', ['en-GB', 'en'])).toBe('15:15');
+    expect(time('en', ['en-US'])).toMatch(/^3:15\sPM$/);
+    expect(time('fr', ['fr-FR'])).toBe('15:15');
+    // the app in English, because it does not speak theirs, or by their choice
+    expect(time('en', ['sv-SE', 'en-US'])).toBe('15:15');
+    expect(time('en', ['de-DE'])).toBe('15:15');
+    expect(time('de', ['en-US'])).toBe('15:15');
   });
 
   it('translates, fills placeholders and uses each language’s plural rules', async () => {

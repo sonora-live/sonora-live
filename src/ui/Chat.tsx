@@ -10,7 +10,7 @@ import { Download, FileMusic, FileText, Lock, Paperclip, SendHorizontal, Smile }
 import { session, roleLabel } from '../app/session.ts';
 import { emojiOnly, type ChatMessage } from '../app/chat.ts';
 import { clock, lang, t, tn } from '../app/i18n.ts';
-import { size } from './common.tsx';
+import { isEnter, size } from './common.tsx';
 import { emojiData, pickerWords } from './emoji.ts';
 import { isWords } from './drop.ts';
 import { draft, keepPanel, takesWriting } from './state.ts';
@@ -381,7 +381,7 @@ function Composer({ files, onSend }: { files: (fl: FileList | null | undefined) 
             // (the key that opened the chat, held a little long)
             if (!e.repeat) pressed.current = true;
             else if (!pressed.current) return e.preventDefault();
-            if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+            if (isEnter(e) && !e.shiftKey) {
               e.preventDefault();
               send();
             } else if (e.key === 'Escape' && !e.isComposing && !emoji) ta.current?.blur(); // (the shortcuts are there again)

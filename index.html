@@ -75,6 +75,35 @@
       </svg>
     </div>
     <noscript>Sonora Live needs JavaScript to run. · <span lang="fr">Sonora Live a besoin de JavaScript pour fonctionner.</span></noscript>
+    <script>
+      // The browser cannot start the app (it is too old to read it, or refuses it something): say so, or the logo would
+      // pulse for ever. (In JavaScript as every browser knows it, and with its own few words: nothing else is there yet)
+      (function () {
+        var words = {
+          en: 'Sonora Live could not start in this browser. Load the page again; if it stays like this, open it in a current version of Chrome, Edge, Firefox or Safari.',
+          fr: 'Sonora Live n’a pas pu démarrer dans ce navigateur. Rechargez la page ; si rien ne change, ouvrez-la dans une version récente de Chrome, Edge, Firefox ou Safari.',
+          es: 'Sonora Live no ha podido iniciarse en este navegador. Vuelve a cargar la página; si sigue igual, ábrela en una versión reciente de Chrome, Edge, Firefox o Safari.',
+          de: 'Sonora Live konnte in diesem Browser nicht starten. Lade die Seite neu; wenn es so bleibt, öffne sie in einer aktuellen Version von Chrome, Edge, Firefox oder Safari.',
+          it: 'Sonora Live non è riuscito ad avviarsi in questo browser. Ricarica la pagina; se non cambia nulla, aprila in una versione recente di Chrome, Edge, Firefox o Safari.',
+          pt: 'O Sonora Live não conseguiu iniciar neste navegador. Recarregue a página; se continuar assim, abra-a em uma versão recente do Chrome, Edge, Firefox ou Safari.',
+        };
+        function failed(e) {
+          // (ours only: not a picture that is missing, nor what an extension or the statistics do wrong)
+          var ours = e.type === 'unhandledrejection' || (e.target && e.target.type === 'module') || (e.filename || '').indexOf(location.origin) === 0;
+          if (!ours) return;
+          setTimeout(function () {
+            var boot = document.getElementById('boot');
+            if (!boot) return;
+            var text = words[(navigator.language || 'en').slice(0, 2).toLowerCase()] || words.en;
+            boot.innerHTML = '<p role="alert" style="max-width: 32em; padding: 24px; text-align: center"></p>';
+            boot.removeAttribute('aria-hidden');
+            boot.firstChild.appendChild(document.createTextNode(text));
+          }, 3000);
+        }
+        window.addEventListener('error', failed, true);
+        window.addEventListener('unhandledrejection', failed);
+      })();
+    </script>
     <script type="module" src="./src/main.tsx"></script>
   </body>
 </html>

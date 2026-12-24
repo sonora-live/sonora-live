@@ -9,6 +9,7 @@ import { setupPwa } from './app/pwa.ts';
 import { watchForUpdates } from './app/update.ts';
 import { App } from './ui/App.tsx';
 import { langReady } from './app/i18n.ts';
+import { followTranslator } from './ui/translator.ts';
 
 if (new URLSearchParams(location.search).has('lab')) {
   // the sound lab: measurements on this device, no lesson (a file of its own: a lesson never downloads it)
@@ -25,6 +26,7 @@ if (new URLSearchParams(location.search).has('lab')) {
   void langReady.then(() => {
     render(<App />, document.getElementById('app')!);
     document.getElementById('boot')?.remove();
+    followTranslator(document.body);
     setupPwa();
   });
 }

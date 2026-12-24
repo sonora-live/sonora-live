@@ -550,6 +550,8 @@ export const IT: Record<string, string> = {
   'Still trying, by itself.': 'Continuo a provare da solo.',
   'Your camera sends a black picture: is its cover closed, or is it switched off by a key on the keyboard?':
     'La fotocamera invia un’immagine nera: il copriobiettivo è chiuso, o è disattivata da un tasto della tastiera?',
+  'This browser cannot connect you with anyone: WebRTC is switched off in it, perhaps by an extension. Allow it for this page, or use another browser.':
+    'Questo browser non può collegarti con nessuno: WebRTC è disattivato, forse da un’estensione. Consentilo per questa pagina o usa un altro browser.',
   'No picture from your camera: another app may be using it, or it is switched off by a key on the keyboard.':
     'Nessuna immagine dalla fotocamera: forse la sta usando un’altra app, o è disattivata da un tasto della tastiera.',
   "Allow the camera and microphone in your browser's request, at the top of the window.":

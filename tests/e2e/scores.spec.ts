@@ -63,21 +63,44 @@ test('a scanned score shows its notes, whatever the scanner made of it', async (
   await everyPageHasNotes(p);
 });
 
+/** Something run first, on the page and in pdf.js's worker (there it is one file in development, and part of the whole in
+ * the build). */
+async function before(ctx: BrowserContext, onPage: string, inWorker = onPage): Promise<void> {
+  await ctx.addInitScript(onPage);
+  await ctx.route(file(/pdf-older[^/]*\.ts$|pdf-worker-[^/]*\.js$/), async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: inWorker + (await response.text()) });
+  });
+}
+
 test('in a browser some years old too, as on an iPad that stays on the system it came with', async ({ browser }) => {
   const older = `for (const [o, k] of [[Promise, 'try'], [Promise, 'withResolvers'], [Map.prototype, 'getOrInsertComputed'],
     [Map.prototype, 'getOrInsert'], [WeakMap.prototype, 'getOrInsertComputed'], [Uint8Array, 'fromBase64'],
     [Uint8Array.prototype, 'toHex'], [Math, 'sumPrecise'], [URL, 'parse'], [Set.prototype, 'union'],
     [ArrayBuffer.prototype, 'transfer'], [ArrayBuffer.prototype, 'transferToFixedLength'], [AbortSignal, 'any'],
     [Response.prototype, 'bytes'], [Blob.prototype, 'bytes'], [self, 'Iterator']]) delete o[k];\n`;
+  const p = await alone(browser, (ctx) => before(ctx, older));
+  await open(p);
+  await everyPageHasNotes(p);
+});
+
+test('on every iPad: a browser that cannot run the decoders gets them in another form, or the page says that it is not shown', async ({
+  browser,
+}) => {
+  let gone = true;
   const p = await alone(browser, async (ctx) => {
-    await ctx.addInitScript(older);
-    // (the worker too: what runs first in it is one file in development, and part of the whole in the build)
-    await ctx.route(file(/pdf-older[^/]*\.ts$|pdf-worker-[^/]*\.js$/), async (route) => {
-      const response = await route.fetch();
-      await route.fulfill({ response, body: older + (await response.text()) });
-    });
+    await before(
+      ctx,
+      'WebAssembly.validate = () => false;\n',
+      "WebAssembly.instantiate = async () => { throw new WebAssembly.CompileError('unknown instruction'); };\n",
+    );
+    await ctx.route(file(/_nowasm_fallback\.js$/), (route) => (gone ? route.abort() : route.continue()));
   });
   await open(p);
+  await expect(p.getByText('This page could not be shown.')).toBeVisible({ timeout: 15_000 });
+  gone = false;
+  await p.getByTestId('score-redraw').click();
+  await expect(p.getByText('This page could not be shown.')).toHaveCount(0);
   await everyPageHasNotes(p);
 });
 

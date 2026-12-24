@@ -25,7 +25,7 @@ import {
 import { session } from '../app/session.ts';
 import { t } from '../app/i18n.ts';
 import { log } from '../app/log.ts';
-import { takesTouches } from './common.tsx';
+import { isEnter, takesTouches } from './common.tsx';
 import { drawStroke, drawText, INK_COLORS, MAX_NOTE, ownColor, type Stroke, type TextNote } from '../media/ink-core.ts';
 import { InkGesture } from '../media/ink-gesture.ts';
 import { pixelRatio } from '../media/canvas-size.ts';
@@ -667,7 +667,7 @@ export function ScoreView() {
               }}
               onInput={(e) => hand.type((e.currentTarget as HTMLTextAreaElement).value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+                if (isEnter(e) && !e.shiftKey) {
                   e.preventDefault();
                   hand.finish(doing.note.id);
                 } else if (e.key === 'Escape') hand.giveUp();

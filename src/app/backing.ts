@@ -39,6 +39,7 @@ import { oneWay, SoundDelay, startsWith, wayFrom } from './sync.ts';
 import { toast } from './notify.ts';
 import { settings, update } from './settings.ts';
 import { t } from './i18n.ts';
+import type { Metronome } from './metronome.ts';
 import { aloneHere, arriving, leaving, SharedState, type Stamp } from './shared-state.ts';
 import { shortName } from './files.ts';
 import { SharedFile, type FileHost, type FileMeta, type HeldFile } from './shared-file.ts';
@@ -129,10 +130,10 @@ export class BackingTrack {
   /** who was chosen by hand on this side, for whenever this side starts it ('' or itself: whoever starts it) */
   readonly chosen = signal('');
 
-  /** `tempo`: the metronome everyone sees, for the count-in */
+  /** `metronome`: the one everyone sees, for the count-in */
   constructor(
     private host: BackingHost,
-    private tempo: () => { bpm: number; beats: number } = () => settings.peek().metronome,
+    private metronome: () => Pick<Metronome, 'shared' | 'barAfter'>,
   ) {
     this.state = new SharedState<Transport>(host, {
       name: 'bt',
@@ -226,15 +227,17 @@ export class BackingTrack {
     const dur = this.duration.peek();
     // from the start again once at the end
     const from = dur > 0 && s.pos >= dur - 0.05 ? (s.loop?.a ?? 0) : s.pos;
-    // a count-in: one bar at the metronome's tempo, then the track
-    const { beats, bpm } = this.tempo();
+    // a count-in: one bar at the metronome's tempo, then the track. (While the metronome runs, one of its bars)
+    const { beats, bpm } = this.metronome().shared.peek();
     const countIn = settings.peek().metronome.countIn
       ? { beats: Math.max(1, Math.min(12, beats)), bpm: clampBpm(bpm) }
       : null;
     const bar = countIn ? (countIn.beats * 60000) / countIn.bpm : 0;
+    const first = this.firstMoment() + bar;
+    const anchor = countIn ? (this.metronome().barAfter(first) ?? first) : first;
     // whoever presses Play is about to sing or play along: the others hear the track in time with them (or with whom
     // they chose by hand)
-    this.change({ playing: true, pos: from, anchor: this.firstMoment() + bar, ref: this.leader(), countIn });
+    this.change({ playing: true, pos: from, anchor, ref: this.leader(), countIn });
   }
 
   /** When a start given now begins: in time for everyone, and for this side's own ears (headphones that play late would
@@ -546,8 +549,9 @@ export class BackingTrack {
     this.planned = this.state.which;
     this.sounding.value = true;
     this.clicks?.cancel();
-    // (whoever comes in the middle of the piece has nothing to count in)
-    if (s.countIn && localTarget(tl, now, delay).wait > 0) this.countIn(s.countIn, at);
+    // (whoever comes in the middle of the piece has nothing to count in; and a metronome that runs counts already)
+    if (s.countIn && localTarget(tl, now, delay).wait > 0 && !this.metronome().shared.peek().running)
+      this.countIn(s.countIn, at);
   }
 
   /** The count-in's clicks, heard here before the track starts at `at` (those still ahead). */

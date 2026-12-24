@@ -89,6 +89,36 @@ it('nobody sends it their picture, their sound or their notes: it films all less
   expect(packets(ben, ana)).toBeGreaterThan(before[1] + 40);
 });
 
+it('it opens the lesson itself, in the same tab: a person like any other, who sees and hears everyone', async () => {
+  for (const wait of [300, 15_000]) {
+    const app = new App();
+    const ana = await app.enter('Ana', '', { roomLimit: 4 });
+    const ben = await app.enter('Ben', ana.code);
+    await app.until(() => app.whole());
+    const phone = await app.phone('phone', ana);
+    await app.until(() => phone.session.camState.peek() === 'live', 20_000);
+    await pass(8000);
+    phone.close();
+    await pass(wait);
+    Object.assign(phone.tab.location, { search: '?relay=public', hash: `#${ana.code}` });
+    await phone.load();
+    void phone.do((s) => s.enter());
+    await pass(40_000);
+    const sent = (from: Visitor, v: Visitor) =>
+      app.paths
+        .of(from.page)
+        .filter((c) => c.far?.page === v.page && c.connectionState !== 'closed')
+        .flatMap((c) => c.getTransceivers().map((t) => t.sender.track as MediaStreamTrack | null))
+        .filter((t) => t?.readyState === 'live')
+        .map((t) => t!.kind);
+    for (const v of [ana, ben]) {
+      expect(sent(v, phone), `${v.name}, ${wait}`).toEqual(['audio', 'video']);
+      expect(sent(phone, v), `to ${v.name}, ${wait}`).toEqual(['audio', 'video']);
+    }
+    App.over();
+  }
+});
+
 it('its owner’s microphone stays as it was: the piano still reaches a student who hears no MIDI', async () => {
   const app = new App();
   const ana = await app.enter('Ana');

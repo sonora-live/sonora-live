@@ -792,9 +792,7 @@ a {
   gap: 10px;
   padding: 7px;
   border-radius: 999px;
-  background: rgba(15, 14, 19, 0.6);
-  backdrop-filter: blur(16px) saturate(1.4);
-  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  background: rgba(15, 14, 19, 0.7);
   border: 1px solid var(--line-2);
 }
 
@@ -841,9 +839,7 @@ a {
   gap: 8px;
   padding: 6px 10px 6px 8px;
   border-radius: 999px;
-  background: rgba(15, 14, 19, 0.6);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: rgba(15, 14, 19, 0.7);
   font-size: 12.5px;
   font-weight: 600;
   color: var(--text-2);
@@ -1325,9 +1321,7 @@ a {
   max-width: calc(100% - 24px);
   padding: 6px 12px 6px 6px;
   border-radius: 999px;
-  background: rgba(12, 11, 15, 0.62);
-  backdrop-filter: blur(14px) saturate(1.3);
-  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  background: rgba(12, 11, 15, 0.7);
   font-weight: 600;
   font-size: 14px;
   z-index: 2;
@@ -1374,9 +1368,7 @@ a {
 }
 
 .tile-badges .chip {
-  background: rgba(12, 11, 15, 0.62);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: rgba(12, 11, 15, 0.7);
 }
 
 /* colours by person: you in gold, the other musicians in jade, observers in lilac */
@@ -1431,8 +1423,6 @@ a {
   align-content: center;
   gap: 10px;
   background: rgba(10, 9, 13, 0.6);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
   z-index: 3;
   font-weight: 600;
 }
@@ -1541,9 +1531,7 @@ a {
   gap: 6px;
   padding: 3px 9px 3px 4px;
   border-radius: 999px;
-  background: rgba(12, 11, 15, 0.62);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(12, 11, 15, 0.7);
   font-size: 12px;
   font-weight: 600;
 }
@@ -1738,9 +1726,7 @@ a {
   gap: 12px;
   padding: 10px 10px 10px 14px;
   border-radius: 18px;
-  background: rgba(33, 30, 41, 0.92);
-  backdrop-filter: blur(18px) saturate(1.3);
-  -webkit-backdrop-filter: blur(18px) saturate(1.3);
+  background: rgba(33, 30, 41, 0.97);
   border: 1px solid var(--line-2);
   box-shadow: var(--shadow-lg);
   animation: drop 0.35s var(--spring);
@@ -1868,8 +1854,6 @@ a {
   border-radius: 22px;
   background: rgba(26, 24, 32, 0.8);
   border: 1px solid var(--line);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
 
 .ctl {
@@ -2047,6 +2031,42 @@ a {
   }
 }
 
+/* Without container queries (Safari 15, on the iPads and iPhones that get no newer one) none of the above is there, and
+   half of the row would be off the screen, Mute and Leave with it. There, what is also under More is only there, and the
+   screen says how wide a button may be. */
+@supports not (container-type: inline-size) {
+  .ctl.hide-sm {
+    display: none;
+  }
+
+  @media (max-width: 640px) {
+    .controls-row {
+      padding: 6px 4px calc(8px + var(--safe-b));
+      gap: 2px;
+    }
+
+    .bar-group {
+      padding: 3px;
+      gap: 0;
+    }
+
+    .ctl {
+      min-width: 10.4vw;
+      height: 52px;
+      padding: 0 1px;
+      font-size: clamp(9px, 2.9vw, 10.5px);
+    }
+
+    .ctl.leave {
+      min-width: 12vw;
+    }
+
+    .ctl .lbl-long {
+      display: none;
+    }
+  }
+}
+
 .mic-level {
   position: absolute;
   top: 9px;
@@ -2073,8 +2093,6 @@ a {
   inset: 0;
   z-index: 60;
   background: rgba(6, 5, 8, 0.55);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
   animation: fade 0.2s ease;
 }
 
@@ -2390,9 +2408,7 @@ a {
   scrollbar-width: thin;
   padding: 6px;
   border-radius: 18px;
-  background: rgba(33, 30, 41, 0.96);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: #211e29;
   border: 1px solid var(--line-2);
   box-shadow: var(--shadow-lg);
   animation: rise 0.22s var(--spring);
@@ -2528,9 +2544,7 @@ body:has(.lobby) .toasts:not(.bottom) {
   padding: 12px 12px 12px 14px;
   border-radius: 16px;
   overflow-wrap: anywhere;
-  background: rgba(36, 33, 44, 0.96);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: #24212c;
   border: 1px solid var(--line-2);
   box-shadow: var(--shadow-lg);
   animation: slidein 0.32s var(--spring);
@@ -4373,7 +4387,6 @@ emoji-picker {
   padding: 8px 14px;
   border-radius: 999px;
   background: rgba(15, 14, 19, 0.7);
-  backdrop-filter: blur(12px);
   font-weight: 600;
   font-size: 14px;
 }
@@ -4398,7 +4411,6 @@ emoji-picker {
 
 .cam-bottom .ctl {
   background: rgba(15, 14, 19, 0.7);
-  backdrop-filter: blur(12px);
 }
 
 .cam-bottom .ctl.danger {
@@ -5565,5 +5577,48 @@ button.chip-btn {
   emoji-picker {
     --num-columns: 14;
     width: 600px;
+  }
+}
+
+/* A contrast theme of the system (Windows) takes the colours away, and with them what is on and what is off. */
+@media (forced-colors: active) {
+  [aria-pressed='true'],
+  [aria-checked='true'],
+  [aria-selected='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .wkey,
+  .bkey,
+  .bars i,
+  .mic-level,
+  .mic-level i,
+  .led,
+  .swatch,
+  .switch::after,
+  .sp-switch::after {
+    forced-color-adjust: none;
+  }
+}
+
+/* Colours are not mixed by every browser (Safari has it since 16.2, Chrome since 111), and one that cannot leaves the
+   thing without any: the keys somebody plays would be black, or not there at all. */
+@supports not (color: color-mix(in oklab, red, blue)) {
+  .wkey.on,
+  .bkey.on {
+    background: var(--kc);
+  }
+
+  .avatar {
+    background: var(--rc, var(--gold));
+  }
+
+  .sp-avatar {
+    background: var(--surface-4);
+  }
+
+  .drop-hint {
+    background: rgba(15, 14, 19, 0.85);
   }
 }

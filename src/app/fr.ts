@@ -562,6 +562,8 @@ export const FR: Record<string, string> = spaced({
   'Still trying, by itself.': 'Nouvel essai automatique en cours.',
   'Your camera sends a black picture: is its cover closed, or is it switched off by a key on the keyboard?':
     'Votre caméra envoie une image noire : son cache est-il fermé, ou est-elle désactivée par une touche du clavier ?',
+  'This browser cannot connect you with anyone: WebRTC is switched off in it, perhaps by an extension. Allow it for this page, or use another browser.':
+    'Ce navigateur ne peut vous relier à personne : WebRTC y est désactivé, peut-être par une extension. Autorisez-le pour cette page, ou prenez un autre navigateur.',
   'No picture from your camera: another app may be using it, or it is switched off by a key on the keyboard.':
     'Aucune image de votre caméra : une autre application l’utilise peut-être, ou elle est désactivée par une touche du clavier.',
   "Allow the camera and microphone in your browser's request, at the top of the window.":

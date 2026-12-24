@@ -155,6 +155,16 @@ export class Metronome {
     if (s.running && s.ref !== id) this.change({ ref: id });
   }
 
+  /** While it runs: the first moment from `at` on (this side's clock) at which one of its bars begins. */
+  barAfter(at: number): number | null {
+    const s = this.shared.peek();
+    if (!s.running) return null;
+    const tl = timeline(s);
+    const beat = Math.max(s.beat, s.beat + ((at - s.anchor) / 1000) * tl.rate);
+    const bar = Math.ceil(beat / s.beats - 1e-6) * s.beats;
+    return s.anchor + ((bar - s.beat) / tl.rate) * 1000;
+  }
+
   private leader(): string {
     return startsWith(this.chosen.peek(), this.host.peers(), this.host.selfId());
   }
