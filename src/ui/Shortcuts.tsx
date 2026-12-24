@@ -128,12 +128,12 @@ export function handleKey(e: KeyboardEvent): boolean {
       session.metronome.toggle();
       return true;
     case 'Space': {
-      // a focused button keeps its own Space, and so does a box to tick reached with the keys
+      // a button reached with the keys keeps its own Space, and so does a box to tick. Clicked, it does not: after a
+      // click on Mute, Space would open the microphone in the middle of the lesson, and the track would not play.
       if (pressedWithSpace(on)) return false;
-      if ((on as HTMLElement | null)?.closest?.('button, a, [role=button], [role=switch]')) return false;
       const b = session.backing;
-      if (!b.track.peek() || !session.mayChange.peek()) return false;
-      b.toggle();
+      if (!b.track.peek()) return false;
+      if (session.mayChange.peek()) b.toggle();
       return true;
     }
   }

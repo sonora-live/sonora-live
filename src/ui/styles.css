@@ -65,6 +65,11 @@ body {
   height: 100%;
 }
 
+/* (on the page itself, where browsers look for it: nobody swipes out of a lesson, or pulls it down to load it again) */
+html {
+  overscroll-behavior: none;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -75,7 +80,6 @@ body {
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
   -webkit-tap-highlight-color: transparent;
-  overscroll-behavior: none;
 }
 
 #app {
@@ -3859,6 +3863,22 @@ emoji-picker {
   display: none;
 }
 
+/* (that they do not hear you yet: the crossed-out loudspeaker; the words lie over their whole face, half of them cut
+   off. A screen reader reads them all the same) */
+.stage.with-score .tile-note {
+  left: 6px;
+  top: 6px;
+  padding: 7px;
+}
+
+.stage.with-score .tile-note span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 /* (no direct way to them: what to do about it has to be read, so the tile is as high as that) */
 .stage.with-score .tiles .tile:has(.no-path) {
   aspect-ratio: auto;
@@ -5778,6 +5798,9 @@ button.chip-btn {
 /* said by a screen reader, and seen by nobody (Spoken.tsx) */
 .spoken {
   position: absolute;
+  /* (left where it falls, below everything, it makes the page higher than the window: a scrollbar) */
+  top: 0;
+  left: 0;
   width: 1px;
   height: 1px;
   overflow: hidden;

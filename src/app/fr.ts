@@ -1089,6 +1089,13 @@ export const FR: Record<string, string> = spaced({
   'The lesson timer started again': 'Le minuteur du cours est reparti de zéro',
   'Leave them outside': 'Laisser dehors',
   '{name} stays outside': '{name} reste dehors',
+  '{file} cannot be read': '{file} est illisible',
+  'Is it still where it was? A file kept online (iCloud, OneDrive, Google Drive) has to be downloaded to this device first.':
+    'Est-il toujours au même endroit ? Un fichier gardé en ligne (iCloud, OneDrive, Google Drive) doit d’abord être téléchargé sur cet appareil.',
+  'The others do not see you': 'Les autres ne vous voient pas',
+  'Your system has stopped the camera: a call, or another app. The picture comes back by itself.':
+    'Votre système a arrêté la caméra : un appel, ou une autre application. L’image revient d’elle-même.',
+  'The files in the chat are gone once you leave.': 'Les fichiers de la discussion disparaissent dès que vous quittez.',
   'The chat and its files are gone once you leave.':
     'La discussion et ses fichiers disparaissent dès que vous quittez.',
   'What waits in the chat for whoever comes is not sent any more.':

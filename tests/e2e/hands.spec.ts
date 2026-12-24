@@ -1151,22 +1151,31 @@ test('a file dropped anywhere on the lesson is shared, and the lesson stays; wor
   await b.getByTestId('btn-chat').click();
   await expect(b.getByTestId('chat')).toContainText('etude.pdf');
 
-  const paste = (text: string) =>
-    a.evaluate((text) => {
-      const data = new DataTransfer();
-      if (text) data.setData('text/plain', text);
-      data.items.add(new File([new Uint8Array(50)], 'image.png', { type: 'image/png' }));
-      const e = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
-      // (Firefox leaves the files out of an event made by hand)
-      Object.defineProperty(e, 'clipboardData', { value: data });
-      document.querySelector('.composer textarea')!.dispatchEvent(e);
-      return e.defaultPrevented;
-    }, text);
+  const paste = (text: string, on = '.composer textarea') =>
+    a.evaluate(
+      ([text, on]) => {
+        const data = new DataTransfer();
+        if (text) data.setData('text/plain', text);
+        data.items.add(new File([new Uint8Array(50)], 'image.png', { type: 'image/png' }));
+        const e = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+        // (Firefox leaves the files out of an event made by hand)
+        Object.defineProperty(e, 'clipboardData', { value: data });
+        document.querySelector(on)!.dispatchEvent(e);
+        return e.defaultPrevented;
+      },
+      [text, on],
+    );
   // (left to the browser, which puts the words in)
   expect(await paste('Monday\tScales')).toBe(false);
   await expect(a.getByTestId('chat')).not.toContainText('image.png');
   expect(await paste('')).toBe(true);
   await expect(a.getByTestId('chat')).toContainText('image.png');
+  // a screenshot, straight after it was taken: nobody clicks into the message box first
+  await a.getByTestId('btn-chat').click();
+  await expect(a.getByTestId('chat')).toHaveCount(0);
+  expect(await paste('Monday\tScales', 'body')).toBe(false);
+  expect(await paste('', 'body')).toBe(true);
+  await expect(a.getByTestId('chat').getByText('image.png')).toHaveCount(2);
   // a click on something in the chat that slips a little: the browser calls the picture a file, and it is not shared again
   expect(await dropped('.stage', 'again.pdf', '.chat-list .msg')).toEqual([true, true]);
   await a.waitForTimeout(500);
@@ -1207,4 +1216,41 @@ test('someone leaves the lesson: their phone, a camera until then, films for nob
   await phone.getByTestId('cam-restart').click();
   await expect(phone.getByTestId('camera-mode')).toContainText('Live: a camera of Leo', { timeout: 25_000 });
   await expect(tile).toBeVisible({ timeout: 15_000 });
+});
+
+test('muted with a click, then Space for the track: it plays, and the microphone stays off', async ({ browser }) => {
+  const p = await person(browser, 'Clara', 'teacher');
+  await enter(p);
+  await openTool(p, 'track');
+  const player = p.getByTestId('backing-track');
+  await player
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'bursts.wav', mimeType: 'audio/wav', buffer: burstsWav(20) });
+  await expect(player.getByRole('button', { name: 'Play', exact: true })).toBeEnabled({ timeout: 20_000 });
+  const mic = p.getByTestId('btn-mic');
+  await mic.click();
+  await expect(mic).toHaveAccessibleName('Unmute microphone');
+  await p.keyboard.press('Space');
+  await expect(player.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await expect(mic).toHaveAccessibleName('Unmute microphone');
+  // reached with the keys, it is the button's
+  await p.keyboard.press('Shift+Tab');
+  await p.keyboard.press('Tab');
+  await expect(mic).toBeFocused();
+  await p.keyboard.press('Space');
+  await expect(mic).toHaveAccessibleName('Mute microphone');
+});
+
+test('two fingers sideways on the trackpad, or a pull on a phone: the lesson stays, with nothing to scroll beside it', async ({
+  browser,
+}) => {
+  const p = await person(browser, 'Clara', 'teacher');
+  await enter(p);
+  const page = () =>
+    p.evaluate(() => {
+      const el = document.documentElement;
+      // (browsers ask the page itself what a swipe does at its edge, not its body)
+      return { below: el.scrollHeight - innerHeight, swipe: getComputedStyle(el).overscrollBehaviorX };
+    });
+  expect(await page()).toEqual({ below: 0, swipe: 'none' });
 });

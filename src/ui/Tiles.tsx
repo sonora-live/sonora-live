@@ -133,7 +133,12 @@ export function PeerTile({
         {!extra && !phone && r && !r.mic && <MicOff class="muted-ico" aria-label={t('Microphone off')} />}
       </div>
       {!extra && !phone && r?.deaf && peer.link === 'connected' && (
-        <p class="tile-note" role="status" data-testid="deaf">
+        <p
+          class="tile-note"
+          role="status"
+          title={t('{name} does not hear you yet: their browser waits for a tap.', { name: peer.info.name })}
+          data-testid="deaf"
+        >
           <VolumeX size={14} />
           <span>{t('{name} does not hear you yet: their browser waits for a tap.', { name: peer.info.name })}</span>
         </p>
@@ -212,7 +217,8 @@ export function SelfPip() {
       };
   // the box takes the camera's shape, so nothing of the picture is cut off
   const [picture, setShape] = useState(NO_PICTURE);
-  const seen = stream && media.camOn.value;
+  // (as the others see it: while the system holds the camera there is no picture)
+  const seen = stream && media.camOn.value && !media.camHeld.value;
   const shape = seen ? picture : NO_PICTURE;
   return (
     <div

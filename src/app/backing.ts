@@ -53,6 +53,9 @@ const FOLLOW_MS = 15;
 /** a play command starts this long after it is given, so it starts everywhere at the same moment */
 const LEAD_MS = 300;
 const TICK_MS = 100;
+/** a file that tells nothing of itself for so long is opened anyway: the screen says "Opening…" then */
+const LENGTH_WAIT_MS = 1500;
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export type TrackMeta = FileMeta;
 /** What the backing track needs of the lesson (the session in the app). */
@@ -209,7 +212,17 @@ export class BackingTrack {
     engine.ensure();
     const load = ++this.loads;
     // before anyone is sent it
-    if (tooLong(await lengthOf(file))) return sayTooLong();
+    let length: number | null;
+    try {
+      // (a file kept online, or on another computer, comes slowly: its length is looked at again once it is here)
+      length = await Promise.race([lengthOf(file), wait(LENGTH_WAIT_MS).then(() => null)]);
+    } catch (e) {
+      log('backing track', e);
+      // (what was there stays)
+      if (load === this.loads) sayUnreadable(file.name);
+      return;
+    }
+    if (tooLong(length)) return sayTooLong();
     // another one was chosen meanwhile, or the lesson is over
     if (load !== this.loads || !this.canControl) return;
     const before = this.asItIs();
@@ -531,6 +544,7 @@ export class BackingTrack {
       return;
     }
     if (e instanceof TooLong) sayTooLong();
+    else if (isUnreadable(e)) sayUnreadable(f.name);
     else {
       console.warn('[sonora] backing track', e);
       toast({
@@ -667,6 +681,19 @@ export class BackingTrack {
 
 const clampSemis = (v: number): number =>
   Number.isFinite(v) ? Math.max(-MAX_SEMITONES, Math.min(MAX_SEMITONES, Math.round(v))) : 0;
+
+/** The file itself is not there any more, or not on this device: nothing is wrong with what is in it. */
+const isUnreadable = (e: unknown): boolean =>
+  e instanceof DOMException && (e.name === 'NotReadableError' || e.name === 'NotFoundError');
+
+const sayUnreadable = (name: string): void =>
+  void toast({
+    kind: 'warn',
+    title: t('{file} cannot be read', { file: shortName(name) }),
+    body: t(
+      'Is it still where it was? A file kept online (iCloud, OneDrive, Google Drive) has to be downloaded to this device first.',
+    ),
+  });
 
 const tooLong = (seconds: number | null): boolean => seconds !== null && seconds > MAX_TRACK_MINUTES * 60;
 

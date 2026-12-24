@@ -2,7 +2,7 @@
 //
 // Left to itself, the browser goes to a file or a link that is dropped: in the middle of a lesson the lesson is gone (or
 // behind a new tab). So wherever a file is dropped it is taken, and shared in the chat; and nothing else is, but words
-// (or a link) in a place where one writes.
+// (or a link) in a place where one writes. The same for a picture that is pasted: a screenshot has no other place to go.
 
 import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
@@ -30,7 +30,7 @@ function filesOf(d: DataTransfer): File[] {
   return taken;
 }
 
-/** While this is on the screen: files dropped anywhere go to `take` (null: nowhere, but the page stays). */
+/** While this is on the screen: files dropped anywhere, or pasted, go to `take` (null: nowhere, but the page stays). */
 export function useFilesDropped(take: ((files: File[]) => void) | null): void {
   useEffect(() => {
     // something of this page is dragged: a picture in the chat counts as a file, and would be shared a second time by a
@@ -54,6 +54,13 @@ export function useFilesDropped(take: ((files: File[]) => void) | null): void {
       const files = filesOf(e.dataTransfer!);
       if (files.length) take(files);
     };
+    // (where one writes, it is the text's: the chat's own box takes pictures itself)
+    const paste = (e: ClipboardEvent) => {
+      const d = e.clipboardData;
+      if (!take || e.defaultPrevented || typesText(e.target) || !d?.files.length || isWords(d)) return;
+      e.preventDefault();
+      take(Array.from(d.files));
+    };
     const end = () => (ours = false);
     const start = () => {
       ours = true;
@@ -66,6 +73,7 @@ export function useFilesDropped(take: ((files: File[]) => void) | null): void {
     window.addEventListener('dragover', over);
     window.addEventListener('dragleave', out);
     window.addEventListener('drop', drop);
+    window.addEventListener('paste', paste);
     return () => {
       dragging.value = false;
       window.removeEventListener('dragstart', start);
@@ -74,6 +82,7 @@ export function useFilesDropped(take: ((files: File[]) => void) | null): void {
       window.removeEventListener('dragover', over);
       window.removeEventListener('dragleave', out);
       window.removeEventListener('drop', drop);
+      window.removeEventListener('paste', paste);
     };
   }, [!take]);
 }

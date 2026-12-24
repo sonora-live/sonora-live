@@ -95,6 +95,8 @@ export class Chat {
   readonly received = computed(() =>
     this.messages.value.some((m) => !m.mine && m.kind !== 'system' && !REACTIONS.includes(m.text ?? '')),
   );
+  /** files among it. (The words come back from the others, for whoever comes back in; the files do not.) */
+  readonly receivedFiles = computed(() => this.messages.value.some((m) => !m.mine && m.kind === 'file'));
   readonly typing = signal<{ id: string; name: string; until: number }[]>([]);
   /** the panel is visible (no unread counting then) */
   visible = false;

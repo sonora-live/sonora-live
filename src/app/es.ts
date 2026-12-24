@@ -1069,6 +1069,13 @@ export const ES: Record<string, string> = {
   'The lesson timer started again': 'El temporizador de clase ha empezado de nuevo',
   'Leave them outside': 'Dejar fuera',
   '{name} stays outside': '{name} se queda fuera',
+  '{file} cannot be read': 'No se puede leer {file}',
+  'Is it still where it was? A file kept online (iCloud, OneDrive, Google Drive) has to be downloaded to this device first.':
+    '¿Sigue donde estaba? Un archivo guardado en línea (iCloud, OneDrive, Google Drive) tiene que descargarse antes en este dispositivo.',
+  'The others do not see you': 'Los demás no te ven',
+  'Your system has stopped the camera: a call, or another app. The picture comes back by itself.':
+    'El sistema ha detenido la cámara: una llamada u otra app. La imagen vuelve sola.',
+  'The files in the chat are gone once you leave.': 'Los archivos del chat desaparecen en cuanto sales.',
   'The chat and its files are gone once you leave.': 'El chat y sus archivos desaparecen en cuanto sales.',
   'What waits in the chat for whoever comes is not sent any more.':
     'Lo que espera en el chat a quien entre ya no se enviará.',

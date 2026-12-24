@@ -124,9 +124,19 @@ export function turnCamera(on: boolean): void {
   void session.media.setCamOn(on);
 }
 
-/** In the lesson: a camera that cannot be had, or was lost, is said, once (one's own picture is small, or not there). */
+/** In the lesson: a camera that cannot be had, was lost, or was silenced by the system, is said, once (one's own picture
+ * is small, or not there). */
 export function useCameraTrouble(): void {
-  const { cam } = session.media;
+  const { cam, camSilent } = session.media;
+  useSignalEffect(() => {
+    if (!camSilent.value) return;
+    const said = toast({
+      kind: 'warn',
+      title: t('The others do not see you'),
+      body: t('Your system has stopped the camera: a call, or another app. The picture comes back by itself.'),
+    });
+    return () => dismiss(said);
+  });
   /** the message, on the screen or gone from it */
   const said = useRef<number | null>(null);
   useSignalEffect(() => {

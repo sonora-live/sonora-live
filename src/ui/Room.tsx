@@ -72,6 +72,7 @@ import { PhoneCamSheet } from './PhoneCam.tsx';
 import { toast } from '../app/notify.ts';
 import { problemText, turnCamera, turnMicrophone, useCameraTrouble } from './devices.ts';
 import { dragging, useFilesDropped } from './drop.ts';
+import { useBackCloses } from './back.ts';
 import { focusOn, leaveMenu } from './focus.ts';
 
 /** MediaRecorder and a canvas's stream: every current browser (not some embedded web views) */
@@ -109,6 +110,7 @@ export function Room() {
   }, []);
   useShortcuts();
   useCameraTrouble();
+  useBackCloses();
   const inside = !denied && rp === 'in';
   useFilesDropped(
     inside
@@ -842,7 +844,9 @@ function ControlBar() {
                       : t('Camera and microphone turn off.')}{' '}
                     {session.chat.waits.value &&
                       `${t('What waits in the chat for whoever comes is not sent any more.')} `}
-                    {session.chat.received.value && t('The chat and its files are gone once you leave.')}
+                    {session.headcount.value > 1
+                      ? session.chat.receivedFiles.value && t('The files in the chat are gone once you leave.')
+                      : session.chat.received.value && t('The chat and its files are gone once you leave.')}
                   </small>
                 </span>
               </button>

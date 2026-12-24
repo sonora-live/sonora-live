@@ -171,6 +171,7 @@ export class LocalMedia {
   });
   /** it is open, and the system gives nothing of it: said on this screen */
   readonly micSilent = computed(() => this.mic.value.is === 'open' && this.mic.value.silent === 'here');
+  readonly camSilent = computed(() => this.cam.value.is === 'open' && this.cam.value.silent === 'here');
   /** the same, and also while nobody looks at this page: what the others are shown */
   readonly micHeld = computed(() => this.mic.value.is === 'open' && this.mic.value.silent !== 'no');
   readonly camHeld = computed(() => this.cam.value.is === 'open' && this.cam.value.silent !== 'no');

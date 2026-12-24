@@ -78,6 +78,18 @@ test('the teacher writes what to practise and leaves first: Leave says that the 
   await expect(b.locator('.chat-list')).toContainText('bars 12 to 30');
   await a.getByTestId('btn-leave').click();
   await expect(a.getByTestId('confirm-leave')).not.toContainText('The chat and its files');
+  await expect(a.getByTestId('confirm-leave')).not.toContainText('gone');
+  // with the teacher still there, the words would come back with the student, but not the homework
+  await a.getByRole('button', { name: 'Stay' }).click();
+  await a
+    .locator('.composer input[type=file]')
+    .first()
+    .setInputFiles({ name: 'etude.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+  await expect(b.locator('.chat-list .file-card')).toHaveText(/etude\.pdf.*tap to open/);
+  await b.getByTestId('btn-leave').click();
+  await expect(b.getByTestId('confirm-leave')).toContainText('The files in the chat are gone once you leave');
+  await b.getByRole('button', { name: 'Stay' }).click();
+  await a.getByTestId('btn-leave').click();
   await a.getByTestId('confirm-leave').click();
   await expect(b.getByTestId('waiting')).toBeVisible();
   await b.getByTestId('btn-leave').click();

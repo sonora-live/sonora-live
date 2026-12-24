@@ -985,3 +985,73 @@ test('small screens and long languages: the chat can be closed, and the top of a
     await p.context().close();
   }
 });
+
+const ANDROID =
+  'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36';
+
+test('Back on an Android phone closes what is open, one after the other, not the lesson', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Firefox does not tell of it');
+  const p = await inLesson(browser, 'Ana', { width: 390, touch: true, userAgent: ANDROID });
+  // (as the browser tells it to the page; on a computer it is Escape that does)
+  const back = async () => {
+    await p.waitForTimeout(100);
+    await p.keyboard.press('Escape');
+  };
+  await p.getByTestId('btn-chat').tap();
+  await expect(p.getByTestId('chat')).toBeVisible();
+  await back();
+  await expect(p.getByTestId('chat')).toHaveCount(0);
+  await p.getByTestId('btn-chat').tap();
+  await p.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await back();
+  await expect(p.getByTestId('chat')).toHaveCount(0);
+  await expect(p.getByTestId('room')).toBeVisible();
+});
+
+test('the system takes the camera away for a call: that the others see nothing is said, and one’s own box shows it', async ({
+  browser,
+}) => {
+  const p = await inLesson(browser, 'Ana', { width: 390, touch: true });
+  const own = p.getByTestId('self-view');
+  await expect(own.locator('video')).toBeVisible();
+  const system = (silent: 'here' | 'no') =>
+    p.evaluate((silent) => {
+      const { cam } = (window as unknown as { sonora: { media: { cam: { value: object } } } }).sonora.media;
+      cam.value = { ...cam.value, silent };
+    }, silent);
+  await system('here');
+  await expect(p.getByText('The others do not see you')).toBeVisible();
+  await expect(own.locator('video')).toHaveCount(0);
+  await system('no');
+  await expect(p.getByText('The others do not see you')).toHaveCount(0);
+  await expect(own.locator('video')).toBeVisible();
+});
+
+test('a student who does not hear one yet, beside a score: a sign on their picture, not a torn sentence over their face', async ({
+  browser,
+}) => {
+  const a = await inLesson(browser, 'Clara', { width: 1280 });
+  const b = await inLobby(browser, 'Leo', { width: 1280 }, await codeOf(a));
+  // (a browser that wants a tap first, and starts nothing by itself)
+  await b.evaluate(() => {
+    Object.defineProperty(HTMLAudioElement.prototype, 'autoplay', { set() {}, get: () => false });
+    HTMLAudioElement.prototype.play = () => Promise.reject(new DOMException('not yet', 'NotAllowedError'));
+  });
+  await b.locator('.join-card .btn-primary').click();
+  await connected(a, 1);
+  const note = a.getByTestId('deaf');
+  await expect(note).toHaveText('Leo does not hear you yet: their browser waits for a tap.');
+  expect((await note.boundingBox())!.width).toBeGreaterThan(200);
+  await a.getByTestId('btn-music').click();
+  await a.getByTestId('chip-score').click();
+  const chooser = a.waitForEvent('filechooser');
+  await a.getByTestId('score-open').click();
+  await (await chooser).setFiles(new URL('files/scanned-score.pdf', import.meta.url).pathname);
+  await expect(a.getByTestId('score-page')).toHaveText('1 of 3', { timeout: 20_000 });
+  const box = (await note.boundingBox())!;
+  expect(box.width).toBeLessThan(40);
+  await expect(note).toHaveAttribute('title', /Leo does not hear you yet/);
+});
