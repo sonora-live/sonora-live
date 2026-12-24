@@ -273,10 +273,10 @@ export class BleMidiDevice {
     if (link.at === 'lost') this.onStatus(true);
   }
 
-  /** Send messages; those queued while a write is in flight go together in the next packet. */
-  send(m: number[]): void {
+  /** Send messages, together; those queued while a write is in flight go in the next packet. */
+  send(...ms: number[][]): void {
     if (this.link.peek().at !== 'ready') return;
-    this.queue.push(m);
+    this.queue.push(...ms);
     this.writing ??= this.flush().finally(() => (this.writing = null));
   }
 

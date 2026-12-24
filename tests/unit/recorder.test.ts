@@ -198,13 +198,25 @@ type Recorder = import('../../src/app/recorder.ts').Recorder;
 /** A piece of the audio graph: what goes into it. */
 class Node {
   ins = new Set<Node>();
+  outs = new Set<Node>();
   constructor(public of?: unknown) {}
   connect(x: Node) {
     x.ins.add(this);
+    this.outs.add(x);
   }
-  disconnect(x: Node) {
-    if (!x.ins.delete(this)) throw new Error('not connected');
+  disconnect(x?: Node) {
+    if (x && !this.outs.has(x)) throw new Error('not connected');
+    for (const o of x ? [x] : [...this.outs]) {
+      o.ins.delete(this);
+      this.outs.delete(o);
+    }
   }
+}
+/** something sound passes through */
+class Through extends Node {
+  delayTime = { value: 0 };
+  channelCount = 2;
+  channelCountMode = 'max';
 }
 class Destination extends Node {
   stream: unknown;
@@ -214,7 +226,20 @@ class Destination extends Node {
   }
 }
 /** what is heard there */
-const into = (d: Destination) => [...d.ins].map((n) => n.of).filter((x) => x !== 'silence');
+const into = (d: Node): unknown[] =>
+  [...d.ins].flatMap((n) => (n instanceof Through ? into(n) : [n.of])).filter((x) => x !== 'silence');
+/** … and how much later than it reaches this page (ms), and whether as one channel */
+const late = (d: Node, ms = 0): Record<string, number> =>
+  Object.assign(
+    {},
+    ...[...d.ins].map((n) =>
+      n instanceof Through ? late(n, ms + Math.round(n.delayTime.value * 1000)) : { [String(n.of)]: ms },
+    ),
+  );
+const inTheMiddle = (d: Node): unknown[] =>
+  [...d.ins].flatMap((n) =>
+    !(n instanceof Through) ? [] : n.channelCount === 1 && n.channelCountMode === 'explicit' ? into(n) : inTheMiddle(n),
+  );
 const hears = (recorder: { stream: { from: Destination } }) => into(recorder.stream.from);
 
 const audio = (name: string) => ({ kind: 'audio', readyState: 'live', name });
@@ -229,6 +254,12 @@ const wait = async (ms: number) => {
   }
 };
 
+const stop = async (rec: Recorder) => {
+  const stopped = rec.stop();
+  await wait(500);
+  await stopped;
+};
+
 /** A tab with the app in a lesson. */
 async function tab(voices = false) {
   vi.resetModules();
@@ -241,9 +272,15 @@ async function tab(voices = false) {
   const sent: unknown[] = [];
   const chat: string[] = [];
   const mix: Destination[] = [];
+  const oneSided = signal(false);
+  const pianos = signal(new Map<string, { output(): Node }>());
+  const track = new Node('track');
+  const delays = { in: 0, out: 0 };
   const ctx = {
     createMediaStreamDestination: () => (mix.push(new Destination()), mix.at(-1)),
     createMediaStreamSource: (s: { tracks: { name: string }[] }) => new Node(s.tracks[0].name),
+    createDelay: () => new Through(),
+    createGain: () => new Through(),
     createConstantSource: () => Object.assign(new Node('silence'), { offset: { value: 1 }, start() {}, stop() {} }),
   };
   const rec: Recorder = new Recorder({
@@ -255,12 +292,15 @@ async function tab(voices = false) {
     mic: () => mic.value,
     screenSound: () => screen.value,
     context: () => ctx,
-    localSources: () => [],
+    localSources: () => [track],
+    oneSided: () => oneSided.value,
+    tape: () => ({ pianos, close: () => (pianos.value = new Map()) }),
+    delays: () => delays,
     send: (m: unknown) => sent.push(m),
     note: (x: string) => chat.push(x),
     allowed: () => true,
   } as never);
-  return { rec, mic, screen, peers, sent, chat, mix };
+  return { rec, mic, screen, peers, sent, chat, mix, oneSided, pianos, delays };
 }
 const person = (id: string, name: string) => ({
   id,
@@ -412,9 +452,9 @@ describe('a recording', () => {
   it('has the sound of a screen shared while alone', async () => {
     const { rec, screen, mix } = await tab();
     await rec.start();
-    expect(into(mix[0])).toEqual(['mic']);
+    expect(into(mix[0])).toEqual(['mic', 'track']);
     screen.value = audio('screen');
-    expect(into(mix[0])).toEqual(['mic', 'screen']);
+    expect(into(mix[0])).toEqual(['mic', 'track', 'screen']);
   });
 });
 
@@ -826,7 +866,7 @@ describe('each person’s own sound', () => {
     const { rec, peers, mix } = await tab(true);
     peers.value = [person('leo', 'Leo')];
     await rec.start();
-    expect(into(mix[0])).toEqual(['mic', 'Leo']);
+    expect(into(mix[0])).toEqual(['mic', 'Leo', 'track']);
   });
 });
 
@@ -1072,5 +1112,62 @@ describe('who else records', () => {
     leo.rec.onConnected((m) => rec.onControl('leo', m));
     expect(rec.others.value).toEqual([]);
     expect(chat).toEqual(['Leo started recording.', 'Leo stopped recording.']);
+  });
+});
+
+describe('the sound of a recording', () => {
+  it('one’s own playing is in time with the others and the track, with Bluetooth headphones too', async () => {
+    const { rec, peers, pianos, mix, delays } = await tab();
+    peers.value = [person('b', 'Leo')];
+    pianos.value = new Map([
+      ['local', { output: () => piano }],
+      ['b', { output: () => his }],
+    ]);
+    const [piano, his] = [new Node('her piano'), new Node('his piano')];
+    Object.assign(delays, { in: 20, out: 40 });
+    await rec.start();
+    // what she plays reaches the page 20 ms later through the microphone, and is played to what she heard 40 ms after
+    // it left
+    expect(late(mix[0])).toEqual({ silence: 0, mic: 0, 'her piano': 20, Leo: 60, 'his piano': 60, track: 60 });
+    // the browser's figure wobbles: nothing jumps
+    delays.out = 80;
+    await wait(2000);
+    delays.out = 40;
+    await wait(10_000);
+    expect(late(mix[0]).track).toBe(60);
+    // Bluetooth headphones: from now on
+    delays.out = 230;
+    await wait(10_000);
+    expect(late(mix[0])).toEqual({ silence: 0, mic: 0, 'her piano': 20, Leo: 250, 'his piano': 250, track: 250 });
+    await stop(rec);
+  });
+
+  it('what someone plays on a digital piano is in it, and in their own file', async () => {
+    const { rec, peers, pianos, mix } = await tab(true);
+    peers.value = [person('b', 'Leo')];
+    await rec.start();
+    pianos.value = new Map([['local', { output: () => new Node('her piano') }]]);
+    pianos.value = new Map([...pianos.value, ['b', { output: () => new Node('his piano') }]]);
+    // (someone who has left)
+    pianos.value = new Map([...pianos.value, ['c', { output: () => new Node('another piano') }]]);
+    const [all, hers, his] = mix;
+    expect(into(all).sort()).toEqual(['Leo', 'her piano', 'his piano', 'mic', 'track']);
+    expect(into(hers).sort()).toEqual(['her piano', 'mic']);
+    expect(into(his).sort()).toEqual(['Leo', 'his piano']);
+    await stop(rec);
+    expect(pianos.value.size).toBe(0);
+  });
+
+  it('a microphone in one input of two is heard in the middle', async () => {
+    const { rec, oneSided, mix } = await tab();
+    await rec.start();
+    expect(inTheMiddle(mix[0])).toEqual([]);
+    oneSided.value = true;
+    expect(inTheMiddle(mix[0])).toEqual(['mic']);
+    expect(into(mix[0])).toEqual(['track', 'mic']);
+    oneSided.value = false;
+    expect(inTheMiddle(mix[0])).toEqual([]);
+    expect(into(mix[0])).toEqual(['track', 'mic']);
+    await stop(rec);
   });
 });

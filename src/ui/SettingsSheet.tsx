@@ -314,7 +314,7 @@ function AudioTab({ devices }: { devices: DeviceLists }) {
         <div style="display:flex;align-items:center;gap:10px;color:var(--text-2);font-size:13.5px">
           <Mic size={16} />
           <LevelBars level={session.meter.level} clipping={session.meter.clipping} on={media.micLive.value} n={12} />
-          <span>{media.stereo.value ? t('Stereo input') : t('Mono input')}</span>
+          <span>{media.stereo.value && !session.meter.oneSided.value ? t('Stereo input') : t('Mono input')}</span>
         </div>
         {clipping && (
           <div class="hint hint-bad">

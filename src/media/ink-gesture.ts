@@ -44,7 +44,7 @@ export interface Point {
 export type GestureState =
   | { at: 'idle' }
   | { at: 'drawing'; sheet: Sheet; pointer: number; pen: boolean; since: number; stroke: Stroke }
-  | { at: 'erasing'; sheet: Sheet; pointer: number; pen: boolean; since: number; taken: Set<string> }
+  | { at: 'erasing'; sheet: Sheet; pointer: number; pen: boolean; since: number; taken: Set<string>; last: Point }
   | { at: 'typing'; sheet: Sheet; pointer: number; pen: boolean; since: number; note: TextNote };
 
 export interface GestureHost {
@@ -64,8 +64,10 @@ export interface GestureHost {
   paint(what: 'stroke' | 'ink'): void;
 }
 
-/** the eraser's radius, in page widths */
+/** the eraser's radius, in page widths; and on a small page never less than this (px): a finger is no finer */
 const ERASER = 0.012;
+const FINGER = 8;
+const radius = (sheet: Sheet): number => Math.max(ERASER, FINGER / sheet.width);
 /** a stroke this long (numbers: two a point) goes on as the next one: each is sent whole, and a message has a limit */
 const LONGEST = 4000;
 /** two fingers that zoom come down within this (ms): the first is known for one of them only then */
@@ -74,7 +76,7 @@ const TWO_FINGERS_MS = 600;
 const IDLE: GestureState = { at: 'idle' };
 
 export class InkGesture {
-  /** (a stroke's points and what is erased grow inside it: `paint` says when) */
+  /** (a stroke's points, what is erased and where the eraser was last change inside it: `paint` says when) */
   readonly now = signal<GestureState>(IDLE);
 
   constructor(private host: GestureHost) {}
@@ -101,8 +103,8 @@ export class InkGesture {
     if (tool === 'text') {
       this.now.value = { at: 'typing', ...by, note: { ...base, ...at, text: '' } };
     } else if (tool === 'eraser') {
-      this.now.value = { at: 'erasing', ...by, taken: new Set() };
-      this.eraseAt(at);
+      this.now.value = { at: 'erasing', ...by, taken: new Set(), last: at };
+      this.wipe(at);
     } else {
       const width = tool === 'marker' ? MARKER_WIDTH : PEN_WIDTH;
       const stroke = { ...base, tool, width, pts: [at.x, at.y] };
@@ -116,7 +118,7 @@ export class InkGesture {
   move(pointer: number, points: Point[], sheet: Sheet): void {
     this.look(sheet);
     const g = this.now.peek();
-    if (g.at === 'erasing' && g.pointer === pointer) for (const p of points) this.eraseAt(p);
+    if (g.at === 'erasing' && g.pointer === pointer) for (const p of points) this.wipe(p);
     if (g.at !== 'drawing' || g.pointer !== pointer) return;
     for (const p of points) g.stroke.pts.push(p.x, p.y);
     if (g.stroke.pts.length > LONGEST) {
@@ -182,20 +184,27 @@ export class InkGesture {
     } else if (g.at === 'erasing') this.host.paint('ink');
   }
 
-  private eraseAt(p: Point): void {
+  /** The eraser goes there, over all that lies between: a hand at ordinary speed is seen every 10 or 20 px only. */
+  private wipe(to: Point): void {
     const g = this.now.peek();
     if (g.at !== 'erasing') return;
-    const before = g.taken.size;
-    for (const k of this.host.ink())
-      if (k.page === g.sheet.page && !g.taken.has(k.id) && under(k, p, g.sheet)) g.taken.add(k.id);
-    if (g.taken.size > before) this.host.paint('ink');
+    const { last, sheet, taken } = g;
+    g.last = to;
+    const before = taken.size;
+    const steps = Math.max(1, Math.ceil(Math.hypot(to.x - last.x, (to.y - last.y) * sheet.aspect) / radius(sheet)));
+    const here = this.host.ink().filter((k) => k.page === sheet.page && !taken.has(k.id));
+    for (let i = 1; i <= steps; i++) {
+      const p = { x: last.x + ((to.x - last.x) * i) / steps, y: last.y + ((to.y - last.y) * i) / steps };
+      for (const k of here) if (!taken.has(k.id) && under(k, p, sheet)) taken.add(k.id);
+    }
+    if (taken.size > before) this.host.paint('ink');
   }
 }
 
 const finished = (s: Stroke): Stroke => ({ ...s, pts: quantize(simplify(s.pts)) });
 
 /** The eraser is on it. */
-const under = (k: Ink, p: Point, { aspect, width }: Sheet): boolean =>
+const under = (k: Ink, p: Point, sheet: Sheet): boolean =>
   k.kind === 'text'
-    ? onText(k as TextNote, p.x, p.y, ERASER, aspect, width)
-    : touches(k as Stroke, p.x, p.y, ERASER, aspect);
+    ? onText(k as TextNote, p.x, p.y, radius(sheet), sheet.aspect, sheet.width)
+    : touches(k as Stroke, p.x, p.y, radius(sheet), sheet.aspect);

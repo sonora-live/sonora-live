@@ -13,10 +13,12 @@
 //
 // One of them goes into our own copy of the description as well (`hearOpus`): Chromium and Safari set up their decoder
 // from that, and without stereo=1 in it they play in mono whatever arrives (measured: a sound on the left only came out
-// on both sides; Firefox writes it by itself).
+// on both sides; Firefox writes it by itself). Whoever wants to hear mono says so there, and goes on asking for stereo: a
+// sender that is asked for mono takes Opus's telephone mode (libwebrtc), which cuts the bass (measured: 7 dB at a double
+// bass's low E, 14 dB at a piano's lowest A). Only Firefox has to ask: it plays both sides of whatever is sent in stereo.
 
 export interface OpusTuning {
-  /** they are heard in stereo; else in mono, and that is what they are asked to send */
+  /** stereo, or mono */
   stereo: boolean;
   /** frame length in ms (10 or 20) */
   ptime: number;

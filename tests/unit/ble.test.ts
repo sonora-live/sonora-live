@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { BleMidiParser, encodeBleMidi } from '../../src/midi/ble.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { BleMidiDevice, BleMidiParser, encodeBleMidi } from '../../src/midi/ble.ts';
 import { EchoFilter } from '../../src/midi/echo.ts';
 import { instrumentKey } from '../../src/midi/devices.ts';
+import { MidiHub } from '../../src/midi/hub.ts';
+import { MidiSender, NoteState, type MidiBytes } from '../../src/midi/wire.ts';
 
 describe('BLE-MIDI', () => {
   it('parses a note with a timestamp', () => {
@@ -126,5 +128,47 @@ describe('instrument names', () => {
     expect(instrumentKey('FP-30X')).toBe('fp-30x');
     expect(instrumentKey('FP-30X:FP-30X MIDI 1 24:0')).toBe(instrumentKey('FP-30X:FP-30X MIDI 1 24:0'));
     expect(instrumentKey('Digital Piano MIDI Input')).toBe(instrumentKey('Digital Piano MIDI Output'));
+  });
+});
+
+describe('a Bluetooth piano when the page closes', () => {
+  it('lets go of all the others hold on it, in the one packet that still leaves', async () => {
+    const piano = new NoteState();
+    const parser = new BleMidiParser();
+    let gone = false;
+    const ch = Object.assign(new EventTarget(), {
+      value: null,
+      startNotifications: async () => {},
+      writeValueWithoutResponse: async (v: Uint8Array) => {
+        // (nothing that waits for an answer of the browser's Bluetooth is run any more)
+        if (gone) return new Promise(() => {});
+        for (const m of parser.parse(v)) piano.apply(m as MidiBytes);
+        await new Promise((r) => setTimeout(r, 10));
+      },
+    });
+    const gatt = {
+      connected: true,
+      connect: async () => gatt,
+      disconnect() {},
+      getPrimaryService: async () => ({ getCharacteristic: async () => ch }),
+    };
+    const ble = new BleMidiDevice(Object.assign(new EventTarget(), { id: 'x', name: 'FP-30X', gatt }) as never);
+    await ble.connect();
+    vi.stubGlobal('requestAnimationFrame', () => 1);
+    const hub = new MidiHub();
+    hub.devices.selected.value = { kind: 'bluetooth', key: 'ble:FP-30X', name: 'FP-30X', ble };
+    const teacher = new MidiSender((p) => hub.fromPeer('teacher', p.slice().buffer as ArrayBuffer));
+    teacher.push([0xb0, 64, 127]);
+    for (const n of [48, 55, 64, 67, 72, 76, 79]) teacher.push([0x90, n, 80]);
+    await new Promise((r) => setTimeout(r, 100));
+    expect([piano.heldCount, piano.pedals[0]]).toEqual([7, 127]);
+    hub.goodbye();
+    await Promise.resolve();
+    gone = true;
+    await new Promise((r) => setTimeout(r, 50));
+    expect([piano.heldCount, piano.pedals[0]]).toEqual([0, 0]);
+    teacher.dispose();
+    hub.dispose();
+    vi.unstubAllGlobals();
   });
 });

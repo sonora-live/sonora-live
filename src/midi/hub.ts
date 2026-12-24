@@ -23,6 +23,8 @@ import { PeerPlayback } from './playback.ts';
 import { MidiSender, NoteState, PEDAL_CC, forwardable, type MidiBytes } from './wire.ts';
 
 export type PlayOn = 'auto' | 'instrument' | 'piano' | 'off';
+/** where notes sound here: on the instrument, on the built-in piano, nowhere */
+export type SoundsOn = 'instrument' | 'piano' | 'off';
 
 export class MidiHub {
   readonly devices = new MidiDevices();
@@ -44,6 +46,8 @@ export class MidiHub {
   readonly remote = new Map<string, PeerPlayback>();
   /** packets for every peer */
   broadcast: (packet: Uint8Array) => void = () => {};
+  /** everything played, by whom ('local': here) and where it sounds, as it sounds (a recording listens: tape.ts) */
+  onPlayed: (m: MidiBytes, who: string, on: SoundsOn) => void = () => {};
 
   private echo = new EchoFilter();
   private sender: MidiSender;
@@ -52,7 +56,7 @@ export class MidiHub {
   /** the test's notes still to come */
   private test: ReturnType<typeof setTimeout>[] = [];
   private raf = 0;
-  private place = computed<'instrument' | 'piano' | 'off'>(() => {
+  private place = computed<SoundsOn>(() => {
     const p = this.playOn.value;
     return p === 'off' || p === 'piano' ? p : this.devices.hasOutput.value ? 'instrument' : 'piano';
   });
@@ -125,11 +129,11 @@ export class MidiHub {
 
   /** The instrument went away mid-phrase: its key and pedal releases will never come, so send them now. */
   private releaseLocal(): void {
-    for (const m of this.local.releaseAll()) this.played(m);
+    for (const m of this.local.releaseAll()) this.played(m, 'instrument');
   }
 
   /** Where the others' notes sound right now. */
-  get target(): 'instrument' | 'piano' | 'off' {
+  get target(): SoundsOn {
     return this.place.value;
   }
 
@@ -148,17 +152,18 @@ export class MidiHub {
     // the player's own release of a key they hold always goes through
     const heldHere = release && this.local.notes[(m[0] & 15) * 128 + m[1]] > 0;
     if (!heldHere && this.echo.isEcho(m, performance.now(), at)) return;
-    this.played(m, at);
+    this.played(m, 'instrument', at);
   }
 
   /** On-screen keys / computer keyboard: they make no sound of their own, so the built-in piano plays them. */
   fromScreen(m: MidiBytes): void {
     this.piano.midi(m, 'local');
-    this.played(m);
+    this.played(m, 'piano');
   }
 
-  private played(m: MidiBytes, at?: number): void {
+  private played(m: MidiBytes, on: SoundsOn, at?: number): void {
     this.local.apply(m);
+    this.onPlayed(m, 'local', on);
     if ((m[0] & 0xf0) === 0x90 && m[2] > 0) this.lastLocal.value = performance.now();
     this.bump();
     if (this.sending.peek()) this.sender.push(m, at);
@@ -171,6 +176,7 @@ export class MidiHub {
         if ((m[0] & 0xf0) === 0x90 && m[2] > 0) this.lastRemote.value = performance.now();
         this.bump();
         this.route(m, id);
+        this.onPlayed(m, id, this.place.peek());
       });
       this.remote.set(id, p);
     }
@@ -244,6 +250,21 @@ export class MidiHub {
     // and what still rings by itself (under their pedal, or without dampers)
     this.piano.allOff(id);
     this.bump();
+  }
+
+  /**
+   * The page is about to go: nobody else releases what the others hold on the instrument here, and it would go on
+   * sounding. Over Bluetooth only one packet is sure to leave still, four messages: first the pedal and all keys at once.
+   */
+  goodbye(): void {
+    const all: MidiBytes[] = [];
+    for (let ch = 0; ch < 16; ch++) {
+      if (this.sounding.pedals[ch * 3]) all.push([0xb0 | ch, 64, 0]);
+      if (this.sounding.held(ch).length) all.push([0xb0 | ch, 123, 0]);
+    }
+    if (all.length) this.devices.send(...all);
+    // (each of them too: an instrument may not know "all keys")
+    for (const id of this.remote.keys()) this.peerGone(id);
   }
 
   /** Send what is played here, or stop: what the others hold of ours is released. */

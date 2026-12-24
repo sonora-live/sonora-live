@@ -155,6 +155,19 @@ describe('the eraser', () => {
     expect(done).toEqual([]);
   });
 
+  it('wiped at ordinary speed across a line takes it away, on a phone too', () => {
+    const phone = { ...page(0), width: 336 };
+    hand.down({ pointer: 1, tool: 'eraser', sheet: phone, at: at(0.5, 0.4) });
+    // (28 px from one point the browser reports to the next)
+    for (const y of [0.46, 0.52, 0.58]) hand.move(1, [at(0.5, y)], phone);
+    hand.up(1, phone);
+    expect(done).toEqual(['erase b']);
+    // and a tap beside a line, as near as a finger is
+    hand.down({ pointer: 1, tool: 'eraser', sheet: phone, at: at(0.5, 0.2 + 7 / 336 / 1.4) });
+    hand.up(1, phone);
+    expect(done).toEqual(['erase b', 'erase a']);
+  });
+
   it('takes a text by its first letters', () => {
     ink.push({ kind: 'text', id: 't', by: 'leo', page: 0, x: 0.3, y: 0.7, text: 'rit.', color: '#000000' });
     hand.down({ pointer: 1, tool: 'eraser', sheet: page(0), at: at(0.32, 0.71) });

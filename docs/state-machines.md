@@ -112,7 +112,10 @@ writes, and while the keyboard is on the screen, the page keeps its size (`inWin
 - **A WebRTC negotiation** (`makingOffer`, `ignoreOffer`, `polite` in `peer.ts`): the "perfect negotiation" pattern under
   the names it has in the standard. The state is the browser's (`signalingState`); a second one beside it would lie. How
   the other is to be heard (`tuning.stereo`) is what is wanted, `stereo` what our browser was told last: where they
-  differ, one more negotiation begins as soon as none is under way (`retune()`).
+  differ, one more negotiation begins as soon as none is under way (`retune()`). Each description has a number (`n`): it
+  goes two ways, may wait in one of them, and must not be applied after a newer one.
+- **Whether a microphone is heard on one side only** ([`sides.ts`](../src/media/sides.ts)): yes or no, and how long it has
+  been the other way. How long is what the class is about: seconds of sound, not of time.
 - **The piano's voices** (`piano.ts`: key down, half damped, releasing; what the pedals hold belongs to the player): they
   are independent of each other, as on the real instrument. Every combination exists.
 - **What only counts for the latest that was asked** (`videoGen`, `outputLook`): a counter compared after each wait. There is no

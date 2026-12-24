@@ -1,12 +1,17 @@
 // One recording of the lesson while it is made: the picture drawn as the lesson looks (src/media/compositor.ts), the
-// sound of everything this device hears mixed with its own microphone (the others, the built-in piano, the backing
-// track and the metronome), and, when chosen, each person's sound on its own. MediaRecorder encodes them; each second
-// goes straight into this browser's storage (src/media/recstore.ts). Who starts and stops it, and what happens to the
-// files: src/app/recorder.ts.
+// sound of everything this device hears mixed with its own microphone (the others, what everyone plays over MIDI, the
+// backing track and the metronome), and, when chosen, each person's sound on its own. MediaRecorder encodes them; each
+// second goes straight into this browser's storage (src/media/recstore.ts). Who starts and stops it, and what happens to
+// the files: src/app/recorder.ts.
+//
+// In time: one plays to what one hears. That left this page a moment before (the way to the ears, long with Bluetooth
+// headphones), and one's own playing takes another to come in through the microphone. Laid on each other as they are here,
+// one would always be late. So in the recording everything else waits for the microphone.
 
 import { effect } from '@preact/signals';
 import { Compositor, type CompSource } from '../media/compositor.ts';
 import { holdLive, newLessonId, RecWriter, within, type RecMeta } from '../media/recstore.ts';
+import type { MidiTape } from '../midi/tape.ts';
 import type { PeerView } from './participants.ts';
 import { t } from './i18n.ts';
 import { log } from './log.ts';
@@ -22,9 +27,15 @@ export interface TakeHost {
   mic(): MediaStreamTrack | null;
   /** this side's shared screen's sound, when it does not already play through the engine */
   screenSound(): MediaStreamTrack | null;
-  /** the audio context and what it plays besides the others' sound (the piano; the track and metronome) */
+  /** its only sound is in one input of two: it belongs in the middle (as the others hear it) */
+  oneSided(): boolean;
+  /** the audio context, and the track and metronome it plays */
   context(): AudioContext | null;
   localSources(): AudioNode[];
+  /** listen to what everyone plays over MIDI, from now on */
+  tape(): Pick<MidiTape, 'pianos' | 'close'>;
+  /** how long sound takes from the instrument here into this page, and from this page to the ears here (ms) */
+  delays(): { in: number; out: number };
 }
 
 export const QUALITY = {
@@ -33,6 +44,11 @@ export const QUALITY = {
 } as const;
 const AUDIO_BPS = 160_000;
 const VOICE_BPS = 128_000;
+/** the delays changed for good (another output): by more than this (ms), as the middle one of this many looks says. (The
+ * browser's own figures wobble, and each correction is a small jump in the sound) */
+const DELAY_STEP_MS = 15;
+const DELAY_LOOKS = 3;
+const MAX_DELAY_MS = 700;
 const FPS = 30;
 export const SLICE_MS = 1000;
 /** an encoder that has not given its last piece after this will not */
@@ -87,6 +103,18 @@ interface Person {
   name: string;
 }
 
+/** A sound on its way into the recording. */
+interface Feed {
+  /** what sounds, and what it goes through first */
+  node: AudioNode;
+  through: AudioNode[];
+  into: AudioNode[];
+  /** another one: plugged in anew */
+  key: unknown;
+  /** it waits for the microphone */
+  wait: { node: DelayNode; as: 'played' | 'heard' } | null;
+}
+
 export class Take {
   readonly started = Date.now();
   readonly id = newLessonId(this.started);
@@ -101,7 +129,12 @@ export class Take {
   private mix: MediaStreamAudioDestinationNode | null = null;
   /** silence, into every file: a person's own goes on while they are muted or away, and stays in time */
   private silence: ConstantSourceNode | null = null;
-  private feeds = new Map<string, { node: AudioNode; into: AudioNode[]; key: unknown }>();
+  private tape: Pick<MidiTape, 'pianos' | 'close'> | null = null;
+  private feeds = new Map<string, Feed>();
+  /** how long the sound of this device waits for its microphone (ms): what arrives here as it is played (one's own MIDI),
+   * and all that is heard first; and the last looks at what it should be */
+  private waits = { played: 0, heard: 0 };
+  private looks: { played: number; heard: number }[] = [];
   private videos = new Map<MediaStream | MediaStreamTrack, HTMLVideoElement>();
   private videoHost: HTMLElement | null = null;
   private unfollow: (() => void) | null = null;
@@ -138,6 +171,8 @@ export class Take {
     this.silence.offset.value = 0;
     this.silence.connect(this.mix);
     this.silence.start();
+    this.waits = this.look();
+    this.tape = this.host.tape();
     const writer = this.file({ id: this.id, started: this.started, mime, kind: 'lesson', done: false });
     writer.onfail = () => this.cannotGoOn('full');
     await writer.open();
@@ -167,8 +202,9 @@ export class Take {
     return this.tracks().reduce((n, x) => n + x.writer.bytes, 0);
   }
 
-  /** Note the length so far: what an interrupted recording is known to last. */
+  /** Every few seconds: note the length so far (what an interrupted recording is known to last), and stay in time. */
   note(): void {
+    this.keepTime();
     const now = performance.now();
     for (const x of this.tracks()) x.writer.note(Math.round(x.length ?? now - x.begun));
   }
@@ -239,6 +275,8 @@ export class Take {
     this.comp?.stop();
     this.comp = null;
     for (const k of [...this.feeds.keys()]) this.unplug(k);
+    this.tape?.close();
+    this.tape = null;
     try {
       this.silence?.stop();
       this.silence?.disconnect();
@@ -255,49 +293,92 @@ export class Take {
 
   // =========================================================================================== the sound
 
-  /** The mix: this side's microphone, the others' sound, the piano, the track and the metronome; and each person's
+  /** The mix: this side's microphone, the others' sound, everyone's MIDI, the track and the metronome; and each person's
    * own sound into their own file. */
   private wireSound(): void {
     const { ctx, mix } = this;
     if (!ctx || !mix || this.ending) return;
-    const want = new Map<string, { key: unknown; make(): AudioNode; who?: Person }>();
-    const stream = (key: string, s: MediaStream | null, who?: Person, same: unknown = s) => {
-      if (s?.getAudioTracks().length) want.set(key, { key: same, make: () => ctx.createMediaStreamSource(s), who });
+    type Want = { key: unknown; make(): AudioNode; who?: Person; waits?: 'played' | 'heard'; middle?: boolean };
+    const want = new Map<string, Want>();
+    const stream = (key: string, s: MediaStream | null, more: Partial<Want>) => {
+      if (s?.getAudioTracks().length) want.set(key, { key: s, make: () => ctx.createMediaStreamSource(s), ...more });
     };
-    const own = (key: string, tr: MediaStreamTrack | null, who?: Person) => {
-      if (tr?.readyState === 'live') stream(key, new MediaStream([tr]), who, tr);
+    const own = (key: string, tr: MediaStreamTrack | null, more: Partial<Want>) => {
+      if (tr?.readyState === 'live') stream(key, new MediaStream([tr]), { key: tr, ...more });
     };
-    own('self', this.host.mic(), { id: this.host.selfId(), name: this.host.selfName() });
-    own('self:screen', this.host.screenSound());
+    const me: Person = { id: this.host.selfId(), name: this.host.selfName() };
+    const middle = this.host.oneSided();
+    own(middle ? 'self:middle' : 'self', this.host.mic(), { who: me, middle });
+    own('self:screen', this.host.screenSound(), { waits: 'heard' });
+    const others = new Map<string, Person>();
     for (const p of this.host.peers()) {
       // (a phone used as someone's camera says nothing: no silent file of its own)
-      stream(p.id, p.audio, p.info.of ? undefined : { id: p.id, name: p.info.name });
+      if (!p.info.of) others.set(p.id, { id: p.id, name: p.info.name });
+      stream(p.id, p.audio, { who: others.get(p.id), waits: 'heard' });
       // what their shared screen plays
-      stream(`${p.id}:screen`, p.remote?.screenSound ? p.screenAudio : null);
+      stream(`${p.id}:screen`, p.remote?.screenSound ? p.screenAudio : null, { waits: 'heard' });
     }
-    this.host.localSources().forEach((n, i) => want.set(`local${i}`, { key: n, make: () => n }));
+    for (const [id, piano] of this.tape?.pianos.value ?? []) {
+      const sound = piano.output();
+      const who = id === 'local' ? me : others.get(id);
+      if (!who || !sound) continue;
+      want.set(`${id}:midi`, { key: sound, make: () => sound, who, waits: who === me ? 'played' : 'heard' });
+    }
+    this.host.localSources().forEach((n, i) => want.set(`local${i}`, { key: n, make: () => n, waits: 'heard' }));
 
     for (const [k, f] of this.feeds) if (want.get(k)?.key !== f.key) this.unplug(k);
     for (const [k, w] of want) {
       if (this.feeds.has(k)) continue;
-      const node = w.make();
       const voice = w.who && this.o.voices ? this.voiceOf(w.who) : null;
-      const into = voice ? [mix, voice] : [mix];
-      for (const x of into) node.connect(x);
-      this.feeds.set(k, { node, into, key: w.key });
+      const f: Feed = { node: w.make(), through: [], into: voice ? [mix, voice] : [mix], key: w.key, wait: null };
+      if (w.middle) {
+        const mono = ctx.createGain();
+        mono.channelCount = 1;
+        mono.channelCountMode = 'explicit';
+        f.through.push(mono);
+      }
+      if (w.waits) {
+        f.wait = { node: ctx.createDelay(MAX_DELAY_MS / 1000), as: w.waits };
+        f.wait.node.delayTime.value = this.waits[w.waits] / 1000;
+        f.through.push(f.wait.node);
+      }
+      const end = f.through.reduce((from, to) => (from.connect(to), to), f.node);
+      for (const x of f.into) end.connect(x);
+      this.feeds.set(k, f);
     }
   }
 
   private unplug(key: string): void {
     const f = this.feeds.get(key);
     this.feeds.delete(key);
-    // (from the recording only: the piano and the track go on to the speakers)
-    for (const x of f?.into ?? []) {
+    if (!f) return;
+    // (from the recording only: the track goes on to the speakers)
+    for (const x of f.through.length ? [f.through[0]] : f.into) {
       try {
-        f!.node.disconnect(x);
+        f.node.disconnect(x);
       } catch {
         // already
       }
+    }
+    for (const x of f.through) x.disconnect();
+  }
+
+  /** How long everything else waits for the microphone here, now. */
+  private look(): { played: number; heard: number } {
+    const d = this.host.delays();
+    const ms = (v: number) => Math.max(0, Math.min(MAX_DELAY_MS, v));
+    return { played: ms(d.in), heard: ms(d.in + d.out) };
+  }
+
+  /** Another microphone or output takes another time. */
+  private keepTime(): void {
+    this.looks = [...this.looks.slice(1 - DELAY_LOOKS), this.look()];
+    if (this.looks.length < DELAY_LOOKS) return;
+    for (const as of ['played', 'heard'] as const) {
+      const now = this.looks.map((x) => x[as]).sort((a, b) => a - b)[DELAY_LOOKS >> 1];
+      if (Math.abs(now - this.waits[as]) <= DELAY_STEP_MS) continue;
+      this.waits[as] = now;
+      for (const f of this.feeds.values()) if (f.wait?.as === as) f.wait.node.delayTime.value = now / 1000;
     }
   }
 

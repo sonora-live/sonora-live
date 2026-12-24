@@ -872,6 +872,8 @@ export class LocalMedia {
           autoGainControl: false,
           channelCount: 2,
           suppressLocalAudioPlayback: true,
+          // (everything the computer plays, but not this page: the others would hear themselves come back)
+          restrictOwnAudio: true,
         } as MediaTrackConstraints,
         // offered first: a tab with its sound (a video, a recording)
         ...({ preferCurrentTab: false, systemAudio: 'include', selfBrowserSurface: 'exclude' } as object),

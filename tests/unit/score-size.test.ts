@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   inWindow,
   isWhole,
+  isLargest,
   larger,
   pageWidth,
   smaller,
@@ -57,6 +58,9 @@ describe('a score made larger or smaller by hand', () => {
 
   it('grows to four times what it was, and shrinks to the whole page', () => {
     expect(pageWidth(press(20, larger, 'auto', small), small, A4)).toBe(2560);
+    // (the button says when that is)
+    expect([6, 7].map((n) => isLargest(press(n, larger, 'auto', small), small, A4))).toEqual([false, true]);
+    expect(isLargest('auto', small, A4)).toBe(false);
     expect(press(1, smaller, 'auto', small)).toBe(512);
     const least = press(20, smaller, 'auto', small);
     expect([least, pageWidth(least, small, A4), isWhole(least, small, A4)]).toEqual(['whole', 283, true]);

@@ -42,7 +42,16 @@ import { afterPress, focused, typesText } from './keys.ts';
 import { writing } from './state.ts';
 import { HeldNote } from './Host.tsx';
 import { Recent } from './Library.tsx';
-import { inWindow, isWhole, larger, pageWidth, smaller, type PageSize, type WindowSeen } from './score-size-core.ts';
+import {
+  inWindow,
+  isLargest,
+  isWhole,
+  larger,
+  pageWidth,
+  smaller,
+  type PageSize,
+  type WindowSeen,
+} from './score-size-core.ts';
 
 const score = session.score;
 
@@ -537,6 +546,7 @@ export function ScoreView() {
           <button
             class="icon-btn sm hide-xs"
             onClick={() => (size.value = larger(size.peek(), box, aspect))}
+            disabled={isLargest(size.value, box, aspect)}
             aria-label={t('Zoom in')}
             title={t('Zoom in')}
           >

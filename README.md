@@ -176,7 +176,9 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
   large), with everyone's sound, written a second at a time into the browser's storage, so a closed tab or a crash
   loses at most a second and the next visit offers the recording back. MP4 (H.264 and Opus) where the browser offers
   it, WebM otherwise; optionally each person's sound in a file of its own, for editing: from the moment they are first
-  heard (written in the name when that is later than the video) to the end, silent while they are muted. Everyone sees
+  heard (written in the name when that is later than the video) to the end, silent while they are muted. A digital piano
+  played over MIDI is in it too, played by the built-in piano, and your own playing is in time with what you heard, also
+  on Bluetooth headphones (once the sound check has measured them). Everyone sees
   a red chip while anyone records. No length limit of its own: about 1.2 GB an hour at 720p (2.3 GB at 1080p), twice
   that while the file is being saved, so leave the disk a few GB of room. The last recordings also stay in the browser
   for up to two weeks (3 GB of them at most), to save a file again, and make room for a new one when the disk is full.
@@ -185,7 +187,8 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
 - **A phone as a camera**: scan a QR code and the phone becomes your camera on the hands, the bow or the pedals: no
   sound, nothing to set up, shown next to you, up to four. It joins a full room without taking a place.
 - **Share your screen with its sound** (a video, a recording, a score editor): the sound goes out in stereo on a
-  channel of its own; a shared tab's sound plays here through the echo canceller, so it is never sent twice. Or add
+  channel of its own; a shared tab's sound plays here through the echo canceller, so it is never sent twice. When you
+  share the whole screen, Chrome and Edge leave the lesson's own sound out of it: nobody hears themselves. Or add
   a second camera on the same computer.
 - **A library on your device**: the tracks and scores of past lessons, one tap to open them again for everyone.
 - **Background blur**, keyboard shortcuts (press `?`), and an optional **lesson timer** with a chime five minutes
@@ -309,8 +312,9 @@ connection by themselves; a room that an outage cut in two halves becomes one ag
 - **Opus settings** go into the session description each side sends (how it wants to *receive*): `stereo=1`,
   `sprop-stereo=1`, `maxaveragebitrate=510000`, `maxplaybackrate=48000`, `usedtx=0`, `useinbandfec=1`, `cbr=0`,
   `a=ptime:10`. `stereo=1` goes into its own copy too: Chromium and Safari play in mono without it, whatever arrives.
-  Whoever listens on speakers with the music-safe canceller asks for mono (that canceller knows one sound for both
-  speakers); headphones plugged in mid-lesson, and it is stereo after one short negotiation. The sender then caps its
+  Whoever listens on speakers with the music-safe canceller hears mono (that canceller knows one sound for both
+  speakers); headphones plugged in mid-lesson, and it is stereo after one short negotiation. Mono too when the sender's
+  only microphone is in one input of an interface with two: it would be in one ear. The sender then caps its
   bitrate with `RTCRtpSender.setParameters` (192 kbps by default), with high priority for audio over video.
 - **No lip sync**: audio and video are sent as separate media streams, so the receiver never delays the sound to
   match the video.
@@ -369,7 +373,8 @@ pairing in Chrome and Edge. The wire protocol is tested under 30 % random loss (
 The [Splendid Grand Piano](https://sfzinstruments.github.io/pianos/splendid_grand_piano/): a Steinway sampled by Akai,
 released into the public domain, remastered by the SFZ Instruments project. 226 samples (a sample every one or two
 semitones, four velocity layers), served by this site in Opus (Chromium, Firefox) or AAC (Apple devices), loaded the
-first time someone sends MIDI your way and cached for offline use. Velocity chooses the layer with equal-power
+first time someone sends MIDI your way and cached for offline use. A recording has pianists of its own: what a digital
+piano plays by itself never passes through the page. Velocity chooses the layer with equal-power
 crossfades, a 30 dB loudness curve and a darker tone for very soft notes; released keys are damped like strings (longer
 in the bass, not at all in the top octave and a half); the sustain pedal supports half-pedalling, sostenuto and
 una corda are honoured per player, and a re-struck note damps its previous strike. A generated concert-room impulse

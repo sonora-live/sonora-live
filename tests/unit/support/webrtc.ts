@@ -24,6 +24,8 @@ const NO_WAY_MS = 15_000;
 const BEAT_MS = 500;
 
 export class DirectPaths {
+  /** pages in Firefox: it says stereo by itself, and plays what it is sent */
+  firefox: (page: Page) => boolean = () => false;
   /** one way, ms */
   latency = 15;
   readonly all: FakeConnection[] = [];
@@ -275,7 +277,8 @@ export class FakeConnection {
         .map((t) => {
           const { kind } = t.receiver.track;
           return (
-            `m=${kind} 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:${t.mid}\r\n` + (kind === 'audio' ? opus(this.decodes) : '')
+            `m=${kind} 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:${t.mid}\r\n` +
+            (kind === 'audio' ? opus(this.firefox ? 2 : this.decodes) : '')
           );
         })
         .join('')
@@ -291,8 +294,14 @@ export class FakeConnection {
     this.onsignalingstatechange?.();
   }
 
-  /** how many channels it plays of what arrives: as its own description says, as in Chromium */
-  decodes = 1;
+  private decodes = 1;
+  private get firefox(): boolean {
+    return this.net.firefox(this.page);
+  }
+  /** how many channels it plays of what arrives: as its own description says, as in Chromium; or as many as it is sent */
+  get plays(): number {
+    return this.firefox ? this.far!.encodes : this.decodes;
+  }
   /** and how many it sends: as theirs says */
   get encodes(): number {
     return /[; ]stereo=1/.test(this.theirs?.sdp ?? '') ? 2 : 1;
@@ -301,13 +310,13 @@ export class FakeConnection {
   async createOffer(): Promise<RTCSessionDescriptionInit> {
     this.mayNegotiate();
     if (this.signalingState === 'have-remote-offer') throw new DOMException('theirs first', 'InvalidStateError');
-    return { type: 'offer', sdp: `m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n${opus(1)}` };
+    return { type: 'offer', sdp: `m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n${opus(this.firefox ? 2 : 1)}` };
   }
 
   async createAnswer(): Promise<RTCSessionDescriptionInit> {
     this.mayNegotiate();
     if (this.signalingState !== 'have-remote-offer') throw new DOMException('nothing to answer', 'InvalidStateError');
-    return { type: 'answer', sdp: `m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n${opus(1)}` };
+    return { type: 'answer', sdp: `m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n${opus(this.firefox ? 2 : 1)}` };
   }
 
   async setLocalDescription(d?: RTCSessionDescriptionInit): Promise<void> {

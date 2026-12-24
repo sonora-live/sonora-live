@@ -87,6 +87,10 @@ export function larger(size: PageSize, s: Space, aspect: number): PageSize {
   return Math.max(now, Math.min(now * STEP, MOST * pageWidth('auto', s, aspect)));
 }
 
+/** It is as large as it gets. */
+export const isLargest = (size: PageSize, s: Space, aspect: number): boolean =>
+  pageWidth(larger(size, s, aspect), s, aspect) === pageWidth(size, s, aspect);
+
 export function smaller(size: PageSize, s: Space, aspect: number): PageSize {
   const next = pageWidth(size, s, aspect) / STEP;
   if (next > whole(s, s.h, aspect)) return next;

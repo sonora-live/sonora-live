@@ -300,13 +300,13 @@ export class MidiDevices {
     }
   }
 
-  /** Send a message to the instrument. */
-  send(m: number[]): void {
+  /** Send messages to the instrument (over Bluetooth: in one packet, as far as they fit). */
+  send(...ms: number[][]): void {
     const s = this.selected.peek();
-    if (s.kind === 'bluetooth') return s.ble.send(m);
+    if (s.kind === 'bluetooth') return s.ble.send(...ms);
     if (s.kind !== 'port') return;
     try {
-      s.output?.send(m);
+      for (const m of ms) s.output?.send(m);
     } catch {
       // port went away
     }

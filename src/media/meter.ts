@@ -1,7 +1,9 @@
 // Input level meter for the microphone. In pure mode nothing adjusts the gain, so the meter also warns when the
-// input clips (a forte chord too loud for the microphone setting) or stays very quiet.
+// input clips (a forte chord too loud for the microphone setting) or stays very quiet. It looks at both sides: one may
+// clip while the other is empty, and then the sound is on one side only (src/media/sides.ts).
 
 import { signal } from '@preact/signals';
+import { Sides } from './sides.ts';
 
 let ctx: AudioContext | null = null;
 
@@ -24,9 +26,13 @@ export class Meter {
   readonly level = signal(0);
   /** recently clipped (peaks at full scale) */
   readonly clipping = signal(false);
+  /** the microphone's sound is on one side only (kept while the same one is opened again) */
+  readonly oneSided = signal(false);
+  private sides = new Sides();
+  private of = '';
   private src: MediaStreamAudioSourceNode | null = null;
-  private analyser: AnalyserNode | null = null;
-  private buf: Float32Array<ArrayBuffer> | null = null;
+  private ears: AnalyserNode[] = [];
+  private buf = new Float32Array(1024);
   private raf = 0;
   private clipAt = 0;
   private track: MediaStreamTrack | null = null;
@@ -36,14 +42,23 @@ export class Meter {
     this.detach();
     this.track = track;
     if (!track) return;
+    if (track.label !== this.of) {
+      this.of = track.label;
+      this.sides = new Sides();
+      this.oneSided.value = false;
+    }
     const c = meterContext();
     if (!c) return;
     try {
       this.src = c.createMediaStreamSource(new MediaStream([track]));
-      this.analyser = c.createAnalyser();
-      this.analyser.fftSize = 1024;
-      this.src.connect(this.analyser);
-      this.buf = new Float32Array(this.analyser.fftSize);
+      const split = c.createChannelSplitter(2);
+      this.src.connect(split);
+      this.ears = [0, 1].map((side) => {
+        const ear = c.createAnalyser();
+        ear.fftSize = this.buf.length;
+        split.connect(ear, side);
+        return ear;
+      });
       this.loop();
     } catch {
       this.detach();
@@ -52,23 +67,26 @@ export class Meter {
 
   private loop = (): void => {
     this.raf = requestAnimationFrame(this.loop);
-    if (!this.analyser || !this.buf || document.hidden) return;
-    this.analyser.getFloatTimeDomainData(this.buf);
-    let sum = 0;
+    if (!this.ears.length || document.hidden) return;
     let peak = 0;
-    for (let i = 0; i < this.buf.length; i++) {
-      const v = this.buf[i];
-      sum += v * v;
-      const a = v < 0 ? -v : v;
-      if (a > peak) peak = a;
-    }
-    const rms = Math.sqrt(sum / this.buf.length);
-    const db = 20 * Math.log10(rms + 1e-9);
+    const [left, right] = this.ears.map((ear) => {
+      ear.getFloatTimeDomainData(this.buf);
+      let sum = 0;
+      for (let i = 0; i < this.buf.length; i++) {
+        const v = this.buf[i];
+        sum += v * v;
+        const a = v < 0 ? -v : v;
+        if (a > peak) peak = a;
+      }
+      return sum / this.buf.length;
+    });
+    const now = performance.now();
+    this.oneSided.value = this.sides.hear(left, right, now);
+    const db = 10 * Math.log10(Math.max(left, right) + 1e-18);
     const lvl = Math.max(0, Math.min(1, (db + 60) / 60));
     // smooth the fall, not the rise
     const prev = this.level.peek();
     this.level.value = lvl > prev ? lvl : prev * 0.85 + lvl * 0.15;
-    const now = performance.now();
     if (peak >= 0.985) this.clipAt = now;
     const clipping = now - this.clipAt < 1500;
     if (clipping !== this.clipping.peek()) this.clipping.value = clipping;
@@ -82,8 +100,7 @@ export class Meter {
       // ignore
     }
     this.src = null;
-    this.analyser = null;
-    this.buf = null;
+    this.ears = [];
     this.track = null;
     this.level.value = 0;
     this.clipping.value = false;

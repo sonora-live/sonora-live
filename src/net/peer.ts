@@ -19,7 +19,7 @@
 
 import { LatencyGuard } from './guard.ts';
 import { sameNetwork, viaOf } from './nearby.ts';
-import { hearOpus, tuneOpus, type OpusTuning } from './sdp.ts';
+import { hearOpus, readOpus, tuneOpus, type OpusTuning } from './sdp.ts';
 
 export type Slot = 'audio' | 'video' | 'extra' | 'screenAudio';
 export const SLOTS: Slot[] = ['audio', 'video', 'extra', 'screenAudio'];
@@ -28,6 +28,9 @@ export type LinkState = 'connecting' | 'connected' | 'reconnecting' | 'closed';
 
 export interface SignalData {
   description?: RTCSessionDescriptionInit;
+  /** which of this connection's descriptions it is: one that arrives after a newer one is out of date (they go two ways,
+   * and wait where one of them is cut) */
+  n?: number;
   candidate?: RTCIceCandidateInit;
   /** the sending connection's id, and (once known) the receiving connection's: a signal meant for an older
    * connection is dropped, an offer from a newer one replaces the old (src/app/participants.ts) */
@@ -149,6 +152,12 @@ export class PeerLink {
   private tuning: OpusTuning;
   /** and as our browser was told last, with a description */
   private stereo: boolean;
+  /** Firefox plays in stereo whatever is sent in stereo, and says so by itself in its first description: only there are
+   * they asked for mono */
+  private playsAll: boolean | null = null;
+  /** our descriptions, counted, and the newest of theirs that was applied (`SignalData.n`) */
+  private said = 0;
+  private heard = 0;
   private makingOffer = false;
   private ignoreOffer = false;
   private answeredFirst = false;
@@ -345,6 +354,7 @@ export class PeerLink {
   private async describe(type: 'offer' | 'answer'): Promise<void> {
     const pc = this.pc;
     const made = type === 'offer' ? await pc.createOffer() : await pc.createAnswer();
+    this.playsAll ??= readOpus(made.sdp ?? '')?.fmtp.stereo === '1';
     this.stereo = this.tuning.stereo;
     try {
       await pc.setLocalDescription({ type, sdp: hearOpus(made.sdp ?? '', this.stereo) });
@@ -354,6 +364,7 @@ export class PeerLink {
       console.warn('[sonora] stereo', e);
       await pc.setLocalDescription(made);
     }
+    this.said++;
   }
 
   /** Hear them in stereo, or in mono: said to them and to our own browser with a new description, once it is open. */
@@ -387,7 +398,8 @@ export class PeerLink {
   private sendDescription(): void {
     const d = this.pc.localDescription;
     if (!d) return;
-    this.signalOut({ description: { type: d.type, sdp: tuneOpus(d.sdp, this.tuning) } });
+    const stereo = this.stereo || !this.playsAll;
+    this.signalOut({ description: { type: d.type, sdp: tuneOpus(d.sdp, { ...this.tuning, stereo }) }, n: this.said });
   }
 
   /** Signals leave tagged with this connection's id and, once known, the other side's. */
@@ -415,6 +427,10 @@ export class PeerLink {
         const lost = !this.initiator && !this.everConnected && sameSearch(d.sdp, pc.remoteDescription?.sdp);
         this.ignoreOffer = !this.polite && collision && !lost;
         if (this.ignoreOffer) return;
+        if (typeof data.n === 'number') {
+          if (data.n < this.heard) return;
+          this.heard = data.n;
+        }
         if (d.type === 'offer') {
           await pc.setRemoteDescription(d);
           // the first negotiation of this link comes from their offer: its media sections are the ones to send on

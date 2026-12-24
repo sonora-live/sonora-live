@@ -105,8 +105,10 @@ a {
   text-underline-offset: 3px;
 }
 
-a:hover {
-  text-decoration-color: currentColor;
+@media (hover: hover) {
+  a:hover {
+    text-decoration-color: currentColor;
+  }
 }
 
 :focus-visible {
@@ -164,9 +166,11 @@ a:hover {
   user-select: none;
 }
 
-.btn:hover {
-  background: var(--surface-4);
-  border-color: var(--line-3);
+@media (hover: hover) {
+  .btn:hover {
+    background: var(--surface-4);
+    border-color: var(--line-3);
+  }
 }
 
 .btn:active {
@@ -194,9 +198,11 @@ a:hover {
     0 10px 30px -10px rgba(245, 181, 68, 0.55);
 }
 
-.btn-primary:hover {
-  background: linear-gradient(180deg, #ffd27a, #f7bd52);
-  border-color: rgba(255, 230, 170, 0.8);
+@media (hover: hover) {
+  .btn-primary:hover {
+    background: linear-gradient(180deg, #ffd27a, #f7bd52);
+    border-color: rgba(255, 230, 170, 0.8);
+  }
 }
 
 .btn-ghost {
@@ -205,10 +211,12 @@ a:hover {
   color: var(--text-2);
 }
 
-.btn-ghost:hover {
-  background: rgba(255, 255, 255, 0.06);
-  border-color: transparent;
-  color: var(--text);
+@media (hover: hover) {
+  .btn-ghost:hover {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: transparent;
+    color: var(--text);
+  }
 }
 
 .btn-danger {
@@ -217,8 +225,10 @@ a:hover {
   border-color: rgba(255, 140, 130, 0.5);
 }
 
-.btn-danger:hover {
-  background: #ff736c;
+@media (hover: hover) {
+  .btn-danger:hover {
+    background: #ff736c;
+  }
 }
 
 .btn-lg {
@@ -254,9 +264,11 @@ a:hover {
     color 0.15s;
 }
 
-.icon-btn:hover {
-  background: rgba(255, 255, 255, 0.07);
-  color: var(--text);
+@media (hover: hover) {
+  .icon-btn:hover {
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--text);
+  }
 }
 
 .icon-btn svg {
@@ -407,8 +419,10 @@ a:hover {
     color 0.18s;
 }
 
-.seg button:hover {
-  color: var(--text);
+@media (hover: hover) {
+  .seg button:hover {
+    color: var(--text);
+  }
 }
 
 .seg button[aria-pressed='true'] {
@@ -798,8 +812,10 @@ a:hover {
     transform 0.12s var(--ease);
 }
 
-.round:hover {
-  background: rgba(255, 255, 255, 0.18);
+@media (hover: hover) {
+  .round:hover {
+    background: rgba(255, 255, 255, 0.18);
+  }
 }
 
 .round:active {
@@ -971,9 +987,11 @@ a:hover {
   transition: transform 0.1s;
 }
 
-.react-row button:hover {
-  background: rgba(255, 255, 255, 0.07);
-  transform: scale(1.15);
+@media (hover: hover) {
+  .react-row button:hover {
+    background: rgba(255, 255, 255, 0.07);
+    transform: scale(1.15);
+  }
 }
 
 .menu-note {
@@ -1034,9 +1052,11 @@ a:hover {
   text-underline-offset: 4px;
 }
 
-.link-btn:hover {
-  color: var(--text);
-  text-decoration-color: currentColor;
+@media (hover: hover) {
+  .link-btn:hover {
+    color: var(--text);
+    text-decoration-color: currentColor;
+  }
 }
 
 /* ----------------------------------------------------------------------------------------- room */
@@ -1115,8 +1135,10 @@ a:hover {
   transition: background 0.15s;
 }
 
-.code-chip:hover {
-  background: var(--surface-3);
+@media (hover: hover) {
+  .code-chip:hover {
+    background: var(--surface-3);
+  }
 }
 
 .code-chip .lbl {
@@ -1160,9 +1182,11 @@ a:hover {
   height: 16px;
 }
 
-.lock-chip:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .lock-chip:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 
 .net-chip {
@@ -1178,8 +1202,10 @@ a:hover {
   color: var(--text-2);
 }
 
-.net-chip:hover {
-  background: rgba(255, 255, 255, 0.06);
+@media (hover: hover) {
+  .net-chip:hover {
+    background: rgba(255, 255, 255, 0.06);
+  }
 }
 
 .signal {
@@ -1528,6 +1554,17 @@ a:hover {
   height: 11px;
 }
 
+/* (a phone held sideways that films upright: the picture is as narrow as this) */
+@media (max-height: 500px) {
+  .pip.portrait .pip-label {
+    left: 3px;
+    bottom: 3px;
+    gap: 3px;
+    padding: 1px 5px 1px 3px;
+    font-size: 11px;
+  }
+}
+
 /* (no camera: the initial, whole, above the name; small where the picture is) */
 .pip .tile-center {
   padding: 4px 6px 32px;
@@ -1854,9 +1891,11 @@ a:hover {
     transform 0.12s var(--ease);
 }
 
-.ctl:hover {
-  background: rgba(255, 255, 255, 0.07);
-  color: var(--text);
+@media (hover: hover) {
+  .ctl:hover {
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--text);
+  }
 }
 
 .ctl:active {
@@ -1873,8 +1912,10 @@ a:hover {
   background: var(--red-soft);
 }
 
-.ctl.off:hover {
-  background: rgba(255, 93, 85, 0.22);
+@media (hover: hover) {
+  .ctl.off:hover {
+    background: rgba(255, 93, 85, 0.22);
+  }
 }
 
 .ctl.active {
@@ -1925,8 +1966,10 @@ a:hover {
   min-width: 72px;
 }
 
-.ctl.leave:hover {
-  background: #ff736c;
+@media (hover: hover) {
+  .ctl.leave:hover {
+    background: #ff736c;
+  }
 }
 
 /* everything in one row, a little smaller (a tablet, or the chat open on a small laptop) */
@@ -2172,8 +2215,10 @@ a:hover {
     background 0.15s;
 }
 
-.item:hover {
-  border-color: var(--line-3);
+@media (hover: hover) {
+  .item:hover {
+    border-color: var(--line-3);
+  }
 }
 
 .item[aria-checked='true'] {
@@ -2402,8 +2447,10 @@ a:hover {
   text-align: left;
 }
 
-.menu-item:hover {
-  background: rgba(255, 255, 255, 0.06);
+@media (hover: hover) {
+  .menu-item:hover {
+    background: rgba(255, 255, 255, 0.06);
+  }
 }
 
 .menu-item svg {
@@ -2444,9 +2491,11 @@ a:hover {
   transition: transform 0.15s var(--spring);
 }
 
-.emoji-row button:hover {
-  background: rgba(255, 255, 255, 0.08);
-  transform: scale(1.15);
+@media (hover: hover) {
+  .emoji-row button:hover {
+    background: rgba(255, 255, 255, 0.08);
+    transform: scale(1.15);
+  }
 }
 
 /* toasts */
@@ -2986,6 +3035,11 @@ emoji-picker {
   padding: 2px 0 4px;
 }
 
+/* (level with the first line of chips) */
+.music-head > .icon-btn {
+  margin: -3px 0;
+}
+
 /* (on two lines where a long language leaves no room, with the button that hides the strip in its place) */
 .music-chips {
   flex: 1;
@@ -3012,9 +3066,11 @@ emoji-picker {
   cursor: pointer;
 }
 
-.music-chip:hover {
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text);
+@media (hover: hover) {
+  .music-chip:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text);
+  }
 }
 
 .music-chip.on {
@@ -4210,9 +4266,11 @@ emoji-picker {
   white-space: nowrap;
 }
 
-.recent-chip:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .recent-chip:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 
 .score-pick .tool-row {
@@ -4458,8 +4516,10 @@ kbd {
   display: none;
 }
 
-.rec-chip.mine:hover:not(:disabled) {
-  background: rgba(255, 93, 85, 0.24);
+@media (hover: hover) {
+  .rec-chip.mine:hover:not(:disabled) {
+    background: rgba(255, 93, 85, 0.24);
+  }
 }
 
 .rec-time {
@@ -4881,8 +4941,10 @@ button.chip-btn {
   border: 0;
 }
 
-button.chip-btn:hover {
-  color: var(--text);
+@media (hover: hover) {
+  button.chip-btn:hover {
+    color: var(--text);
+  }
 }
 
 .chip-dot {
@@ -5252,10 +5314,12 @@ button.chip-btn:hover {
   border-color: var(--gold-soft);
   font-variant-numeric: tabular-nums;
 }
-.nudge-btn:hover:not(:disabled),
-.nudge-val:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .nudge-btn:hover:not(:disabled),
+  .nudge-val:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .nudge-btn:disabled {
   opacity: 0.4;

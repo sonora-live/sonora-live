@@ -121,7 +121,7 @@ interface PlayerPedals {
 }
 
 export class Piano {
-  private samples = new SampleLoader((data) => this.ctx!.decodeAudioData(data));
+  private samples: SampleLoader;
   /** samples in, and how many there are to have */
   readonly loaded = computed(() => this.samples.state.value.loaded);
   readonly total = computed(() => this.samples.state.value.total);
@@ -138,13 +138,27 @@ export class Piano {
   private master!: GainNode;
   private voices: Voice[] = [];
   /** players whose notes sound as another instrument than the grand */
-  private sounds = new Map<string, InstrumentSound>();
+  private sounds: Map<string, InstrumentSound>;
   private pedals = new Map<string, PlayerPedals>();
   private volume = 0.8;
   private reverbOn = true;
   private wave: PeriodicWave | null = null;
   /** when the chord that waits for the sound to go on was begun (performance.now()) */
   private waitingSince = -Infinity;
+
+  /** the one whose twin this is */
+  private of: Piano | null;
+
+  constructor(of: Piano | null = null) {
+    this.of = of;
+    this.samples = of?.samples ?? new SampleLoader((data) => this.ctx!.decodeAudioData(data));
+    this.sounds = of?.sounds ?? new Map();
+  }
+
+  /** Another one like it (the same samples, everyone's choice of sound), heard only where its output() is taken to. */
+  twin(): Piano {
+    return new Piano(this);
+  }
 
   /**
    * The audio engine's context (src/media/engine.ts: the piano is part of what the echo canceller knows the
@@ -160,9 +174,14 @@ export class Piano {
     return ctx;
   }
 
-  /** Where the piano's sound leaves it (for a recording), once it has a context. */
+  /** Where its sound leaves it, once it has a context. */
   output(): AudioNode | null {
     return this.ctx ? this.master : null;
+  }
+
+  /** How it is set. */
+  get look(): { volume: number; reverb: boolean } {
+    return { volume: this.volume, reverb: this.reverbOn };
   }
 
   private build(ctx: AudioContext, out: AudioNode): void {
@@ -180,7 +199,7 @@ export class Piano {
     this.bus.connect(this.reverbSend);
     this.reverbSend.connect(conv);
     conv.connect(this.master);
-    this.master.connect(out);
+    if (!this.of) this.master.connect(out);
     // a piano-like tone for the seconds before the samples are in (or if they cannot load)
     const n = 24;
     const re = new Float32Array(n);
@@ -197,6 +216,7 @@ export class Piano {
    * keyboard so that every key soon has a real sample close by. Light connections and small devices get one layer.
    */
   load(urgent = true): Promise<void> {
+    if (this.of) return this.of.load(urgent);
     if (!this.context()) return Promise.resolve();
     return this.samples.load(layersToLoad(), isAppleWebKit() ? 'm4a' : 'ogg', urgent);
   }
@@ -212,11 +232,13 @@ export class Piano {
   }
 
   setVolume(v: number): void {
+    if (v === this.volume) return;
     this.volume = v;
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02);
   }
 
   setReverb(on: boolean): void {
+    if (on === this.reverbOn) return;
     this.reverbOn = on;
     if (this.reverbSend && this.ctx) this.reverbSend.gain.setTargetAtTime(on ? 0.16 : 0, this.ctx.currentTime, 0.05);
   }

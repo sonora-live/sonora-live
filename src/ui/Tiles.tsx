@@ -87,7 +87,7 @@ export function PeerTile({
             >
               <AudioWaveform />{' '}
               {r.sound === 'pure'
-                ? r.stereo && !session.media.mono.value
+                ? r.stereo && !r.oneSided && !session.media.mono.value
                   ? t('Pure · stereo')
                   : t('Pure')
                 : t('Voice')}

@@ -57,6 +57,8 @@ export interface RemoteState {
   screenSound?: boolean;
   sound: SoundMode;
   stereo: boolean;
+  /** what it hears is on one side only (one microphone in an interface with two inputs): played in the middle here */
+  oneSided?: boolean;
   /** their microphone's settings, which the others can change too (older versions: absent) */
   soundSetting?: SoundSetting;
   echoSetting?: EchoSetting;

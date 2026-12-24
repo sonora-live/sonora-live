@@ -10,6 +10,7 @@ import { musicSafe } from '../media/mic-plan.ts';
 import { isMobile } from './platform.ts';
 import { Meter, resumeMeters } from '../media/meter.ts';
 import { MidiHub } from '../midi/hub.ts';
+import { MidiTape } from '../midi/tape.ts';
 import { newRoomCode, normalizeRoomCode } from '../net/code.ts';
 import { iceServers } from '../net/ice.ts';
 import { PeerLink, type SignalData, type Slot } from '../net/peer.ts';
@@ -155,6 +156,8 @@ const KNOCK_KEPT_MS = 20_000;
 const IGNORE_KNOCK_MS = 5 * 60_000;
 /** changes of what the others are told are gathered for this long */
 const STATE_SOON_MS = 60;
+/** the microphone's sound leaves in pieces this long */
+const FRAME_MS = 10;
 /** what someone wrote this long before they were gone is passed on (it takes most of a minute to give up on someone) */
 const LAST_WORDS_MS = 2 * 60_000;
 
@@ -238,13 +241,11 @@ export class Session {
     },
     mic: () => (this.media.micOn.value ? (this.media.sentAudio.value ?? this.media.audio.value) : null),
     screenSound: () => (this.media.screenThroughEngine ? null : this.media.screenAudio.value),
-    context: () => {
-      const ctx = engine.ensure();
-      // the piano joins the mix only once it has sounded here (its nodes exist from then on)
-      this.midi.piano.context();
-      return ctx;
-    },
-    localSources: () => [this.midi.piano.output(), engine.trackBus].filter((n): n is AudioNode => !!n),
+    oneSided: () => this.meter.oneSided.value,
+    context: () => engine.ensure(),
+    localSources: () => (engine.trackBus ? [engine.trackBus] : []),
+    tape: () => new MidiTape(this.midi, (who) => this.micCarries(who)),
+    delays: () => ({ in: this.sendMs() - FRAME_MS, out: engine.outputLatencyMs + this.hearExtra() }),
     send: (msg) => {
       for (const l of this.parts.links()) l.sendControl(msg);
     },
@@ -353,6 +354,13 @@ export class Session {
     if (s === 'pure' || s === 'voice') return s;
     return this.midiCarriesInstrument.value ? 'voice' : 'pure';
   });
+  /** someone's microphone ('local': the one here) brings their instrument: it is on, and nothing is taken out of it */
+  private micCarries(who: string): boolean {
+    if (who === 'local')
+      return this.media.micOn.peek() && !!this.media.audio.peek() && this.media.mode.peek() === 'pure';
+    const r = this.peers.peek().find((p) => p.id === who)?.remote;
+    return !!r?.mic && r.sound === 'pure';
+  }
   /** cancel the speakers' echo in pure sound: on unless headphones are in use (voice mode always does) */
   readonly pureEcho = computed(() => {
     const e = settings.value.echo;
@@ -599,8 +607,7 @@ export class Session {
     });
     window.addEventListener('pagehide', () => {
       this.sayBye();
-      // (nobody else releases what the others hold on the instrument here: it would go on sounding, under their pedal)
-      for (const id of this.midi.remote.keys()) this.midi.peerGone(id);
+      this.midi.goodbye();
     });
     document.addEventListener('visibilitychange', () => {
       // at once: a page that goes to the background may not get to it later
@@ -1167,7 +1174,7 @@ export class Session {
         screenAudio: new MediaStream(),
       },
       params: this.sendParams(),
-      tuning: { ...DEFAULT_TUNING, stereo: !this.media.mono.peek() },
+      tuning: { ...DEFAULT_TUNING, stereo: this.inStereo(info.id) },
     });
     // events of a link that was replaced meanwhile are ignored
     const current = () => this.parts.link(info.id) === link;
@@ -1214,7 +1221,7 @@ export class Session {
     link.sendControl(this.stateMessage());
     this.tellRules(link);
     link.setParams(this.sendParams());
-    link.setStereo(!this.media.mono.peek());
+    link.setStereo(this.inStereo(link.id));
     this.sendRoster();
     this.endKnock(link.id);
     if (!this.camOf.peek()) this.lesson.introduced(link);
@@ -1283,6 +1290,12 @@ export class Session {
       videoBitrate: VIDEO_QUALITY[s.videoQuality].bitrate,
       extraBitrate: 1_500_000,
     };
+  }
+
+  /** Is this person heard in stereo? Not while the canceller here knows one sound for both speakers, nor what is on one
+   * side only over there. */
+  private inStereo(id: string): boolean {
+    return !this.media.mono.peek() && !this.peers.peek().find((p) => p.id === id)?.remote?.oneSided;
   }
 
   private sendTrack(slot: Slot, track: MediaStreamTrack | null): void {
@@ -1457,6 +1470,7 @@ export class Session {
       screenSound: !!m.screenAudio.peek(),
       sound: m.mode.peek(),
       stereo: m.stereo.peek(),
+      oneSided: this.meter.oneSided.peek(),
       soundSetting: settings.peek().sound,
       echoSetting: settings.peek().echo,
       echo: m.echo.peek(),
@@ -1486,7 +1500,7 @@ export class Session {
   private sendMs(): number {
     const t = this.media.audio.peek();
     const st = (t?.getSettings() ?? {}) as MediaTrackSettings & { latency?: number };
-    let ms = (st.latency ?? 0.01) * 1000 + 10;
+    let ms = (st.latency ?? 0.01) * 1000 + FRAME_MS;
     const ec = st.echoCancellation as boolean | string | undefined;
     if (ec !== undefined && ec !== false) ms += 10;
     const path = engine.path.peek();
@@ -1540,6 +1554,7 @@ export class Session {
     const blur = field((s) => s.blur);
     /** who is here and by what name (`peers` changes every second, with their statistics) */
     const names = computed(() => this.peers.value.map((p) => `${p.id} ${p.info.name}`).join('\n'));
+    const oneSided = computed(() => this.peers.value.map((p) => (p.remote?.oneSided ? p.id : '')).join('\n'));
     // on speakers, a round trip never measured for this output and microphone: measured once, by itself, a few
     // seconds into the lesson (two short sweeps). Whoever the others play in time with must be measured: what the
     // browser reports misses much of it on some devices (Safari reports little of its output's and microphone's
@@ -1582,6 +1597,7 @@ export class Session {
         void this.media.extra.value;
         void this.media.screenAudio.value;
         void this.media.mode.value;
+        void this.meter.oneSided.value;
         void this.media.echo.value;
         void this.media.headphones.value;
         void sound.value;
@@ -1713,10 +1729,11 @@ export class Session {
         const p = this.sendParams();
         for (const l of this.parts.links()) l.setParams(p);
       }),
-      // (headphones plugged in, or out)
+      // (headphones plugged in, or out; a microphone of theirs in one of two inputs)
       effect(() => {
-        const stereo = !this.media.mono.value;
-        for (const l of this.parts.links()) l.setStereo(stereo);
+        void this.media.mono.value;
+        void oneSided.value;
+        for (const l of this.parts.links()) l.setStereo(this.inStereo(l.id));
       }),
     );
     // MIDI preferences
@@ -1774,11 +1791,12 @@ export class Session {
         if (key && key !== settings.peek().midi.instrument) updateMidi({ instrument: key });
       }),
     );
-    // load the piano sound as soon as someone may send notes that play here
+    // load the piano sound as soon as someone may send notes that play here, or in the recording
     this.disposers.push(
       effect(() => {
         const someoneSends = this.peers.value.some((p) => p.remote?.midi.sending);
-        if (someoneSends && this.midi.target === 'piano') void this.midi.piano.load();
+        const recorded = this.recorder.state.value !== 'idle' && (someoneSends || this.midi.devices.connected.value);
+        if (recorded || (someoneSends && this.midi.target === 'piano')) void this.midi.piano.load();
       }),
     );
     this.midi.devices.onPresence = (present, name) => {
