@@ -421,6 +421,53 @@ describe('snapshots', () => {
     }
   });
 
+  const bends = (got: MidiBytes[]) => got.filter((m) => (m[0] & 0xf0) === 0xe0);
+  /** a phrase bent, the wheel let go while the network is gone, and the next phrase */
+  const letGo = (r: ReturnType<typeof rig>, gone: number, arrives: (p: Uint8Array) => Uint8Array = (p) => p) => {
+    const pass = () => r.take().forEach((p) => r.receiver.receive(arrives(p)));
+    r.sender.push(on(60));
+    r.sender.push([0xe0, 0, 90]);
+    pass();
+    r.advance(300);
+    r.sender.push([0xe0, 0, 64]);
+    r.advance(gone);
+    r.take(); // nothing arrives
+    r.advance(500);
+    r.sender.push(off(60));
+    for (let i = 0; i < 4; i++) {
+      r.sender.push(on(62));
+      r.advance(250);
+      r.sender.push(off(62));
+      r.advance(250);
+    }
+    pass();
+  };
+
+  it('the network gone while the pitch wheel is let go: the next phrase is in tune', () => {
+    for (const gone of [35, 100, 400, 1000]) {
+      const r = rig();
+      letGo(r, gone);
+      expect(bends(r.got).at(-1), `${gone} ms`).toEqual([0xe0, 0, 64]);
+    }
+  });
+
+  it('a pitch that is bent stays so', () => {
+    const r = rig();
+    r.sender.push(on(60));
+    r.sender.push([0xe0, 0, 90]);
+    r.advance(5000);
+    for (const p of r.take()) r.receiver.receive(p);
+    expect(bends(r.got)).toEqual([[0xe0, 0, 90]]);
+  });
+
+  it('one from a page of the version before says nothing of the pitch: nothing is done about it', () => {
+    const r = rig();
+    // (it ends after the channels: here one channel at most, and no bend listed at the end)
+    letGo(r, 400, (p) => (p[0] === 2 ? p.slice(0, p.length - 1) : p));
+    expect(bends(r.got)).toEqual([[0xe0, 0, 90]]);
+    expect(r.receiver.state.empty).toBe(true);
+  });
+
   it('end with the playing: nothing is sent for ever', () => {
     const r = rig();
     r.sender.push(on(60));

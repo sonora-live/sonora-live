@@ -94,6 +94,21 @@ describe('a stereo sound stays one', () => {
     ).toBe(false);
   });
 
+  it('an organ played for minutes without a breath stays in stereo', () => {
+    const s = new Sides();
+    hears(
+      s,
+      0,
+      500,
+      () => -80,
+      () => -80,
+    );
+    // (held chords: their pipes beat against each other, on one side more than on the other)
+    const beats = (depth: number) => (t: number) => -26 + depth * Math.sin(t / 700);
+    for (let at = 500; at < 300_000; at += 5000)
+      expect(hears(s, at, 5000, beats(0.3), beats(4)), `${at / 1000} s`).toBe(false);
+  });
+
   it('a cable that was loose is pushed in: in stereo again', () => {
     const s = new Sides();
     hears(

@@ -19,7 +19,8 @@
 // Packets:
 //   events    [1][lastSeq u32][count u8] then per event, oldest first: [age ms u16][length u8][bytes];
 //             then [sender clock ms u32]
-//   snapshot  [2][seq u32][channels u8] then per channel: [ch][sustain][sostenuto][soft][count][notes...]
+//   snapshot  [2][seq u32][channels u8] then per channel: [ch][sustain][sostenuto][soft][count][notes...];
+//             then [bent u8] and the channels whose pitch is bent (their return to the middle may have been lost)
 
 export const REDUNDANCY_MS = 250;
 export const MAX_EVENTS = 32;
@@ -50,7 +51,7 @@ export class NoteState {
   /** CC 64, 66, 67 per channel */
   readonly pedals = new Uint8Array(16 * 3);
   /** channels whose pitch is bent (1) */
-  private readonly bent = new Uint8Array(16);
+  readonly bent = new Uint8Array(16);
   private count = 0;
 
   apply(m: MidiBytes): void {
@@ -293,6 +294,9 @@ export class MidiSender {
         ...held,
       );
     }
+    // (a page from before this one reads no further than the channels above)
+    const bent = [...this.state.bent.keys()].filter((ch) => this.state.bent[ch]);
+    parts.push(bent.length, ...bent);
     const out = new Uint8Array(parts);
     new DataView(out.buffer).setUint32(1, this.seq);
     return out;
@@ -463,8 +467,16 @@ export class MidiReceiver {
       p += 5 + count;
     }
     this.snap = { seq, held: want };
-    // release what we hold and the sender does not; set pedals to the sender's positions
+    // (a page from before says nothing of the pitch)
+    const bent = p < b.length ? [...b.subarray(p + 1, p + 1 + b[p])] : null;
+    // release what we hold and the sender does not; set pedals to the sender's positions, and a bent pitch back
     for (let ch = 0; ch < 16; ch++) {
+      if (bent && this.state.bent[ch] && !bent.includes(ch)) {
+        this.counters.reconciled++;
+        const m = [0xe0 | ch, 0, 64];
+        this.state.apply(m);
+        this.deliver(m, 0);
+      }
       for (let note = 0; note < 128; note++) {
         if (this.state.notes[ch * 128 + note] && !want.notes[ch * 128 + note]) {
           this.counters.reconciled++;

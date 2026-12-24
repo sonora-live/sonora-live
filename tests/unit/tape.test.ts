@@ -91,6 +91,24 @@ it('a piano that is in someone’s microphone already is not in it twice', () =>
   expect(notes).toEqual(['local 62', 'leo 69']);
 });
 
+it('their notes on the instrument here, which the microphone beside it hears: once', () => {
+  instrument();
+  carried = ['local'];
+  leo.push([0x90, 67, 90]);
+  expect(notes).toEqual([]);
+});
+
+it('one’s own notes leave for the others before the recording does anything with them', () => {
+  instrument();
+  const order: string[] = [];
+  hub.broadcast = () => void order.push('sent');
+  hub.sending.value = true;
+  const hear = hub.onPlayed;
+  hub.onPlayed = (...a) => (order.push('recorded'), hear(...a));
+  key(0x90, 60, 90);
+  expect(order.slice(0, 2)).toEqual(['sent', 'recorded']);
+});
+
 it('what one chose not to hear is not in it', () => {
   hub.playOn.value = 'off';
   leo.push([0x90, 67, 90]);

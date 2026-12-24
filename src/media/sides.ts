@@ -14,8 +14,10 @@ const APART = 32;
 const HEARD = 1e-5;
 const ONE_MS = 1500;
 const BOTH_MS = 10_000;
-/** what a side makes by itself (noise, hum) is the least it was, and forgotten slowly */
+/** what a side makes by itself (noise, hum) is the least it was, and forgotten slowly; and never louder than this
+ * (−55 dBFS): an organ played for minutes without a breath is no noise */
 const FORGET = 1.002;
+const NOISE = 3e-6;
 
 export class Sides {
   /** the sound is on one side only */
@@ -32,7 +34,7 @@ export class Sides {
     this.at = now;
     if (!left && !right) return this.one; // (muted)
     const [l, r] = [left, right].map((e, side) => {
-      const floor = (this.noise[side] = Math.min(e, Math.max(1e-10, this.noise[side]) * FORGET));
+      const floor = (this.noise[side] = Math.min(e, NOISE, Math.max(1e-10, this.noise[side]) * FORGET));
       return e > 2 * floor ? e - floor : 0;
     });
     const loud = Math.max(l, r);

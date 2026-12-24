@@ -294,8 +294,8 @@ export const DE: Record<string, string> = {
     'Deine Töne und Pedale erreichen ihr Instrument oder eingebautes Klavier.',
   'When an instrument is connected.': 'Wenn ein Instrument verbunden ist.',
   'Show the piano keys': 'Klaviertasten zeigen',
-  "Everyone's notes light up in their colour; click or touch to play.":
-    'Die Töne aller leuchten in ihrer Farbe auf; zum Spielen klicken oder tippen.',
+  "Everyone's notes light up, yours in gold; click or touch to play.":
+    'Die Töne aller leuchten auf, deine in Gold; zum Spielen klicken oder tippen.',
   'Concert hall reverb': 'Konzertsaal-Hall',
   'A touch of room around the built-in piano.': 'Ein wenig Raumklang für das eingebaute Klavier.',
   'In this lesson': 'In diesem Unterricht',

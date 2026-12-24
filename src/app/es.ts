@@ -294,8 +294,8 @@ export const ES: Record<string, string> = {
     'Tus notas y pedales llegan a su instrumento o a su piano integrado.',
   'When an instrument is connected.': 'Cuando hay un instrumento conectado.',
   'Show the piano keys': 'Mostrar el teclado',
-  "Everyone's notes light up in their colour; click or touch to play.":
-    'Las notas de cada uno se iluminan en su color; haz clic o toca para tocar.',
+  "Everyone's notes light up, yours in gold; click or touch to play.":
+    'Las notas de todos se iluminan, las tuyas en dorado; haz clic o toca para tocar.',
   'Concert hall reverb': 'Reverberación de sala de conciertos',
   'A touch of room around the built-in piano.': 'Un poco de ambiente alrededor del piano integrado.',
   'In this lesson': 'En esta clase',

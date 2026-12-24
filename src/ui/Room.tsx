@@ -200,7 +200,7 @@ function TopBar() {
   const code = session.code.value;
   const policy = session.policy.value;
   const peers = session.peers.value;
-  const count = 1 + peers.filter((p) => p.link !== 'closed' && !p.info.of).length;
+  const count = session.headcount.value;
   const stats = peers.map((p) => p.stats).filter((x) => x && x.latencyMs != null);
   const worst = stats.reduce<number | null>((m, x) => Math.max(m ?? 0, x!.latencyMs!), null);
   const quality = stats.some((x) => x!.quality === 'poor')

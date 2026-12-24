@@ -6,7 +6,8 @@
 //
 // In time: one plays to what one hears. That left this page a moment before (the way to the ears, long with Bluetooth
 // headphones), and one's own playing takes another to come in through the microphone. Laid on each other as they are here,
-// one would always be late. So in the recording everything else waits for the microphone.
+// one would always be late. So in the recording everything else waits for the microphone. (Not the others' pictures: up
+// to a tenth of a second nobody sees it, and with Bluetooth headphones music in time matters more than lips.)
 
 import { effect } from '@preact/signals';
 import { Compositor, type CompSource } from '../media/compositor.ts';

@@ -384,7 +384,7 @@ function Composer({ files, onSend }: { files: (fl: FileList | null | undefined) 
 
 export function ChatPanel() {
   const chat = session.chat;
-  const people = session.peers.value.filter((p) => !p.info.of).length + 1;
+  const people = session.headcount.value;
   const stick = useRef(true);
 
   // the chat is on screen exactly while this is

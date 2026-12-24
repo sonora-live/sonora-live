@@ -51,8 +51,13 @@ export class Meter {
     if (!c) return;
     try {
       this.src = c.createMediaStreamSource(new MediaStream([track]));
+      // (a microphone with one channel is on both sides: Firefox gives it as one, and a splitter alone would leave the
+      // right side empty)
+      const both = c.createGain();
+      both.channelCount = 2;
+      both.channelCountMode = 'explicit';
       const split = c.createChannelSplitter(2);
-      this.src.connect(split);
+      this.src.connect(both).connect(split);
       this.ears = [0, 1].map((side) => {
         const ear = c.createAnalyser();
         ear.fftSize = this.buf.length;

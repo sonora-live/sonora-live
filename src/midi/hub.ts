@@ -163,10 +163,10 @@ export class MidiHub {
 
   private played(m: MidiBytes, on: SoundsOn, at?: number): void {
     this.local.apply(m);
-    this.onPlayed(m, 'local', on);
     if ((m[0] & 0xf0) === 0x90 && m[2] > 0) this.lastLocal.value = performance.now();
     this.bump();
     if (this.sending.peek()) this.sender.push(m, at);
+    this.onPlayed(m, 'local', on);
   }
 
   private peer(id: string): PeerPlayback {

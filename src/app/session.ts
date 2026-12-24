@@ -276,6 +276,8 @@ export class Session {
   private readonly began = signal(0);
   readonly startedAt: ReadonlySignal<number> = this.began;
   readonly peers = signal<PeerView[]>([]);
+  /** how many people are here, oneself included (not who cannot be reached, nor a phone used as a camera) */
+  readonly headcount = computed(() => 1 + this.peers.value.filter((p) => p.link !== 'closed' && !p.info.of).length);
   readonly knocks = signal<MemberInfo[]>([]);
   readonly reactions = signal<Reaction[]>([]);
   readonly relayUp = signal(0);
@@ -354,12 +356,13 @@ export class Session {
     if (s === 'pure' || s === 'voice') return s;
     return this.midiCarriesInstrument.value ? 'voice' : 'pure';
   });
-  /** someone's microphone ('local': the one here) brings their instrument: it is on, and nothing is taken out of it */
+  /** someone's microphone ('local': the one here) brings their instrument: it is on, and nothing is taken out of it. (Who
+   * plays the keys on the screen has no instrument, and a microphone does not hear them) */
   private micCarries(who: string): boolean {
     if (who === 'local')
       return this.media.micOn.peek() && !!this.media.audio.peek() && this.media.mode.peek() === 'pure';
     const r = this.peers.peek().find((p) => p.id === who)?.remote;
-    return !!r?.mic && r.sound === 'pure';
+    return !!r?.mic && r.sound === 'pure' && r.midi.sending;
   }
   /** cancel the speakers' echo in pure sound: on unless headphones are in use (voice mode always does) */
   readonly pureEcho = computed(() => {

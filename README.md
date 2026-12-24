@@ -135,7 +135,7 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
   re-striking, a touch of concert-hall reverb, and a limiter so a fortissimo chord with the pedal down never
   distorts. It can also be an **electric piano, an organ or strings**, synthesised on the spot: each player's choice
   travels with their notes, so the others hear it as they chose.
-- **An 88-key display** shows everyone's notes and pedals in their colour. Click, touch, or use the computer keyboard
+- **An 88-key display** shows everyone's notes and pedals, yours in gold. Click, touch, or use the computer keyboard
   (A W S E D… like a DAW, and the same places on other keyboard layouts) to play to the other side without an
   instrument.
 - **Loss-proof**: MIDI travels unordered and unacknowledged like game inputs, with redundancy and state snapshots, so a
@@ -155,7 +155,7 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
   vibration on phones.
 - **Musicians and observers**: everyone who opens the room's link plays and talks, with nothing to choose; a parent
   or a guest gets the observer's link instead (from the share sheet), and comes in to watch and listen. On the keys
-  and in the chat you are in gold and the others in their own colour.
+  and in the chat you are in gold, the other musicians in green and observers in lilac.
 - **Nobody is needed to keep the room open**: anyone can leave or reload without ending the lesson. A reload rejoins
   as the same person, even in a full room, and two people opening the same link at the same moment always find each
   other. Whoever opened the room (and shared its code) can **hold the shared controls**: the track, the metronome,
@@ -176,14 +176,14 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
   large), with everyone's sound, written a second at a time into the browser's storage, so a closed tab or a crash
   loses at most a second and the next visit offers the recording back. MP4 (H.264 and Opus) where the browser offers
   it, WebM otherwise; optionally each person's sound in a file of its own, for editing: from the moment they are first
-  heard (written in the name when that is later than the video) to the end, silent while they are muted. A digital piano
-  played over MIDI is in it too, played by the built-in piano, and your own playing is in time with what you heard, also
-  on Bluetooth headphones (once the sound check has measured them). Everyone sees
-  a red chip while anyone records. No length limit of its own: about 1.2 GB an hour at 720p (2.3 GB at 1080p), twice
-  that while the file is being saved, so leave the disk a few GB of room. The last recordings also stay in the browser
-  for up to two weeks (3 GB of them at most), to save a file again, and make room for a new one when the disk is full.
-  If it is full all the same, the file has everything up to that moment; except in Chrome and Edge, which may then
-  delete at once all that sites have stored (they tell a page nothing beforehand; the app says so when it happens).
+  heard (written in the name when that is later than the video) to the end, silent while they are muted. A digital
+  piano played over MIDI is in it too, played by the built-in piano, and your own playing is in time with what you
+  heard, also on Bluetooth headphones (once the sound check has measured them). Everyone sees a red chip while anyone
+  records. No length limit of its own: about 1.2 GB an hour at 720p (2.3 GB at 1080p), twice that while the file is
+  being saved, so leave the disk a few GB of room. The last recordings also stay in the browser for up to two weeks (3
+  GB of them at most), to save a file again, and make room for a new one when the disk is full. If it is full all the
+  same, the file has everything up to that moment; except in Chrome and Edge, which may then delete at once all that
+  sites have stored (they tell a page nothing beforehand; the app says so when it happens).
 - **A phone as a camera**: scan a QR code and the phone becomes your camera on the hands, the bow or the pedals: no
   sound, nothing to set up, shown next to you, up to four. It joins a full room without taking a place.
 - **Share your screen with its sound** (a video, a recording, a score editor): the sound goes out in stereo on a
@@ -374,11 +374,11 @@ The [Splendid Grand Piano](https://sfzinstruments.github.io/pianos/splendid_gran
 released into the public domain, remastered by the SFZ Instruments project. 226 samples (a sample every one or two
 semitones, four velocity layers), served by this site in Opus (Chromium, Firefox) or AAC (Apple devices), loaded the
 first time someone sends MIDI your way and cached for offline use. A recording has pianists of its own: what a digital
-piano plays by itself never passes through the page. Velocity chooses the layer with equal-power
-crossfades, a 30 dB loudness curve and a darker tone for very soft notes; released keys are damped like strings (longer
-in the bass, not at all in the top octave and a half); the sustain pedal supports half-pedalling, sostenuto and
-una corda are honoured per player, and a re-struck note damps its previous strike. A generated concert-room impulse
-response adds a little air, slightly more while the sustain pedal lets the strings ring.
+piano plays by itself never passes through the page. Velocity chooses the layer with equal-power crossfades, a 30 dB
+loudness curve and a darker tone for very soft notes; released keys are damped like strings (longer in the bass, not at
+all in the top octave and a half); the sustain pedal supports half-pedalling, sostenuto and una corda are honoured per
+player, and a re-struck note damps its previous strike. A generated concert-room impulse response adds a little air,
+slightly more while the sustain pedal lets the strings ring.
 </details>
 
 ## Privacy

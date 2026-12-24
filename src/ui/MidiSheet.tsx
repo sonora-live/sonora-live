@@ -416,7 +416,7 @@ export function MidiSheet() {
           )}
           <ToggleRow
             title={t('Show the piano keys')}
-            sub={t("Everyone's notes light up in their colour; click or touch to play.")}
+            sub={t("Everyone's notes light up, yours in gold; click or touch to play.")}
             checked={shown.value.keys}
             onChange={setKeys}
           />

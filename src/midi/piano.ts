@@ -531,8 +531,13 @@ function halfPedalTau(value: number): number {
   return 0.15 + ((value - 20) / 44) * 1.5;
 }
 
+/** (one for all pianos: it takes a moment to make) */
+const rooms = new WeakMap<BaseAudioContext, AudioBuffer>();
+
 /** A medium room: early reflections and a darkening 1.7 s tail, generated (no file to load). */
 function roomImpulse(ctx: BaseAudioContext): AudioBuffer {
+  const made = rooms.get(ctx);
+  if (made) return made;
   const rate = ctx.sampleRate;
   const len = Math.floor(rate * 2.2);
   const ir = ctx.createBuffer(2, len, rate);
@@ -563,5 +568,6 @@ function roomImpulse(ctx: BaseAudioContext): AudioBuffer {
       if (i < len) d[i] += (0.5 / (k + 1)) * (k % 2 ? -1 : 1);
     });
   }
+  rooms.set(ctx, ir);
   return ir;
 }

@@ -2,8 +2,9 @@
 // one sounding the others' notes), never passes through this device: a recording of two pianists would be two people
 // talking. So each of them plays once more on a built-in piano that only the recording hears.
 //
-// Their microphone may carry the instrument already (it is on, and nothing is taken out of it): then not twice. Only the
-// notes are left out: what is let go, and the pedals, always count, whatever changed since the key went down.
+// A microphone may carry the instrument already (it is on, and nothing is taken out of it): the player's own, or the one
+// here, beside the instrument that sounds the others' notes. Then not twice. Only the notes are left out: what is let go,
+// and the pedals, always count, whatever changed since the key went down.
 
 import { signal } from '@preact/signals';
 import type { MidiHub, SoundsOn } from './hub.ts';
@@ -27,7 +28,7 @@ export class MidiTape {
 
   private hear(m: MidiBytes, who: string, on: SoundsOn): void {
     const strikes = (m[0] & 0xf0) === 0x90 && m[2] > 0;
-    if (strikes && (on === 'off' || (on === 'instrument' && this.carried(who)))) return;
+    if (strikes && (on === 'off' || (on === 'instrument' && (this.carried(who) || this.carried('local'))))) return;
     let piano = this.pianos.peek().get(who);
     if (strikes) {
       piano ??= this.sitDown(who);

@@ -306,8 +306,8 @@ export const FR: Record<string, string> = spaced({
     'Vos notes et vos pédales parviennent à leur instrument ou à leur piano intégré.',
   'When an instrument is connected.': 'Quand un instrument est connecté.',
   'Show the piano keys': 'Afficher le clavier',
-  "Everyone's notes light up in their colour; click or touch to play.":
-    'Les notes de chacun s’allument dans sa couleur ; cliquez ou touchez pour jouer.',
+  "Everyone's notes light up, yours in gold; click or touch to play.":
+    'Les notes de chacun s’allument, les vôtres en doré ; cliquez ou touchez pour jouer.',
   'Concert hall reverb': 'Réverbération de salle de concert',
   'A touch of room around the built-in piano.': 'Un peu d’espace autour du piano intégré.',
   'In this lesson': 'Dans ce cours',

@@ -194,6 +194,46 @@ test('a piano on the left and the right is heard on the left and the right; on a
   await expect.poll(() => heard(a), { timeout: 20_000 }).toBe('low note only, in the middle');
 });
 
+test('an ordinary microphone, with one channel, is not taken for one that is in one input of two', async ({
+  browser,
+}) => {
+  const a = await person(browser, 'Clara', 'teacher');
+  const oneSided = (channels: number, inputs: number[]) =>
+    a.evaluate(
+      async ({ channels, inputs }) => {
+        const { meter } = (window as unknown as { sonora: { meter: import('../../src/media/meter.ts').Meter } }).sonora;
+        const ctx = new AudioContext();
+        await ctx.resume();
+        const mic = ctx.createMediaStreamDestination();
+        mic.channelCount = channels;
+        const sides = ctx.createChannelMerger(channels);
+        sides.connect(mic);
+        // somebody plays: notes with ends
+        const note = ctx.createGain();
+        note.gain.value = 0;
+        for (let t = 0; t < 8; t += 0.5) {
+          note.gain.setValueAtTime(0.2, ctx.currentTime + t);
+          note.gain.setValueAtTime(0, ctx.currentTime + t + 0.3);
+        }
+        const o = ctx.createOscillator();
+        o.connect(note);
+        for (const i of inputs) note.connect(sides, 0, i);
+        o.start();
+        meter.attach(mic.stream.getAudioTracks()[0]);
+        for (let i = 0; i < 24 && !meter.oneSided.value; i++) await new Promise((r) => setTimeout(r, 250));
+        const { value } = meter.oneSided;
+        meter.attach(null);
+        await ctx.close();
+        return value;
+      },
+      { channels, inputs },
+    );
+  expect(await oneSided(1, [0]), 'one channel').toBe(false);
+  expect(await oneSided(2, [0, 1]), 'both sides').toBe(false);
+  expect(await oneSided(2, [0]), 'input 1 of two').toBe(true);
+  await a.context().close();
+});
+
 test('chat with emoji reaches the other side', async ({ browser }) => {
   const a = await person(browser, 'Clara', 'teacher');
   await enter(a);
