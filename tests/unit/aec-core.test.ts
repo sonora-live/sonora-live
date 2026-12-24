@@ -223,3 +223,29 @@ describe('a stereo microphone', () => {
     ).toBeLessThan(1e-6);
   });
 });
+
+describe('one sound here, half a second after one of theirs', () => {
+  it('one key pressed half a second after the bell of someone who comes in is not its echo', () => {
+    // (that one match was counted again each second, from the average: when the teacher began, nothing was taken out)
+    const tone = (x: Float32Array, t: number, hz: number, gain: number, fade: number) => {
+      const at = Math.round(t * SR);
+      for (let i = 0; i < 1.2 * SR; i++)
+        x[at + i] += gain * Math.min(1, i / 60) * Math.sin((2 * Math.PI * hz * i) / SR) * Math.exp((-fade * i) / SR);
+    };
+    const far = notes(10, 0.3).map((v, i) => (i > 5 * SR ? v : 0));
+    // (as src/app/notify.ts makes it)
+    tone(far, 0.5, 659, 0.12, 6);
+    tone(far, 0.63, 988, 0.1, 6);
+    for (const after of [0.35, 0.45, 0.55, 0.6]) {
+      const mic = echoOf(far, 50, 0.15).map((v) => v + 0.0002 * rnd());
+      for (const h of [1, 2, 3]) tone(mic, 0.5 + after, 330 * h, 0.15 / h, 3);
+      const s = new EchoStage(wasm, SR, TAIL);
+      const delays = [s.delayMs];
+      for (let k = 0; k + FRAME <= mic.length; k += FRAME) {
+        s.process([mic.subarray(k, k + FRAME)], far.subarray(k, k + FRAME));
+        if (s.delayMs !== delays.at(-1)) delays.push(s.delayMs);
+      }
+      expect.soft(delays, `${after} s after`).toEqual([0]);
+    }
+  });
+});

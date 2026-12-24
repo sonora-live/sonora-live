@@ -106,6 +106,45 @@ test('beside the open chat, on a small laptop, every button is there', async ({ 
   }
 });
 
+test('a tablet on its side, in German: the switches of the Sound tab are whole; and on a narrow phone, the four sounds of the piano', async ({
+  browser,
+}) => {
+  /** what goes over the right edge of the box it is in */
+  const beyond = (p: Page, box: string, what: string) =>
+    p
+      .locator(box)
+      .evaluateAll(
+        (all, what) =>
+          all.flatMap((b) =>
+            [...b.querySelectorAll<HTMLElement>(what)]
+              .filter((e) => e.getBoundingClientRect().right > b.getBoundingClientRect().right + 0.5)
+              .map((e) => e.innerText || e.className),
+          ),
+        what,
+      );
+  for (const [language, width] of [
+    ['de', 1024],
+    ['it', 1080],
+    ['fr', 1366],
+  ] as const) {
+    const p = await inLesson(browser, 'Clara', { width, height: 768, language });
+    await p.getByTestId('tab-sound').click();
+    expect(await beyond(p, '.sp-card', 'button, .sp-label'), `${language}, ${width} px`).toEqual([]);
+    expect(await p.locator('.sp-list').evaluate((l) => l.scrollWidth - l.clientWidth), language).toBe(0);
+    await p.context().close();
+  }
+  for (const [language, width] of [
+    ['it', 360],
+    ['es', 375],
+  ] as const) {
+    const p = await inLesson(browser, 'Clara', { width, height: 740, language, touch: true });
+    await p.getByTestId('btn-midi').click();
+    await expect(p.locator('.seg').first()).toBeVisible();
+    expect(await beyond(p, '.seg', 'button'), `${language}, ${width} px`).toEqual([]);
+    await p.context().close();
+  }
+});
+
 test('on a small laptop, the chat open: the tools and the button that hides them are in one line', async ({
   browser,
 }) => {

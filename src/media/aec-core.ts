@@ -84,6 +84,8 @@ const WORKS = 10 ** 0.8;
 const FAILS = 10 ** 0.2;
 /** a better delay is that much more likely than any the filter covers now */
 const BETTER = 1.4;
+/** a search says the same as the average of those before when the lag matches at least this much as well in it alone */
+const AS_WELL = 0.7;
 /** seconds the amount taken out is measured over */
 const SECONDS = 3;
 /** a block quieter than this (−90 dBFS) is silence: nothing the speakers play, no echo to cancel */
@@ -803,6 +805,8 @@ export class EchoStage {
   private searches = 0;
   /** how well each lag has matched, over the last seconds */
   private readonly match = new Float32Array(MAX_LAG);
+  /** and in this search alone */
+  private readonly own = new Float32Array(MAX_LAG);
   /** the lag that matched best the last time, and the evidence for it so far */
   private best = -1;
   private evidence = 0;
@@ -1000,7 +1004,8 @@ export class EchoStage {
     const lag = this.lag;
     let c = 0;
     for (let k = 0; k < WINDOW; k++) c += this.onMic[k] * this.onRef[k + lag];
-    this.match[lag] += Math.max(0.25, 1 / this.searches) * (c * this.norm - this.match[lag]);
+    this.own[lag] = c * this.norm;
+    this.match[lag] += Math.max(0.25, 1 / this.searches) * (this.own[lag] - this.match[lag]);
     if (++this.lag < MAX_LAG) return;
     this.lag = -1;
     this.weigh();
@@ -1047,6 +1052,11 @@ export class EchoStage {
       this.evidence = this.doubts = 0;
       return;
     }
+    // (one key pressed here half a second after the bell of someone who comes in matches as well as an echo does, once. The
+    // average remembers it for seconds, and must not count again each time)
+    let own = 0;
+    for (let l = Math.max(0, best - 2); l <= Math.min(MAX_LAG - 1, best + 2); l++) own = Math.max(own, this.own[l]);
+    if (own < AS_WELL * m[best]) return;
     // the same lag, again and again: two clear matches are enough, or four fair ones. One that is no better than what
     // the filter covers (one beat late?) only when nothing is taken out for longer
     if (clear >= 3 && peak > BETTER * (covered - mean)) this.evidence += clear >= 4 ? 2 : 1;

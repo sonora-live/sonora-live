@@ -8,7 +8,8 @@ import { findSweep, heard, makeSweep } from './soundcheck-core.ts';
 export interface CheckResult {
   /** the microphone heard the sweeps */
   heard: boolean;
-  /** not heard, by a microphone that could not have heard them (its echo cancelled, or silent): that says nothing */
+  /** not heard, by a microphone that could not have heard them (its echo cancelled, or silent), or only one of them was (a
+   * chord was played over the other): that says nothing */
   unsure: boolean;
   /** the round trip out of the speakers and back through the microphone (ms), when heard */
   roundTripMs: number | null;
@@ -19,7 +20,9 @@ export interface CheckResult {
 }
 
 const LEVEL = 0.35;
-const RECORD_S = 1.6;
+/** both sweeps, and the longest way back that is looked for (`WAY_S`), after the second one too */
+const RECORD_S = 1.8;
+const WAY_S = 0.45;
 
 /** the audio context answers within this time when it can start (a phone in a call never answers) */
 const START_MS = 1500;
@@ -117,7 +120,7 @@ export function find(played: Float32Array[], recorded: Float32Array[], rate: num
   if (!starts.length) throw new NoSound('the audio context stopped');
   // Not heard says "headphones" only of a microphone that would have heard. (A real one is never perfectly silent.)
   const unsure = cancelled || !m.some((x) => x !== 0);
-  const found = starts.map((s) => findSweep(sweep, m, s, rate, 0.45));
+  const found = starts.map((s) => findSweep(sweep, m, s, rate, WAY_S));
   const sweeps = found.map((f) => ({
     ms: Math.round(f.lag * 10000) / 10,
     strength: Math.round(f.strength * 100) / 100,
@@ -125,12 +128,18 @@ export function find(played: Float32Array[], recorded: Float32Array[], rate: num
   }));
   const ok = found.filter(heard);
   if (ok.length < found.length) {
-    return { heard: false, unsure, roundTripMs: null, strength: Math.max(0, ...found.map((f) => f.strength)), sweeps };
+    return {
+      heard: false,
+      unsure: unsure || ok.length > 0,
+      roundTripMs: null,
+      strength: Math.max(0, ...found.map((f) => f.strength)),
+      sweeps,
+    };
   }
   // both sweeps agree (within 6 ms: capture can shift by an audio block, ~3 ms): a real echo, not a coincidence
   const lags = ok.map((f) => f.lag * 1000);
   if (Math.max(...lags) - Math.min(...lags) > 6)
-    return { heard: false, unsure, roundTripMs: null, strength: Math.min(...ok.map((f) => f.strength)), sweeps };
+    return { heard: false, unsure: true, roundTripMs: null, strength: Math.min(...ok.map((f) => f.strength)), sweeps };
   return {
     heard: true,
     unsure: false,

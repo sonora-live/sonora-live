@@ -10,6 +10,13 @@ interface UAData {
   brands?: { brand: string }[];
 }
 
+/** the finger is what points here: a phone or a tablet, or a laptop used as one */
+export const isTouch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
+/** Says it is a computer with Linux. Chrome on a large Android tablet does as well, as it comes, and any phone that was
+ * asked for the "desktop site"; a laptop with a touch screen has a mouse or a pad all the same. */
+const linux = (): OS => (isTouch && navigator.maxTouchPoints > 1 ? 'android' : 'linux');
+
 export function detectOS(): OS {
   const nav = navigator as Navigator & { userAgentData?: UAData };
   const p = (nav.userAgentData?.platform ?? '').toLowerCase();
@@ -19,14 +26,14 @@ export function detectOS(): OS {
     if (p.includes('android')) return 'android';
     if (p.includes('chrome os') || p.includes('chromeos')) return 'chromeos';
     if (p.includes('mac')) return 'macos';
-    if (p.includes('linux')) return 'linux';
+    if (p.includes('linux')) return linux();
   }
   if (/iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'ios';
   if (/Windows/.test(ua)) return 'windows';
   if (/Android/.test(ua)) return 'android';
   if (/CrOS/.test(ua)) return 'chromeos';
   if (/Mac OS X|Macintosh/.test(ua)) return 'macos';
-  if (/Linux/.test(ua)) return 'linux';
+  if (/Linux/.test(ua)) return linux();
   return 'other';
 }
 
@@ -43,7 +50,6 @@ export function detectBrowser(): Browser {
 
 export const os = typeof navigator === 'undefined' ? 'other' : detectOS();
 export const browser = typeof navigator === 'undefined' ? 'other' : detectBrowser();
-export const isTouch = typeof window !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 export const isMobile = os === 'ios' || os === 'android';
 
 const BROWSER_NAMES: Record<Browser, string> = {

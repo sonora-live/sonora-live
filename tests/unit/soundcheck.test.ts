@@ -74,6 +74,18 @@ describe('what the sound check concludes', () => {
     expect(check(hears(0, 0))).toMatchObject({ heard: false, unsure: true });
   });
 
+  it('never headphones because someone plays a chord over one of the two sweeps, or a slow speaker is late', () => {
+    const chord = (i: number) => {
+      const s = i / rate - 0.85;
+      if (s < 0) return 0;
+      return [262, 330, 392, 523].reduce((x, f) => x + 0.2 * Math.sin(2 * Math.PI * f * s), 0) * Math.exp(-2 * s);
+    };
+    expect(check(hears(0.05).map((v, i) => v + chord(i)))).toMatchObject({ heard: false, unsure: true });
+    // (the second one, 420 ms later, is cut off by the end of this recording)
+    const late = played.map((_, i) => (played[i - 0.42 * rate] ?? 0) * 0.2 + noise(0.002));
+    expect(check(late.subarray(0, 1.5 * rate))).toMatchObject({ heard: false, unsure: true });
+  });
+
   it('nothing when the sweeps were not played (the sound was interrupted)', () => {
     expect(() => find([], [], rate, false)).toThrow(NoSound);
   });
