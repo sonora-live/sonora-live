@@ -186,7 +186,8 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
   same, the file has everything up to that moment; except in Chrome and Edge, which may then delete at once all that
   sites have stored (they tell a page nothing beforehand; the app says so when it happens).
 - **A phone as a camera**: scan a QR code and the phone becomes your camera on the hands, the bow or the pedals: no
-  sound, nothing to set up, shown next to you, up to four. It joins a full room without taking a place.
+  sound, nothing to set up, shown next to you, up to four. It joins a full room without taking a place, and only
+  sends: nobody's picture or sound goes to it, which spares its battery and everyone's upload.
 - **Share your screen with its sound** (a video, a recording, a score editor): the sound goes out in stereo on a
   channel of its own; a shared tab's sound plays here through the echo canceller, so it is never sent twice. When you
   share the whole screen, Chrome and Edge leave the lesson's own sound out of it: nobody hears themselves. Or add
