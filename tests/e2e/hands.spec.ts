@@ -607,10 +607,11 @@ test('the page is turned by the other one while a word is written on it: the res
   await b.locator('.score-page-box').click({ position: { x: 100, y: 100 } });
   await expect(b.getByTestId('score-text')).toBeFocused();
   await b.keyboard.type('f al');
-  await a.getByRole('button', { name: 'Next page' }).click();
-  // (seen at once: the keys are shortcuts again a second later, and an expect() looks again after as long)
-  await b.waitForFunction(() => !document.querySelector('[data-testid=score-text]'), null, { polling: 'raf' });
+  // (without a pause: a second after the last letter, the keys are shortcuts again)
+  const turned = a.getByRole('button', { name: 'Next page' }).click();
+  while (await b.getByTestId('score-text').count()) await b.keyboard.type('l', { delay: 30 });
   await b.keyboard.type(' tempo mv', { delay: 60 });
+  await turned;
   const ticks = () => b.evaluate(() => (window as unknown as Page_).sonora.metronome.shared.value.running);
   expect(await ticks()).toBe(false);
   await expect(b.getByTestId('btn-mic')).toHaveAccessibleName('Mute microphone');
