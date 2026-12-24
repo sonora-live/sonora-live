@@ -61,6 +61,34 @@ describe('automatic level', () => {
 });
 
 describe('automatic level: the hard cases', () => {
+  // (blocks of the audio thread, and of Chrome's worker)
+  it.each([128, 480])('a loud note after soft playing or talking begins without a crackle (%i samples)', (size) => {
+    for (let shift = 0; shift < size; shift += size / 8) {
+      const l = new Leveler(SR);
+      const from = 15 * SR + shift;
+      let before = 0;
+      let step = 0;
+      for (let at = 0; at < from + SR / 5; at += size) {
+        const tone = Float32Array.from({ length: size }, (_, i) => {
+          const n = at + i;
+          const loud = n < from ? 0.05 : 0.05 + 0.65 * Math.min(1, (n - from) / (0.04 * SR));
+          return loud * Math.sin((2 * Math.PI * 440 * n) / SR);
+        });
+        const out = tone.slice();
+        l.process([out]);
+        // how much of the change from one sample to the next is not the tone's own
+        out.forEach((y, i) => {
+          if (Math.abs(tone[i]) < 0.01) return;
+          const gain = y / tone[i];
+          if (before) step = Math.max(step, Math.abs(gain - before) * Math.abs(tone[i]));
+          before = gain;
+        });
+      }
+      expect(step).toBeLessThan(0.05);
+      expect(l.gain).toBeLessThan(1.4);
+    }
+  });
+
   it('a forte right after a pianissimo is caught at once, not distorted', () => {
     const l = new Leveler(SR);
     run(l, 20, () => 0.02); // pp: the gain climbs high

@@ -189,7 +189,14 @@ export class StretchPlayer {
   dispose(): void {
     if (this.over) return;
     this.over = true;
+    if (!this.seg) return this.end();
+    // (taken away while it plays: faded out, or it would end with a click)
     this.stop();
+    this.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.005);
+    setTimeout(() => this.end(), 60);
+  }
+
+  private end(): void {
     try {
       this.node.disconnect();
       this.gain.disconnect();

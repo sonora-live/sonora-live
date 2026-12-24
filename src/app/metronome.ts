@@ -77,7 +77,10 @@ export class Metronome {
   private from = 0;
   /** the last click scheduled (its number): when the timeline moves a little, none is given twice, and none left out */
   private lastIndex = -Infinity;
-  private flashes: ReturnType<typeof setTimeout>[] = [];
+  /** the clicks given last, some still to come: the beat, when it is heard (this side's clock), its light */
+  private ahead: { beat: number; at: number; light?: ReturnType<typeof setTimeout> }[] = [];
+  /** after a change, until the next clicks are given: the last beat that was given before it and stays */
+  private kept = NaN;
   private readonly later = new SoundDelay();
   /** who the clicks given so far are in time with */
   private given = '';
@@ -173,7 +176,10 @@ export class Metronome {
     const was = this.counted;
     if (was.from === from && was.to === to) return;
     this.counted = { from, to };
-    if (this.timer && Math.max(was.to, to) > performance.now()) this.again();
+    if (this.timer && Math.max(was.to, to) > performance.now()) {
+      this.again();
+      this.tick();
+    }
   }
 
   /** (Whatever the sound's delay has changed by since the moments were given: the nearest of our clicks is the same one.) */
@@ -282,33 +288,39 @@ export class Metronome {
   /** What sounds here follows the state, which was `before`. */
   private follow(before: MetroShared): void {
     const next = this.shared.peek();
-    // anything about the beat changed: what was scheduled ahead is redone from now
-    if (
+    // anything about the beat changed: what was scheduled ahead is redone from there on
+    const changed =
       before.running !== next.running ||
       before.anchor !== next.anchor ||
       before.beat !== next.beat ||
       before.bpm !== next.bpm ||
       before.sub !== next.sub ||
       before.beats !== next.beats ||
-      before.accent !== next.accent
-    )
-      this.again();
-    if (next.running && !this.timer) {
-      engine.ensure();
-      this.timer = setInterval(() => this.tick(), TICK_MS);
+      before.accent !== next.accent;
+    // (the moment of the change is heard here `delay` later: a beat they have heard before it is still to come)
+    if (changed) this.again(before.running && next.running ? next.anchor + this.delay.peek() : 0);
+    if (next.running) {
+      if (!this.timer) {
+        engine.ensure();
+        this.timer = setInterval(() => this.tick(), TICK_MS);
+      } else if (!changed) return;
       this.tick();
-    } else if (!next.running && this.timer) {
+    } else if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
+      for (const c of this.ahead.splice(0)) clearTimeout(c.light);
       this.lit.value = null;
     }
   }
 
-  private again(): void {
-    this.voice?.cancel();
-    for (const f of this.flashes.splice(0)) clearTimeout(f);
+  /** What was given ahead is taken back, from the moment `since` on (this side's clock), to be given anew. */
+  private again(since = 0): void {
     // (what the audio thread has made is on its way to the ears: a click in it is heard, and not given again)
-    this.from = this.voice && engine.ctx ? soonest(engine.ctx) : 0;
+    // (a hair before the change: a press exactly on a beat does not give it twice)
+    this.from = this.voice && engine.ctx ? Math.max(soonest(engine.ctx), since - 0.01) : 0;
+    this.voice?.cancel(this.from);
+    this.ahead = this.ahead.filter(({ at, light }) => at < this.from || clearTimeout(light));
+    this.kept = this.ahead.at(-1)?.beat ?? NaN;
     this.lastIndex = -Infinity;
   }
 
@@ -341,22 +353,28 @@ export class Metronome {
     const to = Math.max(now, soonest(ctx)) + LOOKAHEAD_MS;
     const own = this.later.follow(this.host.peers(), this.host.selfId(), ref);
     const delay = this.track?.lead.peek()?.delay ?? own;
-    const clicks = clicksBetween(timeline(s), s, from, to, delay);
+    // one click for each beat, whatever has changed. On Bluetooth headphones much was on its way already: the beat after
+    // the last of it may be over in a faster tempo (it comes at once then), and that last one be still to come in a slower
+    const late = this.lastIndex === -Infinity ? 30_000 / (s.bpm * s.sub) : 0;
+    const clicks = clicksBetween(timeline(s), s, from - late, to, delay);
     // sound asleep (no tap on this page yet, a phone call): the lights go on, but a click given to it now would
     // wait there, and all of them would sound at once when it wakes
     const awake = ctx.state === 'running';
     for (const c of clicks) {
       // already scheduled
       if (c.index <= this.lastIndex) continue;
+      const beat = c.index / s.sub;
+      const after = (beat - this.kept) * s.sub;
+      if (c.at < from && !(after > 0 && after < 1.001)) continue;
       this.lastIndex = c.index;
-      if (awake && !this.isCounted(c.at, s)) voice.play(c.kind, ctxTimeAt(ctx, c.at));
-      if (c.kind !== 'sub') {
-        this.flashes.push(
-          setTimeout(() => (this.lit.value = { beat: c.beat, kind: c.kind, at: c.at }), Math.max(0, c.at - now)),
-        );
-      }
+      if (Math.abs(after) < 1e-3) continue;
+      const at = Math.max(c.at, from);
+      if (awake && !this.isCounted(at, s)) voice.play(c.kind, ctxTimeAt(ctx, at), at);
+      const light = () => (this.lit.value = { beat: c.beat, kind: c.kind, at });
+      this.ahead.push({ beat, at, light: c.kind === 'sub' ? undefined : setTimeout(light, Math.max(0, at - now)) });
     }
-    if (this.flashes.length > 64) this.flashes.splice(0, this.flashes.length - 64);
+    this.kept = NaN;
+    if (this.ahead.length > 64) this.ahead.splice(0, this.ahead.length - 64);
     this.report(s, now);
   }
 

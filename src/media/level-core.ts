@@ -22,6 +22,8 @@ const PEAK_FALL_DB_S = 2;
 const GATE = 0.00316;
 /** the soft limiter starts here, and never lets a sample past 1 */
 const KNEE = 0.89;
+/** the fastest the gain gets from one value to another */
+const GLIDE_S = 0.001;
 
 const dbToGain = (db: number) => Math.pow(10, db / 20);
 
@@ -52,12 +54,16 @@ export class Leveler {
     if (!n) return;
     const dt = n / this.rate;
     this.t += dt;
+    const from = this.gain;
     let peak = 0;
     let sum = 0;
+    /** the first sample that would run over as it is */
+    let over = n;
     for (const ch of channels)
       for (let i = 0; i < n; i++) {
         const a = Math.abs(ch[i]);
         if (a > peak) peak = a;
+        if (a * from > KNEE && i < over) over = i;
         sum += ch[i] * ch[i];
       }
     const rms = Math.sqrt(sum / (n * channels.length));
@@ -68,7 +74,6 @@ export class Leveler {
     } else if (this.t > this.holdUntil) {
       this.peak = Math.max(peak, this.peak * dbToGain(-PEAK_FALL_DB_S * dt));
     }
-    let from = this.gain;
     if (rms > GATE && this.peak > 1e-5) {
       const want = Math.min(MAX_GAIN, Math.max(MIN_GAIN, TARGET / this.peak));
       if (want > this.gain) {
@@ -79,12 +84,13 @@ export class Leveler {
     // instant attack: this block's peak is known before the gain is applied, so a forte after a pianissimo is
     // turned down at once (the limiter below is only a safety net: as a steady stage it would distort)
     if (peak * this.gain > KNEE) this.gain = Math.max(MIN_GAIN * 0.1, KNEE / peak);
-    if (peak * from > KNEE) from = this.gain;
-    // the gain glides across the block (no clicks), then the safety limiter
+    // the gain glides across the block, or is there when the forte is; never from one sample to the next, which is a click
+    // (what runs over meanwhile is for the safety limiter)
     const to = this.gain;
+    const glide = Math.min(n, Math.max(over, Math.round(GLIDE_S * this.rate)));
     for (const ch of channels)
       for (let i = 0; i < n; i++) {
-        const g = from + ((to - from) * (i + 1)) / n;
+        const g = i < glide ? from + ((to - from) * (i + 1)) / glide : to;
         ch[i] = limit(ch[i] * g);
       }
   }

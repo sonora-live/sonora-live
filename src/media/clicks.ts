@@ -12,7 +12,7 @@ const SPEC: Record<ClickKind, { hz: number; gain: number }> = {
 export class ClickVoice {
   private buffers: Record<ClickKind, AudioBuffer>;
   readonly out: GainNode;
-  private waiting: { src: AudioBufferSourceNode; at: number }[] = [];
+  private waiting: { src: AudioBufferSourceNode; at: number; due: number }[] = [];
 
   constructor(
     private ctx: AudioContext,
@@ -23,13 +23,13 @@ export class ClickVoice {
     this.buffers = { bar: make(ctx, 'bar'), beat: make(ctx, 'beat'), sub: make(ctx, 'sub') };
   }
 
-  /** A click heard at context time `t`. */
-  play(kind: ClickKind, t: number): void {
+  /** A click heard at context time `t`; `due`: that moment on the caller's own clock. */
+  play(kind: ClickKind, t: number, due = Infinity): void {
     const src = this.ctx.createBufferSource();
     src.buffer = this.buffers[kind];
     src.connect(this.out);
     src.start(Math.max(this.ctx.currentTime, t));
-    const item = { src, at: t };
+    const item = { src, at: t, due };
     this.waiting.push(item);
     src.onended = () => {
       const i = this.waiting.indexOf(item);
@@ -37,18 +37,18 @@ export class ClickVoice {
     };
   }
 
-  /** Cancel the clicks not yet sounding. */
-  cancel(): void {
+  /** Cancel the clicks not yet sounding: all of them, or those due from `since` on. */
+  cancel(since = -Infinity): void {
     const now = this.ctx.currentTime;
-    for (const w of this.waiting.splice(0)) {
-      if (w.at > now) {
-        try {
-          w.src.stop();
-        } catch {
-          // already
-        }
+    this.waiting = this.waiting.filter((w) => {
+      if (w.at <= now || w.due < since) return true;
+      try {
+        w.src.stop();
+      } catch {
+        // already
       }
-    }
+      return false;
+    });
   }
 
   setVolume(gain: number): void {
