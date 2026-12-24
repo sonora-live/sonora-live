@@ -86,6 +86,34 @@ test('the teacher writes what to practise and leaves first: Leave says that the 
   await expect(b.getByTestId('room')).toHaveCount(0);
 });
 
+test('a scan this browser cannot show, and notes saved without their paper: the one is a file in the chat, the others can be read', async ({
+  browser,
+}) => {
+  const a = await person(browser, 'Clara', 'teacher');
+  await enter(a);
+  const b = await person(browser, 'Leo', 'student', await codeOf(a));
+  await enter(b);
+  await connected(a, 1);
+  const notes = await a.evaluate(() => {
+    const c = document.createElement('canvas');
+    [c.width, c.height] = [300, 420];
+    c.getContext('2d')!.fillRect(20, 100, 260, 4);
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await a
+    .locator('input[type=file][multiple]')
+    .first()
+    .setInputFiles([
+      { name: 'Scan.tif', mimeType: 'image/tiff', buffer: Buffer.from('II*\0 as a scanner writes it') },
+      { name: 'Lied-1.png', mimeType: 'image/png', buffer: Buffer.from(notes, 'base64') },
+    ]);
+  for (const p of [a, b]) {
+    await expect(p.locator('.chat-list .file-img')).toHaveAttribute('alt', 'Lied-1.png');
+    await expect(p.locator('.chat-list .file-img')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(p.locator('.chat-list .file-card')).toContainText('Scan.tif');
+  }
+});
+
 test('the wrong picture, which one’s own tablet has already: it can still be stopped', async ({ browser }) => {
   const a = await person(browser, 'Clara', 'teacher');
   await enter(a);

@@ -72,13 +72,16 @@ async function openPdf(blob: Blob): Promise<OpenPdf> {
   }
 }
 
+interface Claim {
+  cancel(): void;
+}
 /** What each canvas is to show: the latest that was asked. */
-const asked = new WeakMap<HTMLCanvasElement, { cancel(): void }>();
+const asked = new WeakMap<HTMLCanvasElement, Claim>();
 
 /** A page is asked for in this canvas: whatever is still being drawn for it is superseded, however late it is. */
 function claim(canvas: HTMLCanvasElement) {
   asked.get(canvas)?.cancel();
-  const mine = { cancel: () => {} };
+  const mine: Claim = { cancel: () => {} };
   asked.set(canvas, mine);
   return { mine, current: () => asked.get(canvas) === mine };
 }
@@ -92,6 +95,8 @@ export interface PdfPages {
     /** let go of its pictures and what was read of it, once it is not being drawn */
     cleanup(): unknown;
   }>;
+  /** (of no interest: answered by the worker, once it is through with what it is at) */
+  getPageMode(): Promise<unknown>;
 }
 type PdfPage = Awaited<ReturnType<PdfPages['getPage']>>;
 
@@ -129,6 +134,24 @@ export async function pdfDoc(open: () => Promise<OpenPdf>): Promise<ScoreDoc> {
     recent = [p, ...recent.filter((x) => x !== p)];
     for (const old of recent.splice(KEPT_PAGES)) old.cleanup();
   };
+  /**
+   * The page being drawn (null: none). One after the other: a large scan is unpacked to its end, a second or more, also
+   * when the page was turned in the meantime, and with the next ones begun beside it each page leafed past was paid for,
+   * and stood in the memory. This way, once the one is through, only the page wanted by then is begun.
+   */
+  let drawing: { over: Promise<void>; end(): void } | null = null;
+  const begin = () => {
+    let settle!: () => void;
+    const over = new Promise<void>((r) => (settle = r));
+    const d = {
+      over,
+      end: () => {
+        if (drawing === d) drawing = null;
+        settle();
+      },
+    };
+    return (drawing = d);
+  };
   const page = async (i: number) => {
     const from = await opened();
     const p = await from.pages.getPage(i + 1);
@@ -141,10 +164,22 @@ export async function pdfDoc(open: () => Promise<OpenPdf>): Promise<ScoreDoc> {
     pdf = null;
     era++;
     recent = [];
+    drawing?.end();
     void was?.then(
       (o) => o.close(),
       () => {},
     );
+  };
+  /** Off screen, to be swapped in then: no blank flash while turning pages. */
+  const draw = (p: PdfPage, off: HTMLCanvasElement, width: number, ratio: number | undefined, by: Claim) => {
+    const { width: w, height: h } = p.getViewport({ scale: 1 });
+    const vp = p.getViewport({ scale: (width * (ratio ?? pixelRatio(width, (width * h) / w))) / w });
+    drawn(p);
+    off.width = Math.round(vp.width);
+    off.height = Math.round(vp.height);
+    const task = p.render({ canvas: off, viewport: vp as never });
+    by.cancel = () => task.cancel();
+    return task.promise;
   };
   const { numPages } = (await opened()).pages;
   // the first page only: measuring all those of a large book before showing one takes seconds
@@ -163,37 +198,44 @@ export async function pdfDoc(open: () => Promise<OpenPdf>): Promise<ScoreDoc> {
       const { mine, current } = claim(canvas);
       const began = era;
       const wanted = () => current() && era === began;
-      const got = await page(i).catch((e) => {
-        if (wanted()) throw e;
-      });
-      if (!got || !wanted()) return false;
-      const { p, from } = got;
-      const { width: w, height: h } = p.getViewport({ scale: 1 });
-      const vp = p.getViewport({ scale: (width * (ratio ?? pixelRatio(width, (width * h) / w))) / w });
-      // drawn off screen, then swapped in: no blank flash while turning pages
-      drawn(p);
-      const off = document.createElement('canvas');
-      off.width = Math.round(vp.width);
-      off.height = Math.round(vp.height);
-      const task = p.render({ canvas: off, viewport: vp as never });
-      mine.cancel = () => task.cancel();
-      try {
-        await task.promise;
-      } catch (e) {
+      while (drawing) {
+        await drawing.over;
         if (!wanted()) return false;
-        throw e;
       }
-      if (!wanted()) return false;
-      const lacks = from.lacks();
-      if (lacks) {
-        if ((await opened()) === from) pdf = null;
-        from.close();
-        throw new Error(`drawn without ${lacks}`);
+      const turn = begin();
+      let from: OpenPdf | undefined;
+      try {
+        const got = await page(i).catch((e) => {
+          if (wanted()) throw e;
+        });
+        if (!got || !wanted()) return false;
+        from = got.from;
+        const off = document.createElement('canvas');
+        try {
+          await draw(got.p, off, width, ratio, mine);
+        } catch (e) {
+          if (!wanted()) return false;
+          throw e;
+        }
+        if (!wanted()) return false;
+        const lacks = from.lacks();
+        if (lacks) {
+          if ((await opened()) === from) pdf = null;
+          from.close();
+          turn.end();
+          throw new Error(`drawn without ${lacks}`);
+        }
+        canvas.width = off.width;
+        canvas.height = off.height;
+        canvas.getContext('2d')!.drawImage(off, 0, 0);
+        return true;
+      } finally {
+        // (cancelled, it is over here at once, and not in the worker)
+        void Promise.resolve(from)
+          .then((f) => f?.pages.getPageMode())
+          .catch(() => {})
+          .then(turn.end);
       }
-      canvas.width = off.width;
-      canvas.height = off.height;
-      canvas.getContext('2d')!.drawImage(off, 0, 0);
-      return true;
     },
     letGo,
     close() {
@@ -217,6 +259,9 @@ async function openImage(blob: Blob): Promise<ScoreDoc> {
       canvas.height = Math.round(height * r);
       const g = canvas.getContext('2d')!;
       g.imageSmoothingQuality = 'high';
+      // (a page saved without its paper, see-through: black notes on black in a recording)
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, canvas.width, canvas.height);
       g.drawImage(bmp, 0, 0, canvas.width, canvas.height);
       return true;
     },

@@ -73,6 +73,35 @@ async function before(ctx: BrowserContext, onPage: string, inWorker = onPage): P
   });
 }
 
+test('a page a notation program saved without its paper: its notes can be read in the recording too', async ({
+  browser,
+}) => {
+  const p = await alone(browser);
+  const page = await p.evaluate(() => {
+    const c = document.createElement('canvas');
+    [c.width, c.height] = [300, 420];
+    c.getContext('2d')!.fillRect(20, 100, 260, 4);
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  const picture = { name: 'Lied-1.png', mimeType: 'image/png', buffer: Buffer.from(page, 'base64') };
+  await p.getByTestId('btn-music').click();
+  await p.getByTestId('chip-score').click();
+  const chooser = p.waitForEvent('filechooser');
+  await p.getByTestId('score-open').click();
+  await (await chooser).setFiles(picture);
+  await expect(p.getByTestId('score-page')).toHaveText('1 of 1');
+  // (the recording lays the page on its own dark ground)
+  const corner = () =>
+    p
+      .locator('.score-canvas')
+      .first()
+      .evaluate((c) => {
+        const { data } = (c as HTMLCanvasElement).getContext('2d')!.getImageData(3, 3, 1, 1);
+        return [...data];
+      });
+  await expect.poll(corner).toEqual([255, 255, 255, 255]);
+});
+
 test('in a browser some years old too, as on an iPad that stays on the system it came with', async ({ browser }) => {
   const older = `for (const [o, k] of [[Promise, 'try'], [Promise, 'withResolvers'], [Map.prototype, 'getOrInsertComputed'],
     [Map.prototype, 'getOrInsert'], [WeakMap.prototype, 'getOrInsertComputed'], [Uint8Array, 'fromBase64'],

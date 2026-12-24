@@ -104,6 +104,13 @@ export function youtubeId(text: string): string | null {
 
 const valid = (id: string) => (/^[\w-]{11}$/.test(id) ? id : null);
 
+/** Where a link says that the video starts, in seconds: "Start at", under YouTube's Share (?t=83, ?t=1m23s, ?start=83). */
+export function youtubeStart(link: string): number {
+  const m = /[?&#](?:t|start)=(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?(?:[&#]|$)/.exec(link.trim());
+  const [h, min, s] = m ? [m[1], m[2], m[3]].map((n) => Number(n ?? 0)) : [0, 0, 0];
+  return Math.min(h * 3600 + min * 60 + s, MAX_LENGTH_S);
+}
+
 /** YouTube offers these speeds */
 export const YT_RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
@@ -193,7 +200,7 @@ export class SharedVideo {
   open(link: string): boolean {
     const id = youtubeId(link);
     if (!id || !this.canControl) return false;
-    this.change({ ...noVideo(), id, anchor: performance.now(), ref: this.host.selfId() });
+    this.change({ ...noVideo(), id, pos: youtubeStart(link), anchor: performance.now(), ref: this.host.selfId() });
     this.host.note(t('You shared a YouTube video'));
     return true;
   }

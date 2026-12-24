@@ -2963,6 +2963,8 @@ body:has(.lobby) .toasts:not(.bottom) {
   max-height: 260px;
   border-radius: 16px;
   border: 1px solid var(--line);
+  /* (a page of notes saved without its paper is black on nothing) */
+  background: #fff;
 }
 
 .typing {

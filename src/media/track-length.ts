@@ -7,6 +7,7 @@
 //   other computers:                                  40 minutes (920 MB, 1.8 GB for a moment)
 
 import { isMobile } from '../app/platform.ts';
+import { mp3Seconds } from './mp3-length.ts';
 
 export function maxTrackMinutes(mobile: boolean, memoryGB: number | undefined): number {
   return mobile || (memoryGB ?? 8) <= 4 ? 15 : 40;
@@ -21,14 +22,15 @@ export const MAX_TRACK_MINUTES = maxTrackMinutes(
 const GIVE_UP_MS = 1500;
 const known = new WeakMap<Blob, Promise<number | null>>();
 
-/** A sound file's length in seconds, from its first bytes, without decoding it (null: not known). */
+/** A sound file's length in seconds, without decoding it (null: not known). */
 export function lengthOf(blob: Blob): Promise<number | null> {
   let l = known.get(blob);
-  if (!l) known.set(blob, (l = read(blob)));
+  if (!l) known.set(blob, (l = mp3Seconds(blob).then((s) => s ?? told(blob))));
   return l;
 }
 
-function read(blob: Blob): Promise<number | null> {
+/** What the browser says after the file's first bytes. */
+function told(blob: Blob): Promise<number | null> {
   return new Promise((resolve) => {
     if (typeof Audio === 'undefined') return resolve(null);
     const el = new Audio();

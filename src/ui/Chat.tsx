@@ -38,11 +38,13 @@ function Linkified({ text }: { text: string }) {
 function FileBubble({ m }: { m: ChatMessage }) {
   const f = m.file!;
   const done = f.state === 'done';
+  // (a picture this browser cannot show, as a scanner's TIFF or a photo from an iPhone: a file like any other)
+  const [unseen, setUnseen] = useState(false);
   // (one that still waits for somebody says so, and can be stopped, as any file)
-  if (done && f.mime.startsWith('image/') && !(m.mine && isWaiting(m))) {
+  if (done && !unseen && f.mime.startsWith('image/') && !(m.mine && isWaiting(m))) {
     return (
       <a href={f.url!} target="_blank" rel="noopener">
-        <img class="file-img" src={f.url!} alt={f.name} />
+        <img class="file-img" src={f.url!} alt={f.name} onError={() => setUnseen(true)} />
       </a>
     );
   }

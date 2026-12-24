@@ -96,10 +96,12 @@ describe('what is shared, and is not there for the other', () => {
     await pass(1000);
     expect(told()?.cannotOpen).toEqual(['dQw4w9WgXcQ']);
     // (another one may play)
-    ana.do((s) => s.video.open('https://youtu.be/aqz-KE-bpKQ'));
+    ana.do((s) => s.video.open('https://youtu.be/aqz-KE-bpKQ?t=83'));
     ben.do((s) => s.video.coming());
     await pass(1000);
     expect(told()?.cannotOpen).toEqual([]);
+    // (and where the teacher's link says that it starts)
+    expect(ben.session.video.shared.peek()).toMatchObject({ id: 'aqz-KE-bpKQ', pos: 83, playing: false });
   });
 
   it('a long recording over a slow line: it is still on its way, and then it is there', async () => {

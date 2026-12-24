@@ -60,6 +60,8 @@ describe('the page on the screen', () => {
   function book(shapes: [number, number][]) {
     const asked: number[] = [];
     const draws: { page: number; end: () => void; cancelled: boolean }[] = [];
+    /** the worker is at a page: it answers nothing until it is through */
+    const worker: { at: Promise<void> | null } = { at: null };
     /** the pages whose pictures are in memory */
     const held = new Set<number>();
     const pages = new Map<number, Awaited<ReturnType<PdfPages['getPage']>>>();
@@ -75,15 +77,18 @@ describe('the page on the screen', () => {
             held.add(n);
             let end!: () => void;
             const d = { page: n, end: () => end(), cancelled: false };
-            const promise = new Promise<void>((r) => (end = r));
+            const through = new Promise<void>((r) => (end = r));
+            worker.at = through;
+            let stop!: (e: Error) => void;
+            const promise = new Promise<void>((r, no) => (void through.then(r), (stop = no)));
             draws.push(d);
-            // (a drawing about to end does not hear that it is cancelled)
-            return { promise, cancel: () => (d.cancelled = true) };
+            return { promise, cancel: () => ((d.cancelled = true), stop(new Error('cancelled'))) };
           },
         };
         pages.set(n, page);
         return page;
       },
+      getPageMode: async () => worker.at,
     };
     return { pdf, asked, draws, held };
   }
@@ -145,16 +150,55 @@ describe('the page on the screen', () => {
     await later();
     const next = doc.render(1, c, 200);
     await later();
+    draws[0].end();
+    await later();
     expect(draws.map((d) => [d.page, d.cancelled])).toEqual([
       [1, true],
       [2, false],
     ]);
     draws[1].end();
     expect(await next).toBe(true);
-    draws[0].end();
     expect(await slow).toBe(false);
     expect(c.drawn).toEqual(['200']);
     expect(c.width).toBe(200);
+  });
+
+  it('a large scan leafed through quickly: of the pages passed on the way none is unpacked, and the one wanted comes next', async () => {
+    const { pdf, draws, held } = book(Array.from({ length: 30 }, () => [100, 140] as [number, number]));
+    const doc = await pdfDoc(async () => ({ pages: pdf, lacks: () => undefined, close: () => {} }));
+    const c = canvas();
+    // twelve presses while the first page is still in the worker, which does not hear that it is not wanted any more
+    const shown: Promise<boolean>[] = [];
+    for (let i = 0; i < 12; i++) {
+      shown.push(doc.render(i, c, 300));
+      await later();
+    }
+    expect(draws.map((d) => d.page)).toEqual([1]);
+    draws[0].end();
+    await later();
+    expect(draws.map((d) => d.page)).toEqual([1, 12]);
+    draws[1].end();
+    expect(await Promise.all(shown)).toEqual([...Array(11).fill(false), true]);
+    expect([...held]).toEqual([1, 12]);
+  });
+
+  it('the file is opened anew while a page is in the worker: nobody waits for that one any more', async () => {
+    const { pdf, draws } = book([
+      [100, 140],
+      [100, 140],
+    ]);
+    const doc = await pdfDoc(async () => ({ pages: pdf, lacks: () => undefined, close: () => {} }));
+    const c = canvas();
+    const [one, two] = [doc.render(0, c, 300), later().then(() => doc.render(1, c, 300))];
+    await later();
+    await later();
+    doc.letGo();
+    expect(await Promise.all([one, two])).toEqual([false, false]);
+    const again = doc.render(1, c, 300);
+    await later();
+    expect(draws.map((d) => d.page)).toEqual([1, 2]);
+    draws[1].end();
+    expect(await again).toBe(true);
   });
 
   it('drawn without what it needed (the internet was away) is not shown white: it fails, and is read anew next time', async () => {
