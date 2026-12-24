@@ -5050,9 +5050,10 @@ kbd {
   }
 }
 
-/* a small phone held sideways: the music tools begin there, with their tabs and their ✕ */
+/* a small phone held sideways: the music tools, when they are open, begin there, with their tabs and their ✕ (and when they
+   are not, the top bar says who is recording). Never over somebody's knock */
 @media (max-width: 640px) and (max-height: 420px) {
-  .toasts:not(.bottom) {
+  body:has(.music):not(:has(.banner-stack > *)) .toasts:not(.bottom) {
     top: calc(6px + var(--safe-t));
   }
 }

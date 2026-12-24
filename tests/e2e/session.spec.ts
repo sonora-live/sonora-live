@@ -124,7 +124,7 @@ test('someone left outside is not asked about again while they keep knocking', a
   await enter(c);
   const knock = a.getByTestId('knock');
   await expect(knock).toContainText('Max', { timeout: 20_000 });
-  await knock.getByRole('button', { name: 'Ignore' }).click();
+  await knock.getByRole('button', { name: 'Leave them outside' }).click();
   await expect(knock).toHaveCount(0);
   // he knocks every few seconds
   await a.waitForTimeout(12_000);
