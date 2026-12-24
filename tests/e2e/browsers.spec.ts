@@ -51,7 +51,7 @@ test('the browser translates the page: the buttons still say what is so, and the
 /** The page's styles as Safari 15 reads them: without container queries and mixed colours. */
 const asSafari15 = (p: Page) =>
   p.evaluate(() => {
-    const missing = /^not \((container-type|color): /;
+    const missing = /^not \((container-type|color):/;
     const read = (sheet: CSSStyleSheet | CSSGroupingRule) => {
       for (let i = sheet.cssRules.length - 1; i >= 0; i--) {
         const rule = sheet.cssRules[i];
