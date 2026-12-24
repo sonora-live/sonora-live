@@ -14,7 +14,7 @@ import { toast } from '../app/notify.ts';
 import { isEnter, size } from './common.tsx';
 import { emojiData, pickerWords } from './emoji.ts';
 import { isWords } from './drop.ts';
-import { draft, keepPanel, takesWriting } from './state.ts';
+import { draft, keepPanel, onTop, takesWriting } from './state.ts';
 
 /** quick reactions: they float over the video for everyone */
 function Linkified({ text }: { text: string }) {
@@ -163,8 +163,10 @@ function EmojiPicker(props: { onPick: (e: string) => void; onClose: () => void; 
     };
     window.addEventListener('keydown', k);
     window.addEventListener('pointerdown', out);
+    onTop.value = onClose;
     return () => {
       alive = false;
+      onTop.value = null;
       picker?.remove();
       window.removeEventListener('keydown', k);
       window.removeEventListener('pointerdown', out);

@@ -91,33 +91,59 @@ export function afterPress(then: () => void): void {
 /** (dragged away, a press ends without a release; and the menu of a right click keeps it to itself) */
 const OVER = ['mouseup', 'dragend', 'contextmenu'] as const;
 
-let tabbing = false;
-let tabbed: EventTarget | null = null;
+/** What the focus was brought to with the keys (not with a click), by Tab, by the arrows through a menu, or by pressing
+ * something that was reached so: a message with its button takes the place of what was removed. It stays reached, also
+ * when a menu gives the focus back to its button; a press of the mouse or a finger ends it. */
+export class Reached {
+  private all = new WeakSet<EventTarget>();
+  /** what gets the focus now gets it from the keys */
+  private byKeys = false;
+
+  key(e: KeyboardEvent): void {
+    const on = pressedIn(e);
+    this.byKeys =
+      /^(Tab|Home|End|Arrow.*)$/.test(e.key) || ((e.key === 'Enter' || e.key === ' ') && !!on && this.has(on));
+  }
+
+  pressed(): void {
+    this.byKeys = false;
+    this.all = new WeakSet();
+  }
+
+  focus(on: EventTarget | null): void {
+    if (on && this.byKeys) this.all.add(on);
+  }
+
+  has(on: EventTarget): boolean {
+    return this.all.has(on);
+  }
+}
+const reached = new Reached();
 if (typeof window !== 'undefined') {
   // (of a finger, the browser makes both of them after it is lifted, and the click with them)
   window.addEventListener('mousedown', () => (pressing = true), true);
   for (const ev of OVER) window.addEventListener(ev, () => (pressing = false), true);
   const down = (e: KeyboardEvent) => {
-    tabbing = e.key === 'Tab';
+    reached.key(e);
     leftOver.key(e);
   };
   const pressed = () => {
-    tabbing = false;
+    reached.pressed();
     leftOver.pressed();
   };
   window.addEventListener('keydown', down, true);
   window.addEventListener('pointerdown', pressed, true);
-  window.addEventListener('focusin', (e) => (tabbed = tabbing ? e.target : null), true);
+  window.addEventListener('focusin', (e) => reached.focus(e.target), true);
 }
 
 const PRESSED = 'button, a, summary, select, [type=checkbox], [type=radio], [role=button], [role=switch], [role=tab]';
 
 /**
- * `t` was reached with the Tab key, and Space is how one presses it: it is not the pedal there, nor Play. (Reached
- * with a click, it is: `:focus-visible` does not tell, Chrome sets it at the next letter typed.)
+ * `t` was reached with the keys, and Space is how one presses it: it is not the pedal there, nor Play. (Reached with a
+ * click, it is: `:focus-visible` does not tell, Chrome sets it at the next letter typed.)
  */
 export function pressedWithSpace(t: EventTarget | null): boolean {
-  return !!t && t === tabbed && !!(t as HTMLElement).matches?.(PRESSED);
+  return !!t && reached.has(t) && !!(t as HTMLElement).matches?.(PRESSED);
 }
 
 /** `t` uses the arrow keys itself (a slider, a list): they are not shortcuts there. */

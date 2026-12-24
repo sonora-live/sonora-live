@@ -6,7 +6,7 @@
 
 import { useSignalEffect } from '@preact/signals';
 import { isMobile } from '../app/platform.ts';
-import { menu, panel, sheet, showPanel } from './state.ts';
+import { menu, onTop, panel, sheet, showPanel, wideScreen } from './state.ts';
 
 interface Watcher {
   onclose: (() => void) | null;
@@ -15,9 +15,11 @@ interface Watcher {
 
 /** What is on top, and how it is closed. */
 function closing(): (() => void) | null {
+  if (onTop.value) return onTop.value;
   if (menu.value) return () => (menu.value = null);
   if (sheet.value) return () => (sheet.value = null);
-  if (panel.value) return () => showPanel(null);
+  // (on a tablet it is beside the lesson, not over it)
+  if (panel.value && !wideScreen.value) return () => showPanel(null);
   return null;
 }
 
@@ -25,7 +27,7 @@ export function useBackCloses(): void {
   useSignalEffect(() => {
     const close = closing();
     const { CloseWatcher } = window as { CloseWatcher?: new () => Watcher };
-    // (on a computer Escape would be told here as well, and the chat beside the lesson stays there)
+    // (on a computer it would be Escape, which each of them takes itself)
     if (!close || !isMobile || !CloseWatcher) return;
     let w: Watcher | undefined;
     // (in a while: the key that has just closed a sheet over the chat is not for the chat too)

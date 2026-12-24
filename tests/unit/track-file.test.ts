@@ -60,29 +60,31 @@ it('a track whose file cannot be read: it is said, and the one that was there st
 });
 
 const MB = 1 << 20;
-/** 20 MB of MP3 that come at 1 MB a second, as they are read */
+/** 20 MB of MP3: eleven minutes at 256 kbit/s, an hour and a half at 32 */
+const mp3 = (kbit: 256 | 32) => {
+  const frame = new Uint8Array(Math.floor((144_000 * kbit) / 44_100));
+  frame.set([0xff, 0xfb, kbit === 256 ? 0xd0 : 0x10]);
+  const all = new Uint8Array(20 * MB);
+  for (let i = 0; i + frame.length <= all.length; i += frame.length) all.set(frame, i);
+  return all;
+};
+/** It comes at 1 MB a second, as it is read. */
 class Slow extends File {
-  static come = 0;
-  static bytes = (() => {
-    const frame = new Uint8Array(Math.floor((144 * 256_000) / 44_100));
-    frame.set([0xff, 0xfb, 0xd0]);
-    const all = new Uint8Array(20 * MB);
-    for (let i = 0; i + frame.length <= all.length; i += frame.length) all.set(frame, i);
-    return all;
-  })();
   constructor(
+    private all: Uint8Array<ArrayBuffer>,
+    private come = { bytes: 0 },
     private from = 0,
-    private to = Slow.bytes.length,
+    private to = all.length,
   ) {
-    super([Slow.bytes.subarray(from, to)], 'song.mp3', { type: 'audio/mpeg' });
+    super([all.subarray(from, to)], 'song.mp3', { type: 'audio/mpeg' });
   }
   slice(a = 0, b = this.size): Blob {
-    return new Slow(this.from + a, Math.min(this.to, this.from + b));
+    return new Slow(this.all, this.come, this.from + a, Math.min(this.to, this.from + b));
   }
   async arrayBuffer(): Promise<ArrayBuffer> {
-    while (Slow.come < this.to) {
+    while (this.come.bytes < this.to) {
       await new Promise((r) => setTimeout(r, 1000));
-      Slow.come += MB;
+      this.come.bytes += MB;
     }
     return super.arrayBuffer();
   }
@@ -90,9 +92,23 @@ class Slow extends File {
 
 it('a track that comes slowly, from a network drive: “Opening…” soon, rather than nothing for twenty seconds', async () => {
   const ana = await alone();
-  ana.do((s) => void s.backing.load(new Slow()));
+  ana.do((s) => void s.backing.load(new Slow(mp3(256))));
   await pass(2500);
   expect(ana.session.backing.track.peek()?.name).toBe('song.mp3');
   await pass(40_000);
   expect(ana.toasts.join()).not.toContain('song.mp3');
+});
+
+it('an hour of music on a slow stick, chosen by mistake: refused once that is known, and the track that was there is back', async () => {
+  const ana = await alone();
+  const load = (f: File) => ana.do((s) => void s.backing.load(f));
+  load(new File([new Uint8Array(3000)], 'waltz.wav', { type: 'audio/wav' }));
+  await pass(5000);
+  ana.do((s) => s.backing.seek(42));
+  const { id } = ana.session.backing.shared.peek();
+  load(new Slow(mp3(32)));
+  await pass(60_000);
+  expect(ana.toasts.join()).toContain('too long');
+  expect(ana.session.backing.shared.peek()).toMatchObject({ id, pos: 42, playing: false });
+  expect(ana.session.backing.track.peek()?.name).toBe('waltz.wav');
 });

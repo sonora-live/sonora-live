@@ -31,7 +31,7 @@ import { InkGesture } from '../media/ink-gesture.ts';
 import { pixelRatio } from '../media/canvas-size.ts';
 import { newId } from '../app/chat.ts';
 import { afterPress, focused, typesText } from './keys.ts';
-import { tool, writing } from './state.ts';
+import { onTop, tool, writing } from './state.ts';
 import { HeldNote } from './Host.tsx';
 import { CannotOpen } from './CannotOpen.tsx';
 import { Recent } from './Library.tsx';
@@ -213,7 +213,9 @@ export function ScoreView() {
     };
     window.addEventListener('pointerdown', press, true);
     window.addEventListener('keydown', key, true);
+    onTop.value = () => setPaletteOpen(false);
     return () => {
+      onTop.value = null;
       window.removeEventListener('pointerdown', press, true);
       window.removeEventListener('keydown', key, true);
     };

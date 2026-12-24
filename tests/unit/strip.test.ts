@@ -124,19 +124,27 @@ describe('Space, with a track loaded', () => {
     matches: (s: string) => s.includes('[type=checkbox]'),
   } as unknown as HTMLElement;
   const event = (type: string, more: object) => Object.assign(new Event(type), more);
-  const focus = () => {
+  const button = { tagName: 'BUTTON', closest: () => null, matches: (s: string) => s.startsWith('button') };
+  const focus = (on: object = box) => {
     const e = event('focusin', {});
-    Object.defineProperty(e, 'target', { value: box });
+    Object.defineProperty(e, 'target', { value: on });
     window.dispatchEvent(e);
   };
-  const space = async () => {
+  const space = async (on: object = box, repeat = false) => {
     const { handleKey } = await import('../../src/ui/Shortcuts.tsx');
     return handleKey({
       key: ' ',
       code: 'Space',
-      target: box,
-      composedPath: () => [box],
+      repeat,
+      target: on,
+      composedPath: () => [on],
     } as unknown as KeyboardEvent);
+  };
+  /** a key pressed while this has the focus */
+  const key = (key: string, on: object = button) => {
+    const e = event('keydown', { key });
+    Object.defineProperty(e, 'composedPath', { value: () => [on] });
+    window.dispatchEvent(e);
   };
   beforeEach(
     inPage(() => {
@@ -163,6 +171,39 @@ describe('Space, with a track loaded', () => {
       focus();
       window.dispatchEvent(event('keydown', { key: 'a' }));
       expect(await space()).toBe(true);
+    }),
+  );
+
+  it(
+    'after a click on Mute it is the track’s for as long as it is held: the microphone does not open when it is let go',
+    inPage(async () => {
+      window.dispatchEvent(event('pointerdown', {}));
+      focus(button);
+      expect([await space(button), await space(button, true), await space(button, true)]).toEqual([true, true, true]);
+    }),
+  );
+
+  it(
+    'presses what the arrows led to in a menu, and the button that had the focus before it, not the track',
+    inPage(async () => {
+      const item = { ...button };
+      // to the menu's button with Tab; into the menu with the arrows
+      key('Tab', {});
+      focus(button);
+      expect(await space(button)).toBe(false);
+      key(' ', button);
+      key('ArrowDown', button);
+      focus(item);
+      expect([await space(item), await space(item, true)]).toEqual([false, false]);
+      // closed again: the focus goes back
+      key('Escape', item);
+      focus(button);
+      expect(await space(button)).toBe(false);
+      // something is taken away with the keys, and the message that offers it back takes the focus
+      const undo = { ...button };
+      key('Enter', button);
+      focus(undo);
+      expect(await space(undo)).toBe(false);
     }),
   );
 });

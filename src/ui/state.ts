@@ -51,7 +51,7 @@ effect(() => {
 
 export type PanelTab = 'chat' | 'sound';
 /** there is room for the panel beside the lesson */
-const wideScreen = screenIs('(min-width: 901px)');
+export const wideScreen = screenIs('(min-width: 901px)');
 const asked = signal<PanelTab | 'beside' | null>(null);
 export const panel = computed<PanelTab | null>(() => {
   if (asked.value !== 'beside') return asked.value;
@@ -87,6 +87,9 @@ export function takesWriting(): boolean {
 
 /** what is typed in the chat and not sent yet: there again when the panel is */
 export const draft = signal('');
+
+/** a small window over everything else (the emoji, the ink colours): how it is closed */
+export const onTop = signal<(() => void) | null>(null);
 
 export type Tool = 'view' | InkTool | 'text' | 'eraser';
 /** what this side's hand holds on the score */

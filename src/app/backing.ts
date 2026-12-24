@@ -83,6 +83,12 @@ interface Transport {
 }
 export type Shared = Transport & Stamp;
 
+/** a track as it was: how it was set up, and its file (null: it was not here) */
+interface Kept {
+  was: Transport & { id: string };
+  file: HeldFile | null;
+}
+
 const noTrack = (): Transport => ({
   id: null,
   owner: '',
@@ -137,6 +143,8 @@ export class BackingTrack {
   private clicks: ClickVoice | null = null;
   /** the track chosen on this device, in this visit: taken back for everyone if it cannot be played here */
   private loadedHere: string | null = null;
+  /** what it took the place of, until it has opened */
+  private replaced: Kept | null = null;
   private loads = 0;
   /** a track that came from someone, and is not open yet: whose it is */
   private from: { id: string; name: string } | null = null;
@@ -228,6 +236,7 @@ export class BackingTrack {
     const before = this.asItIs();
     const id = newId();
     this.loadedHere = id;
+    this.replaced = before;
     this.files.give({ id, name: shortName(file.name), size: file.size, mime: file.type, blob: file });
     this.state.change({
       ...noTrack(),
@@ -255,23 +264,27 @@ export class BackingTrack {
   }
 
   /** The track as it is here, paused. (With its file, as with a score.) */
-  private asItIs() {
+  private asItIs(): Kept | null {
     const { ver: _, by: _by, run: _run, ...now } = { ...this.shared.peek(), ...this.here() };
     const { id } = now;
     const file = this.files.file.peek();
     return id ? { was: { ...now, id, playing: false, countIn: null }, file: file?.id === id ? file : null } : null;
   }
 
-  private offerBack({ was, file }: NonNullable<ReturnType<BackingTrack['asItIs']>>): void {
-    this.state.offerBack(was.id, t('The track was removed'), () => {
+  private offerBack(kept: Kept): void {
+    this.state.offerBack(kept.was.id, t('The track was removed'), () => {
       // (also when another one was loaded since: somebody may be playing along with that one by now)
       const before = this.asItIs();
-      if (file) this.files.give(file);
-      else this.files.want(was.id);
-      this.state.change({ ...was, anchor: performance.now() });
-      this.files.shareBack();
+      this.bringBack(kept);
       if (before) this.offerBack(before);
     });
+  }
+
+  private bringBack({ was, file }: Kept): void {
+    if (file) this.files.give(file);
+    else this.files.want(was.id);
+    this.state.change({ ...was, anchor: performance.now() });
+    this.files.shareBack();
   }
 
   /** The button, and Space: Play, or Pause. */
@@ -504,6 +517,7 @@ export class BackingTrack {
   /** It opened: kept in this device's library, for the next time, and said to whoever was sent it. */
   private playable(): void {
     this.missed = 0;
+    this.replaced = null;
     const f = this.files.file.peek()!;
     void keep('track', f.name, f.blob);
     const name = this.from?.id === f.id && this.from.name;
@@ -553,8 +567,13 @@ export class BackingTrack {
         body: t('Try an MP3 or WAV file.'),
       });
     }
-    // nobody plays along with a track that whoever chose it cannot hear
-    if (this.loadedHere === f.id && this.shared.peek().id === f.id) this.takeAway();
+    // Nobody plays along with a track that whoever chose it cannot hear: the one that was there is there again. (A slow
+    // stick, and it is known only now that the file is an hour long, or cannot be read.)
+    if (this.loadedHere !== f.id || this.shared.peek().id !== f.id) return;
+    const { replaced } = this;
+    this.replaced = null;
+    if (replaced && this.canControl) this.bringBack(replaced);
+    else this.takeAway();
   }
 
   private closed(): void {
@@ -569,6 +588,7 @@ export class BackingTrack {
   /** Leaving the lesson: nothing is kept. */
   clear(): void {
     this.loads++;
+    this.replaced = null;
     this.files.clear();
     this.state.clear();
   }

@@ -59,6 +59,10 @@ const LIST: { group: () => string; items: Shortcut[] }[] = [
   },
 ];
 
+/** Space is Play, or Pause: there is a track. A button reached with the keys keeps its own Space, and so does a box to
+ * tick; clicked, they do not: after a click on Mute, Space would open the microphone in the middle of the lesson. */
+const forTheTrack = (on: EventTarget | null): boolean => !!session.backing.track.peek() && !pressedWithSpace(on);
+
 /** What a key does in the lesson (true: it was a shortcut, or nothing). */
 export function handleKey(e: KeyboardEvent): boolean {
   if (e.defaultPrevented) return false;
@@ -102,7 +106,9 @@ export function handleKey(e: KeyboardEvent): boolean {
     return true;
   }
   // letters and Space are notes and the pedal while the computer keyboard plays the piano
-  if (keysPlay() || e.repeat) return false;
+  if (keysPlay()) return false;
+  // (Space held a little long: left to the browser, it would press the button that was clicked last)
+  if (e.repeat) return e.code === 'Space' && forTheTrack(on);
   const media = session.media;
   const letter = letterOf(e);
   switch (letter || e.code) {
@@ -128,12 +134,8 @@ export function handleKey(e: KeyboardEvent): boolean {
       session.metronome.toggle();
       return true;
     case 'Space': {
-      // a button reached with the keys keeps its own Space, and so does a box to tick. Clicked, it does not: after a
-      // click on Mute, Space would open the microphone in the middle of the lesson, and the track would not play.
-      if (pressedWithSpace(on)) return false;
-      const b = session.backing;
-      if (!b.track.peek()) return false;
-      if (session.mayChange.peek()) b.toggle();
+      if (!forTheTrack(on)) return false;
+      if (session.mayChange.peek()) session.backing.toggle();
       return true;
     }
   }

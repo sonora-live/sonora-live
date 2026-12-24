@@ -8,7 +8,7 @@ import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { t } from '../app/i18n.ts';
 import { toast } from '../app/notify.ts';
-import { typesText } from './keys.ts';
+import { pressedIn, typesText } from './keys.ts';
 
 /** a file is over the window now, and would be taken */
 export const dragging = signal(false);
@@ -57,7 +57,7 @@ export function useFilesDropped(take: ((files: File[]) => void) | null): void {
     // (where one writes, it is the text's: the chat's own box takes pictures itself)
     const paste = (e: ClipboardEvent) => {
       const d = e.clipboardData;
-      if (!take || e.defaultPrevented || typesText(e.target) || !d?.files.length || isWords(d)) return;
+      if (!take || e.defaultPrevented || typesText(pressedIn(e)) || !d?.files.length || isWords(d)) return;
       e.preventDefault();
       take(Array.from(d.files));
     };

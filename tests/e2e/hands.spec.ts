@@ -1233,6 +1233,11 @@ test('muted with a click, then Space for the track: it plays, and the microphone
   await p.keyboard.press('Space');
   await expect(player.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
   await expect(mic).toHaveAccessibleName('Unmute microphone');
+  // held a little long
+  for (let i = 0; i < 4; i++) await p.keyboard.down('Space');
+  await p.keyboard.up('Space');
+  await expect(player.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  await expect(mic).toHaveAccessibleName('Unmute microphone');
   // reached with the keys, it is the button's
   await p.keyboard.press('Shift+Tab');
   await p.keyboard.press('Tab');

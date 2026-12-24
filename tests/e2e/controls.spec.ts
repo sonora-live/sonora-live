@@ -1002,6 +1002,11 @@ test('Back on an Android phone closes what is open, one after the other, not the
   };
   await p.getByTestId('btn-chat').tap();
   await expect(p.getByTestId('chat')).toBeVisible();
+  // the emoji over the chat first
+  await p.getByRole('button', { name: 'Emoji' }).tap();
+  await expect(p.locator('.emoji-pop')).toBeVisible();
+  await back();
+  await expect(p.locator('.emoji-pop')).toHaveCount(0);
   await back();
   await expect(p.getByTestId('chat')).toHaveCount(0);
   await p.getByTestId('btn-chat').tap();
