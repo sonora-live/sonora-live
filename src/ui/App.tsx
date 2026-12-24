@@ -16,7 +16,7 @@ export function App() {
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
       if (
-        (session.phase.peek() === 'room' && (session.peers.peek().length > 0 || session.score.unsaved.peek())) ||
+        (session.phase.peek() === 'room' && (session.peers.peek().length > 0 || session.onlyHere.peek())) ||
         session.recorder.state.peek() !== 'idle' ||
         session.score.saving.peek()
       ) {

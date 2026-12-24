@@ -33,6 +33,25 @@ export function dismiss(id: number): void {
   toasts.value = toasts.peek().filter((t) => t.id !== id);
 }
 
+/** what one press took away can be had back for this long */
+const UNDO_MS = 15_000;
+
+/** One press took something away (the score, the track, the library): for a moment, the way back. Returns what withdraws
+ * it, when there is nothing to have back any more: pressed after that, as it goes, it does nothing. */
+export function offerUndo(title: string, back: () => void): () => void {
+  let holds = true;
+  const id = toast({
+    kind: 'info',
+    title,
+    timeout: UNDO_MS,
+    action: { label: t('Undo'), run: () => holds && back() },
+  });
+  return () => {
+    holds = false;
+    dismiss(id);
+  };
+}
+
 // ------------------------------------------------------------------------------------------------- said aloud
 
 /** What a screen reader is given to say (`Spoken`): what changed without a word that whoever does not see the screen

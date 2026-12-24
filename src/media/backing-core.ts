@@ -150,8 +150,10 @@ export function stepRate(rate: number, dir: 1 | -1): number {
   return [...RATES].reverse().find((r) => r < rate - 1e-6) ?? RATES[0];
 }
 
-/** mm:ss */
+/** m:ss, or h:mm:ss */
 export function clockOf(s: number): string {
   const v = Math.max(0, Math.floor(Number.isFinite(s) ? s : 0));
-  return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`;
+  const p = (n: number) => String(n).padStart(2, '0');
+  const [h, m] = [Math.floor(v / 3600), Math.floor((v % 3600) / 60)];
+  return h ? `${h}:${p(m)}:${p(v % 60)}` : `${m}:${p(v % 60)}`;
 }

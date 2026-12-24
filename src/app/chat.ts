@@ -6,7 +6,7 @@
 // message knows the lesson it was written in (src/app/lesson.ts says which that is); what is written here alone belongs
 // to the one that whoever comes first is in.
 
-import { signal } from '@preact/signals';
+import { computed, signal } from '@preact/signals';
 import type { Role } from '../net/room.ts';
 
 /**
@@ -57,6 +57,8 @@ const isWaiting = (m: ChatMessage): boolean => m.lesson === '';
 
 /** a message is this long at most (characters): whoever gets a longer one cuts it */
 export const MAX_TEXT = 4000;
+/** what one sends with a tap */
+export const REACTIONS = ['👏', '👍', '❤️', '🎵', '😂', '🔥', '🙌', '🤔'];
 
 /** messages, on this side: the oldest go */
 const MAX_KEPT = 500;
@@ -87,6 +89,8 @@ export function newId(): string {
 export class Chat {
   readonly messages = signal<ChatMessage[]>([]);
   readonly unread = signal(0);
+  /** something here has reached nobody yet: it was written, or chosen, for whoever comes first */
+  readonly waits = computed(() => this.messages.value.some(isWaiting));
   readonly typing = signal<{ id: string; name: string; until: number }[]>([]);
   /** the panel is visible (no unread counting then) */
   visible = false;
@@ -118,6 +122,13 @@ export class Chat {
     this.messages.value = this.messages
       .peek()
       .map((m) => (m.file?.id === fileId ? { ...m, file: { ...m.file, ...patch } } : m));
+  }
+
+  /** A file that was to be sent, and is not any more. */
+  removeFile(fileId: string): void {
+    const m = this.messages.peek().find((x) => x.file?.id === fileId);
+    if (m?.file?.url) URL.revokeObjectURL(m.file.url);
+    this.messages.value = this.messages.peek().filter((x) => x !== m);
   }
 
   setTyping(id: string, name: string): void {
@@ -194,7 +205,7 @@ export class Chat {
         // never in the future, so it cannot jump above what is said next
         ts: Math.min(Number(m.ts) + apart || Date.now(), Date.now()),
         kind: 'text',
-        text: m.text.slice(0, 4000),
+        text: m.text.slice(0, MAX_TEXT),
         mine: m.from === selfId,
         // (ours, from before this page was loaded again)
         lesson: m.waiting === true && m.from === selfId ? '' : this.lesson,

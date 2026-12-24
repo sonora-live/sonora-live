@@ -128,13 +128,6 @@ vi.mock('../../src/media/pdf-export.ts', () => ({
     throw new Error('no memory for the page');
   },
 }));
-vi.mock('../../src/app/notify.ts', () => {
-  const ids: ((typeof h.toasts)[0] | null)[] = [];
-  return {
-    toast: (x: (typeof h.toasts)[0]) => (h.toasts.push(x), ids.push(x) - 1),
-    dismiss: (id: number) => h.toasts.splice(0, h.toasts.length, ...h.toasts.filter((x) => x !== ids[id])),
-  };
-});
 
 const { BackingTrack } = await import('../../src/app/backing.ts');
 const { Score } = await import('../../src/app/score.ts');
@@ -143,6 +136,8 @@ const { Metronome } = await import('../../src/app/metronome.ts');
 const { settings } = await import('../../src/app/settings.ts');
 type YtPlayer = import('../../src/app/youtube.ts').YtPlayer;
 const { timelinePos } = await import('../../src/media/backing-core.ts');
+const { toasts } = await import('../../src/app/notify.ts');
+toasts.subscribe((l) => void (h.toasts = l));
 type FileMeta = import('../../src/app/shared-file.ts').FileMeta;
 type FileHost = import('../../src/app/shared-file.ts').FileHost;
 
@@ -350,7 +345,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   h.ctxState = 'running';
   h.voices.length = 0;
-  h.toasts.length = 0;
+  toasts.value = [];
   h.unreadable.clear();
   h.kept.length = 0;
   h.lengths.clear();
@@ -634,6 +629,22 @@ describe('the track and the score reach everyone', () => {
     await wait(3000);
     expect(h.kept).toEqual(['song.mp3', 'song.mp3']);
     expect(h.toasts.map((x) => x.title).join()).toContain('Backing track from');
+  });
+
+  it('a track that does not open here ends here too; a metronome started after it is in time with whoever started it', async () => {
+    const [t, s] = [w.join('teacher'), w.join('student')];
+    void t.backing.load(track());
+    // (it opened at the teacher's, who has another browser)
+    await wait(100);
+    h.unreadable.add('song');
+    await wait(1000);
+    expect([t.backing.duration.value, s.backing.failed.value?.message]).toEqual([240, 'cannot decode']);
+    t.backing.play();
+    await w.sayAgain(45);
+    expect([t, s].map((p) => p.backing.shared.value.playing)).toEqual([false, false]);
+    s.metronome.start();
+    await wait(1000);
+    expect([s.metronome.ref.value, s.metronome.delay.value]).toEqual(['student', 0]);
   });
 
   it('a track too long for this device’s memory is not opened, and says why', async () => {
@@ -1303,6 +1314,20 @@ describe('in time', () => {
     expect(s.metronome.delay.value).toBe(before + 10);
   });
 
+  it('with the noise of the teacher’s room taken out of their sound: that takes a moment, and the clicks wait for it', async () => {
+    const t = w.join('teacher');
+    const hears = async () => {
+      const s = w.join('student');
+      await wait(1000);
+      return s.metronome.delay.value;
+    };
+    t.metronome.start();
+    const before = await hears();
+    settings.value = { ...settings.value, cleanNoise: ['teacher'] };
+    expect(await hears()).toBe(before + 8);
+    settings.value = { ...settings.value, cleanNoise: [] };
+  });
+
   it('while the browser holds the sound back, clicks do not pile up for later', async () => {
     h.ctxState = 'suspended';
     const t = w.join('teacher');
@@ -1771,6 +1796,130 @@ describe('the video, as YouTube’s player really is: it takes seconds to load',
     await wait(15_000);
     together(o, tp, op);
     expect(tp.seeks).toBe(0);
+  });
+});
+
+describe('taken away by mistake: a press on Undo brings it back', () => {
+  const offers = () => h.toasts.filter((x) => x.action).map((x) => x.title);
+  const undo = () => h.toasts.findLast((x) => x.action)!.action!.run();
+
+  it('the track, as it was: its speed, its key, the loop, and where it was; and the others need not be sent it again', async () => {
+    const [t, s] = [w.join('teacher'), w.join('student')];
+    void t.backing.load(track());
+    await wait(1000);
+    t.backing.setRate(0.75);
+    t.backing.setSemitones(-2);
+    t.backing.setLoop({ a: 30, b: 60 });
+    t.backing.seek(40);
+    t.backing.play();
+    await wait(4000);
+    const at = t.backing.position.value;
+    expect(at).toBeGreaterThan(42);
+    t.backing.remove();
+    await wait(5000);
+    expect(s.backing.track.value).toBeNull();
+    expect(offers()).toEqual(['The track was removed']);
+    w.files.length = 0;
+    undo();
+    await wait(1000);
+    for (const p of [t, s]) {
+      expect(p.backing.track.value?.name).toBe('song.mp3');
+      expect(p.backing.shared.value).toMatchObject({ playing: false, rate: 0.75, semis: -2, loop: { a: 30, b: 60 } });
+      expect(Math.abs(p.backing.position.value - at)).toBeLessThan(0.3);
+    }
+    expect([w.files, offers()]).toEqual([[], []]);
+    // and it plays on
+    t.backing.play();
+    await wait(1000);
+    expect([t, s].map((p) => p.backing.sounding.value)).toEqual([true, true]);
+  });
+
+  it('the video, where it was; the other reads who closed it', async () => {
+    const [t, s] = [w.join('teacher'), w.join('student')];
+    s.video.open('dQw4w9WgXcQ');
+    s.video.seek(90);
+    await wait(100);
+    t.video.close();
+    await wait(100);
+    expect(s.video.shared.value.id).toBeNull();
+    expect(s.chat).toEqual(['You shared a YouTube video', 'teacher closed the video']);
+    undo();
+    await wait(100);
+    for (const p of [t, s]) expect(p.video.shared.value).toMatchObject({ id: 'dQw4w9WgXcQ', playing: false, pos: 90 });
+  });
+
+  it('a score nobody wrote on yet, on its page', async () => {
+    const [t, s] = [w.join('teacher'), w.join('student')];
+    t.score.load(pdf());
+    await wait(500);
+    t.score.setPage(7);
+    await wait(100);
+    t.score.close();
+    await wait(100);
+    expect(offers()).toEqual(['The score was closed']);
+    undo();
+    await wait(500);
+    for (const p of [t, s]) expect([p.score.file.value?.name, p.score.shared.value.page]).toEqual(['etude.pdf', 7]);
+  });
+
+  it('by the other one: whoever may open a score can have it back too, with what was written on it, until it is back', async () => {
+    const [t, s] = [w.join('teacher'), w.join('student')];
+    const parent = w.join('parent', 'observer');
+    t.score.load(pdf());
+    await wait(500);
+    t.score.setPage(3);
+    t.score.add(stroke('k', 'teacher', 3));
+    await wait(100);
+    s.score.close();
+    await wait(100);
+    // (the student, the teacher; and a parent who only listens reads it in the chat)
+    expect(offers().sort()).toEqual([
+      'The score was closed, with what was written on it',
+      'student closed the score, with what was written on it',
+    ]);
+    expect(parent.chat.at(-1)).toBe('student closed the score');
+    h.toasts.find((x) => x.title.startsWith('student'))!.action!.run();
+    await wait(500);
+    for (const p of [t, s, parent]) {
+      expect([p.score.file.value?.name, p.score.shared.value.page]).toEqual(['etude.pdf', 3]);
+      expect(p.score.ink.value.map((k) => k.id)).toEqual(['k']);
+    }
+    expect(offers()).toEqual([]);
+  });
+
+  it('another score opened over it by the other one: the same', async () => {
+    const [t, s] = [w.join('teacher'), w.join('student')];
+    t.score.load(pdf());
+    await wait(500);
+    t.score.add(stroke('k', 'teacher'));
+    await wait(100);
+    s.score.load(pdf('other'));
+    await wait(500);
+    h.toasts.find((x) => x.title.startsWith('student'))!.action!.run();
+    await wait(500);
+    for (const p of [t, s]) {
+      expect(p.score.file.value?.name).toBe('etude.pdf');
+      expect(p.score.ink.value.map((k) => k.id)).toEqual(['k']);
+    }
+  });
+
+  it('not once the host has taken the controls, nor in the next lesson', async () => {
+    const [t, s] = [w.join('teacher'), w.join('student')];
+    void s.backing.load(track());
+    await wait(1000);
+    s.backing.remove();
+    await wait(100);
+    const back = h.toasts.at(-1)!.action!;
+    w.host = 'teacher';
+    back.run();
+    await wait(500);
+    expect(t.backing.shared.value.id).toBeNull();
+    expect(s.backing.track.value).toBeNull();
+    w.host = null;
+    s.backing.clear();
+    back.run();
+    await wait(500);
+    expect([t, s].map((p) => p.backing.shared.value.id)).toEqual([null, null]);
   });
 });
 

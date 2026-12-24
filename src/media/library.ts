@@ -15,7 +15,12 @@ export interface LibItem {
   mime: string;
   added: number;
   used: number;
+  /** when it was taken out: it is not listed any more, and can be had back for a while */
+  away?: number;
 }
+
+/** what was taken out of the library is really deleted after this */
+const AWAY_KEPT_MS = 2 * 60_000;
 
 /** what the library may take of this device (the oldest go beyond it) */
 export const LIBRARY_BUDGET = 600 * 1024 * 1024;
@@ -30,8 +35,8 @@ export const libraryItems = signal<LibItem[]>([]);
 
 export async function refreshLibrary(): Promise<void> {
   try {
-    const all = await tx<LibItem[]>(['items'], 'readonly', (t) => t.objectStore('items').getAll());
-    libraryItems.value = all.sort((a, b) => b.used - a.used);
+    await eraseDue(AWAY_KEPT_MS);
+    libraryItems.value = (await recordsOf()).filter((x) => !x.away).sort((a, b) => b.used - a.used);
   } catch {
     libraryItems.value = [];
   }
@@ -110,42 +115,63 @@ export async function fetchItem(item: LibItem): Promise<File | null> {
   }
 }
 
-export async function forget(id: string): Promise<void> {
-  try {
-    await tx(['items', 'blobs'], 'readwrite', (t) => {
+const recordsOf = () => tx<LibItem[]>(['items'], 'readonly', (t) => t.objectStore('items').getAll());
+
+/** Delete them, for good. */
+const erase = (items: LibItem[]) =>
+  tx(['items', 'blobs'], 'readwrite', (t) => {
+    for (const { id } of items) {
       t.objectStore('items').delete(id);
       t.objectStore('blobs').delete(id);
-    });
+    }
+  });
+
+/** Take files out of the library (all of them, without `ids`). They are gone from the lists at once, and deleted a little
+ * later, or when the page is closed: one press must not cost a term's scores. Returns what puts them back (null: they
+ * are deleted, a full disk leaves nothing to write on). */
+export async function forget(ids?: string[]): Promise<(() => Promise<void>) | null> {
+  let out: LibItem[] = [];
+  let back: (() => Promise<void>) | null = null;
+  try {
+    const away = Date.now();
+    out = (await recordsOf()).filter((x) => !x.away && (!ids || ids.includes(x.id)));
+    await write(out.map((x) => ({ ...x, away })));
+    window.addEventListener('pagehide', () => void eraseDue(0).catch(() => {}), { once: true });
+    setTimeout(() => void refreshLibrary(), AWAY_KEPT_MS + 1000);
+    back = async () => {
+      const still = new Set((await recordsOf().catch(() => [])).map((x) => x.id));
+      await write(out.filter((x) => still.has(x.id))).catch(() => {});
+      await refreshLibrary();
+    };
   } catch {
-    // gone already
+    // (nothing can be noted: then they go at once)
+    await erase(out).catch(() => {});
   }
   await refreshLibrary();
+  return back;
 }
 
-export async function forgetAll(): Promise<void> {
-  try {
-    await tx(['items', 'blobs'], 'readwrite', (t) => {
-      t.objectStore('items').clear();
-      t.objectStore('blobs').clear();
-    });
-  } catch {
-    // nothing
-  }
-  await refreshLibrary();
+const write = (items: LibItem[]) =>
+  tx(['items'], 'readwrite', (t) => {
+    for (const x of items) t.objectStore('items').put(x);
+  });
+
+/** Those taken out longer ago than `ms` (or, by a clock that was set back since, in the future) are deleted. */
+async function eraseDue(ms: number): Promise<void> {
+  const due = (await recordsOf()).filter((x) => x.away && Math.abs(Date.now() - x.away) >= ms);
+  if (due.length) await erase(due);
 }
 
 /** Past the budget, the least recently used go. */
 async function trim(): Promise<void> {
-  const all = (await tx<LibItem[]>(['items'], 'readonly', (t) => t.objectStore('items').getAll())).sort(
-    (a, b) => b.used - a.used,
-  );
+  const all = (await recordsOf()).sort((a, b) => b.used - a.used);
   let total = 0;
-  const drop: string[] = [];
+  const drop: LibItem[] = [];
   for (const it of all) {
     total += it.size;
-    if (total > LIBRARY_BUDGET) drop.push(it.id);
+    if (total > LIBRARY_BUDGET) drop.push(it);
   }
-  for (const id of drop) await forget(id);
+  if (drop.length) await erase(drop);
 }
 
 export const librarySize = (items: LibItem[]) => items.reduce((a, b) => a + b.size, 0);

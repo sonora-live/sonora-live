@@ -34,6 +34,9 @@ export class Visitor implements Someone {
     readonly tab: Tab,
   ) {}
 
+  /** They press the button of a message on their screen (as it is until the page is loaded again). */
+  press!: (title: string) => void;
+
   /** Their hands on the page: whatever is called on the session goes through here. */
   do<T>(what: (s: Session) => T): T {
     return this.page.run(() => what(this.session));
@@ -55,6 +58,12 @@ export class Visitor implements Someone {
     this.session = app.session;
     this.toasts = [];
     notes.toasts.subscribe((list) => void this.toasts.push(...list.map((x) => x.title)));
+    this.press = (title) => {
+      const shown = notes.toasts.peek().find((x) => x.title === title);
+      if (!shown?.action)
+        throw new Error(`no “${title}” with a button among: ${notes.toasts.peek().map((x) => x.title)}`);
+      this.do(shown.action.run);
+    };
     this.settings = preferences.settings;
     this.do((s) => {
       s.boot();

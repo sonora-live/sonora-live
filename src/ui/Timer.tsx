@@ -7,7 +7,8 @@ import { useEffect, useState } from 'preact/hooks';
 import { Timer as TimerIcon } from 'lucide-preact';
 import { session } from '../app/session.ts';
 import { settings, update } from '../app/settings.ts';
-import { chime, toast } from '../app/notify.ts';
+import { chime, offerUndo, toast } from '../app/notify.ts';
+import { clockOf } from '../media/backing-core.ts';
 import { clock, t } from '../app/i18n.ts';
 import { Seg } from './common.tsx';
 import { menu, toggleMenu } from './state.ts';
@@ -22,13 +23,7 @@ effect(() => {
   if (!shown.value && menu.peek() === 'timer') menu.value = null;
 });
 
-const fmt = (ms: number) => {
-  const s = Math.max(0, Math.round(ms / 1000));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return h ? `${h}:${p(m)}:${p(s % 60)}` : `${m}:${p(s % 60)}`;
-};
+const fmt = (ms: number) => clockOf(Math.round(ms / 1000));
 
 /** The chip, when the timer is on. */
 export function LessonTimer() {
@@ -79,7 +74,14 @@ export function LessonTimer() {
       {open && (
         <div class="menu timer-menu" role="dialog" aria-label={t('Lesson timer')}>
           <TimerSettings />
-          <button class="link-btn" onClick={() => session.startClock()}>
+          <button
+            class="link-btn"
+            onClick={() => {
+              const was = session.startedAt.peek();
+              session.startClock();
+              offerUndo(t('The lesson timer started again'), () => session.startClock(was));
+            }}
+          >
             {t('Start again from now')}
           </button>
         </div>

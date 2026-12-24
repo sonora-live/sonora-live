@@ -32,12 +32,13 @@ import {
   Smartphone,
 } from 'lucide-preact';
 import { session, roleLabel } from '../app/session.ts';
+import { REACTIONS } from '../app/chat.ts';
 import type { PeerView } from '../app/participants.ts';
 import { installUpdate } from '../app/update.ts';
 import { settings, update } from '../app/settings.ts';
 import { isMobile } from '../app/platform.ts';
 import { prettyCode } from '../net/code.ts';
-import { SignalBars } from './common.tsx';
+import { secondOfTwo, SignalBars } from './common.tsx';
 import { Logo, Wordmark } from './icons.tsx';
 import {
   closeAll,
@@ -62,7 +63,7 @@ import { MidiSheet } from './MidiSheet.tsx';
 import { SettingsSheet } from './SettingsSheet.tsx';
 import { LockSheet, ShareSheet } from './ShareSheet.tsx';
 import { t } from '../app/i18n.ts';
-import { RecChip, RecordMenu, RecoverBanner, clock } from './Record.tsx';
+import { length, RecChip, RecordMenu, RecoverBanner } from './Record.tsx';
 import { ScoreView, scoreShown } from './Score.tsx';
 import { LessonTimer } from './Timer.tsx';
 import { YouTubeView, videoShown } from './Video.tsx';
@@ -91,8 +92,6 @@ function MidiLed({ on }: { on: boolean }) {
   }, [last]);
   return <span class={`led ${flash ? 'flash' : on ? 'on' : ''}`} />;
 }
-
-const REACTIONS = ['👏', '👍', '❤️', '🎵', '😂', '🔥', '🙌', '🤔'];
 
 /** the microphone level in the control bar, bound to its element: no re-render at every frame */
 const micLevelStyle = computed(() => `transform:scaleY(${session.meter.level.value.toFixed(2)})`);
@@ -137,7 +136,7 @@ export function Room() {
           <Knocking />
         ) : rp === 'joining' ? (
           <Joining />
-        ) : peers.every((p) => p.quiet || waitingPhone(p, peers)) ? (
+        ) : session.alone.value ? (
           withScore ? null : (
             <Waiting />
           )
@@ -163,14 +162,10 @@ export function Room() {
   );
 }
 
-/** Someone's phone that films for nobody: they have gone, and it waits for them. */
-const waitingPhone = (p: PeerView, all: PeerView[]) =>
-  !!p.info.of && p.info.of !== session.selfId && p.remote?.cam === false && !all.some((x) => x.id === p.info.of);
-
 function TileGrid() {
   const peers = session.peers.value;
   const tiles: { peer: PeerView; extra: boolean }[] = [];
-  const visible = (p: PeerView) => !(p.quiet && p.link !== 'connected') && !waitingPhone(p, peers);
+  const visible = (p: PeerView) => !(p.quiet && p.link !== 'connected') && !session.waits(p);
   for (const p of peers) {
     if (!visible(p) || p.info.of) continue;
     if (p.remote?.extra && p.extra) tiles.push({ peer: p, extra: true });
@@ -202,8 +197,10 @@ function TopBar() {
   const policy = session.policy.value;
   const peers = session.peers.value;
   const count = session.headcount.value;
-  // (while someone is reconnecting, the last figures are of the path that is gone)
-  const stats = peers.map((p) => (p.link === 'connected' ? p.stats : null)).filter((x) => x && x.latencyMs != null);
+  // (while someone is reconnecting, the last figures are of the path that is gone; a phone lent as a camera makes no sound)
+  const stats = peers
+    .map((p) => (p.link === 'connected' && !p.info.of ? p.stats : null))
+    .filter((x) => x && x.latencyMs != null);
   const worst = stats.reduce<number | null>((m, x) => Math.max(m ?? 0, x!.latencyMs!), null);
   const quality = stats.some((x) => x!.quality === 'poor')
     ? 'poor'
@@ -291,10 +288,15 @@ function Banners() {
             <b>{t('{name} ({role}) is knocking', { name: k.name, role: roleLabel(k.role) })}</b>
             <small>{t('The room is limited to {n} people.', { n: policy.limit })}</small>
           </div>
-          <button class="btn btn-sm btn-primary" onClick={() => session.letIn(k)}>
+          <button class="btn btn-sm btn-primary" onClick={(e) => secondOfTwo(e) || session.letIn(k)}>
             {t('Let in')}
           </button>
-          <button class="icon-btn" aria-label={t('Ignore')} onClick={() => session.dismissKnock(k)}>
+          <button
+            class="icon-btn"
+            title={t('Leave them outside')}
+            aria-label={t('Leave them outside')}
+            onClick={(e) => secondOfTwo(e) || session.dismissKnock(k)}
+          >
             <X />
           </button>
         </div>
@@ -456,8 +458,8 @@ function listeningNote(): string {
       });
 }
 
-/** leaving is one tap more: with others here, or with writing on the score that would be gone */
-const asksToLeave = computed(() => session.peers.value.length > 0 || session.score.unsaved.value);
+/** leaving is one tap more: with others here, or with something that would be gone */
+const asksToLeave = computed(() => session.peers.value.length > 0 || session.onlyHere.value);
 
 function ControlBar() {
   const media = session.media;
@@ -479,7 +481,8 @@ function ControlBar() {
     const close = (e: PointerEvent) => {
       if (!(e.target as HTMLElement).closest('.menu, .ctl, .timer-chip')) menu.value = null;
     };
-    // the phone is turned: the button it hung from may be under More now, and the menu beside the screen
+    // the window is another: what it hung from may be elsewhere, and the menu beside the screen (on a phone, where the
+    // menus hang from the bar, they stay: styles.css)
     const turned = () => {
       const r = document.querySelector('.menu')?.getBoundingClientRect();
       // (beside the page, not beside what is seen of it: on an iPhone enlarged with two fingers, innerWidth is that part)
@@ -630,12 +633,12 @@ function ControlBar() {
                 aria-haspopup="dialog"
                 aria-expanded={open === 'rec'}
                 aria-label={
-                  recording ? t('Recording · {time}', { time: clock(session.recorder.elapsed.value) }) : undefined
+                  recording ? t('Recording · {time}', { time: length(session.recorder.elapsed.value) }) : undefined
                 }
                 data-testid="btn-rec"
               >
                 <Circle fill={recording ? 'currentColor' : 'none'} />
-                <span>{recording ? clock(session.recorder.elapsed.value) : t('Record')}</span>
+                <span>{recording ? length(session.recorder.elapsed.value) : t('Record')}</span>
               </button>
               {open === 'rec' && <RecordMenu />}
             </div>
@@ -715,7 +718,7 @@ function ControlBar() {
                     <span>
                       <b>
                         {recording
-                          ? t('Recording · {time}', { time: clock(session.recorder.elapsed.value) })
+                          ? t('Recording · {time}', { time: length(session.recorder.elapsed.value) })
                           : t('Record the lesson')}
                       </b>
                       <small>{t('Saved on this device')}</small>
@@ -836,7 +839,8 @@ function ControlBar() {
                   <small>
                     {recording
                       ? t('Camera and microphone turn off, and your recording is saved.')
-                      : t('Camera and microphone turn off.')}
+                      : t('Camera and microphone turn off.')}{' '}
+                    {session.chat.waits.value && t('What waits in the chat for whoever comes is not sent any more.')}
                   </small>
                 </span>
               </button>

@@ -69,7 +69,7 @@ top. Nothing below knows what is above it: it calls the hooks it was given.
 | [`RecorderPhase`](../src/app/recorder.ts)     | `idle` `starting` `recording` `saving`                | `Recorder`. What one recording is made of is a `Take`; whatever fails in `saving`, it ends in `idle`.                                                                                                         |
 | [`PlayerState`](../src/app/youtube.ts)        | `away` `coming` `ready` `failed`                      | `SharedVideo`: this side's YouTube player. While it is `coming`, whoever pressed Play waits for theirs, and so do the others; for one that `failed` nobody waits.                                             |
 | [`WayState`](../src/app/youtube.ts)           | `there` `loading` `early` `moved`                     | `SharedVideo.keepUp()`: how that player gets to where everyone is. It is left alone while it loads: each seek begins again from nothing.                                                                      |
-| [`ChatFileState`](../src/app/chat.ts)         | `waiting` `moving` `done` `failed`                    | `Chat.updateFile()`, from what `files.ts` reports.                                                                                                                                                            |
+| [`ChatFileState`](../src/app/chat.ts)         | `waiting` `moving` `done` `failed`                    | `Chat.updateFile()`, from what `files.ts` reports. `Session.stopFile()` ends the first two.                                                                                                                   |
 
 The transport itself (track, metronome, video, page of the score) is one small value that everybody has a copy of, the
 newest version winning: [`SharedState`](../src/app/shared-state.ts). It never is "loading" or "asked for".
@@ -77,6 +77,12 @@ Two people press at the same moment (Play, or the next page at the last bar): wh
 remembered for a moment, press by press (`pressedAsWell()`), so that a button that changed under the finger does not undo it.
 Who the music is in time with has one answer: while a track plays, the metronome's is the track's (`lead` in
 [`backing.ts`](../src/app/backing.ts), `ref` in [`metronome.ts`](../src/app/metronome.ts)), derived and never copied.
+
+One press takes the score, the track or the video away for everyone, so for a moment there is a way back
+(`offerBack()`, a message with "Undo"). One offer for each tool, the last; it ends when the thing is back, whoever was
+faster, and with the lesson. What has no copy anywhere else is not deleted by one press either: a file of the library
+is marked first (`away`, in [`library.ts`](../src/media/library.ts)) and deleted a little later, and an interrupted
+recording asks. Use `offerUndo()` ([`notify.ts`](../src/app/notify.ts)) for whatever comes next.
 
 ## MIDI
 

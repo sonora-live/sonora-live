@@ -1,0 +1,106 @@
+// Pressed by mistake in a lesson (src/app/session.ts): what one wrong tap would take away can be had back. (The score,
+// the track and the video: shared-tools.test.ts. The library: library.test.ts.)
+
+import { afterEach, describe, expect, it } from 'vitest';
+import { App, type Visitor } from './support/app.ts';
+import { pass } from './support/pages.ts';
+
+afterEach(() => App.over());
+
+const file = (size = 900_000) =>
+  new File([new Uint8Array(size)], 'the wrong one.jpg', { type: 'application/octet-stream' });
+const files = (v: Visitor) =>
+  v.session.chat.messages
+    .peek()
+    .filter((m) => m.file)
+    .map((m) => ({ id: m.file!.id, state: m.file!.state }));
+describe('at the door', () => {
+  it('the ✕ instead of “Let in”: whoever knocked can still be let in', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    const ben = await app.enter('Ben', ana.code);
+    await app.until(() => app.whole());
+    void app.enter('Cleo', ana.code);
+    await app.until(() => ana.session.knocks.peek().length === 1, 20_000);
+    ana.do((s) => s.dismissKnock(s.knocks.peek()[0]));
+    await pass(5000);
+    expect(ana.session.knocks.peek()).toEqual([]);
+    expect(ana.sees('Ben')).toBe(true);
+    ana.press('Cleo stays outside');
+    await app.until(() => ana.sees('Ben', 'Cleo') && ben.sees('Ana', 'Cleo'), 20_000);
+  });
+});
+
+describe('the wrong file in the chat', () => {
+  it('chosen while waiting: it is taken out again, and whoever comes does not get it', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    ana.do((s) => {
+      s.sendFile(file());
+      s.sendChat('Bars 12 to 20, please');
+    });
+    await pass(1000);
+    expect(files(ana)).toMatchObject([{ state: 'waiting' }]);
+    ana.do((s) => s.stopFile(files(ana)[0].id));
+    expect(files(ana)).toEqual([]);
+    const ben = await app.enter('Ben', ana.code);
+    await app.until(() => app.whole());
+    await pass(10_000);
+    expect([files(ben), ben.chat.join().includes('Bars 12 to 20')]).toEqual([[], true]);
+  });
+
+  it('on its way: it does not arrive whole, both sides say so, and the next one does', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    const ben = await app.enter('Ben', ana.code);
+    await app.until(() => app.whole());
+    type Links = { links(): { file: { bufferedAmount: number } }[] };
+    const { file: channel } = (ana.session as unknown as { parts: Links }).parts.links()[0];
+    ana.do((s) => {
+      // (a slow connection: what was given to the channel has not left yet)
+      channel.bufferedAmount = 5_000_000;
+      s.sendFile(file());
+    });
+    await pass(1000);
+    expect(files(ana)).toMatchObject([{ state: 'moving' }]);
+    ana.do((s) => s.stopFile(files(ana)[0].id));
+    channel.bufferedAmount = 0;
+    await pass(3000);
+    expect([files(ana), files(ben)]).toMatchObject([[{ state: 'failed' }], [{ state: 'failed' }]]);
+    ana.do((s) => s.sendFile(file(2000)));
+    await pass(3000);
+    expect(files(ben).map((f) => f.state)).toEqual(['failed', 'done']);
+  });
+});
+
+describe('leaving', () => {
+  it('asks first while something written or chosen for whoever comes would be lost with it', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    expect(ana.session.onlyHere.peek()).toBe(false);
+    ana.do((s) => s.sendChat('Your new piece is on page 12'));
+    expect(ana.session.onlyHere.peek()).toBe(true);
+    const ben = await app.enter('Ben', ana.code);
+    await app.until(() => app.whole());
+    await pass(3000);
+    expect(ben.chat.join()).toContain('page 12');
+    expect(ana.session.onlyHere.peek()).toBe(false);
+  });
+});
+
+it('the lesson timer started again: it can go on from where it was, but not once the lesson is over', async () => {
+  const app = new App();
+  const ana = await app.enter('Ana');
+  await app.enter('Ben', ana.code);
+  await app.until(() => app.whole());
+  await pass(20 * 60_000);
+  const was = ana.session.startedAt.peek();
+  expect(was).toBeGreaterThan(0);
+  ana.do((s) => s.startClock());
+  expect(ana.session.startedAt.peek()).toBeGreaterThan(was + 19 * 60_000);
+  ana.do((s) => s.startClock(was));
+  expect(ana.session.startedAt.peek()).toBe(was);
+  ana.do((s) => s.leave());
+  ana.do((s) => s.startClock(was));
+  expect(ana.session.startedAt.peek()).toBe(0);
+});

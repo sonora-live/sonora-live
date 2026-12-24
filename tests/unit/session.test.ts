@@ -233,6 +233,10 @@ describe('a lesson', () => {
     cleo.do((s) => (s.score.ink.value = [note]));
     expect(await opens(cleo, here)).toEqual(['room', there, `#${there}`]);
     cleo.do((s) => (s.score.ink.value = []));
+    // (nor what was written for whoever comes)
+    cleo.do((s) => s.sendChat('I am here already'));
+    expect(await opens(cleo, here)).toEqual(['room', there, `#${there}`]);
+    cleo.do((s) => s.chat.clear());
     expect(await opens(cleo, here)).toEqual(['lobby', here, `#${here}`]);
   });
 

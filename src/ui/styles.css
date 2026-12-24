@@ -2861,6 +2861,16 @@ body:has(.lobby) .toasts:not(.bottom) {
   color: var(--text);
 }
 
+.file-open {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex: 1;
+  min-width: 0;
+  text-decoration: none;
+  color: inherit;
+}
+
 .file-card .ico {
   width: 38px;
   height: 38px;
@@ -4709,6 +4719,7 @@ kbd {
   margin: 0;
   padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 
@@ -4726,6 +4737,15 @@ kbd {
   display: grid;
   min-width: 0;
   flex: 1;
+}
+
+/* (its question goes under the name where there is no room beside it) */
+.rec-list .asks {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.rec-list .asks .grow {
+  min-width: 150px;
 }
 
 .rec-list b {
@@ -5410,13 +5430,20 @@ button.chip-btn {
   cursor: pointer;
 }
 .nudge-val {
+  min-width: 42px;
   color: var(--gold);
   border-color: var(--gold-soft);
   font-variant-numeric: tabular-nums;
 }
+.nudge-val:disabled {
+  color: var(--text-2);
+  border-color: transparent;
+  background: none;
+  cursor: default;
+}
 @media (hover: hover) {
   .nudge-btn:hover:not(:disabled),
-  .nudge-val:hover {
+  .nudge-val:hover:not(:disabled) {
     background: var(--surface-3);
     color: var(--text);
   }
@@ -5426,9 +5453,11 @@ button.chip-btn {
   cursor: default;
 }
 @media (pointer: coarse) {
+  .nudge-btn {
+    min-width: 32px;
+  }
   .nudge-btn,
   .nudge-val {
-    min-width: 32px;
     height: 32px;
   }
 }

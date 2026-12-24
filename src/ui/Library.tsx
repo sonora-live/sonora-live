@@ -4,12 +4,11 @@
 import { useEffect, useState } from 'preact/hooks';
 import { FileMusic, FileText, Trash2 } from 'lucide-preact';
 import { t, tn } from '../app/i18n.ts';
-import { toast } from '../app/notify.ts';
+import { offerUndo, toast } from '../app/notify.ts';
 import { size } from './common.tsx';
 import {
   fetchItem,
   forget,
-  forgetAll,
   libraryItems,
   librarySize,
   refreshLibrary,
@@ -58,6 +57,11 @@ export function Recent({ kind, onOpen, max = 6 }: { kind: LibKind; onOpen: (f: F
   );
 }
 
+async function takeOut(title: string, ids?: string[]): Promise<void> {
+  const back = await forget(ids);
+  if (back) offerUndo(title, () => void back());
+}
+
 /** Settings: what the library holds, and a way to empty it. */
 export function LibrarySection() {
   const items = useLibrary();
@@ -96,7 +100,7 @@ export function LibrarySection() {
                     const next = row.nextElementSibling ?? row.previousElementSibling;
                     // (the next one: not back to the top of the page)
                     if (byKeys) next?.querySelector('button')?.focus();
-                    void forget(it.id);
+                    void takeOut(t('{name} was taken out of the library', { name: it.name }), [it.id]);
                   }}
                 >
                   <Trash2 />
@@ -110,7 +114,7 @@ export function LibrarySection() {
                 {all ? t('Show fewer') : t('Show all {n}', { n: items.length })}
               </button>
             )}
-            <button class="btn btn-sm btn-ghost" onClick={() => void forgetAll()}>
+            <button class="btn btn-sm btn-ghost" onClick={() => void takeOut(t('The library was emptied'))}>
               <Trash2 /> {t('Empty the library')}
             </button>
           </div>

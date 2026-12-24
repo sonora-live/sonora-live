@@ -49,7 +49,7 @@ import {
   type Settings,
   type SoundSetting,
 } from './settings.ts';
-import { keptUnder } from './sync.ts';
+import { besidesNetwork, cleansNoise, keptUnder } from './sync.ts';
 import type { PlayOn } from '../midi/hub.ts';
 
 /** what one musician may change of another's sound settings */
@@ -239,7 +239,7 @@ export class Session {
       l.sendControl({ t: 'need', what, id });
       return true;
     },
-    note: (text) => this.tell(text),
+    note: (text, shown) => (shown ? this.chat.system(text) : this.tell(text)),
     mayControl: (id) => this.mayControl(id),
     holder: () => this.hostName.peek(),
   };
@@ -307,6 +307,9 @@ export class Session {
   readonly startedAt: ReadonlySignal<number> = this.began;
   readonly peers = signal<PeerView[]>([]);
   /** how many people are here, oneself included (not who cannot be reached, nor a phone used as a camera) */
+  /** Nobody to be seen yet. (Someone who tried to connect, and of whom nothing was said; the phone of somebody who has
+   * gone, which films for nobody and waits for them.) */
+  readonly alone = computed(() => this.peers.value.every((p) => p.quiet || this.waits(p)));
   readonly headcount = computed(() => 1 + this.peers.value.filter((p) => p.link !== 'closed' && !p.info.of).length);
   readonly knocks = signal<MemberInfo[]>([]);
   readonly reactions = signal<Reaction[]>([]);
@@ -589,7 +592,7 @@ export class Session {
         // (not "You left the lesson" any more: that was another one)
         if (this.phase.peek() === 'left') return this.toLobby(c);
         this.useCode(c);
-      } else if (c && !this.peers.peek().some((p) => !p.info.of) && !this.score.unsaved.peek()) {
+      } else if (c && !this.peers.peek().some((p) => !p.info.of) && !this.onlyHere.peek()) {
         // (alone, as one is who had the wrong link, and nothing would be lost)
         this.toLobby(c);
       } else {
@@ -902,11 +905,16 @@ export class Session {
     }, STATS_EVERY_MS);
   }
 
-  /** The lesson begins now: the first time by itself, again from the timer's menu. */
-  startClock(): void {
-    this.began.value = Date.now();
+  /** The lesson begins now: the first time by itself, again from the timer's menu (and `at` before, by its Undo). */
+  startClock(at = Date.now()): void {
+    if (this.phase.peek() !== 'room') return;
+    this.began.value = at;
     this.markInLesson(true);
   }
+
+  /** Leaving would lose something that is nowhere else: writing on the score, or what waits in the chat for whoever
+   * comes. */
+  readonly onlyHere = computed(() => this.score.unsaved.value || this.chat.waits.value);
 
   /** A broker is reachable (true), or none is within `ms` (false). */
   private relayReady(ms: number): Promise<boolean> {
@@ -1156,10 +1164,16 @@ export class Session {
       this.change({ limit: need, chosen }, { gone: true });
   }
 
-  /** Leave them outside: not asked again for a while. */
+  /** Leave them outside: not asked again for a while. (Its ✕ is beside "Let in", and they are told nothing: whoever
+   * pressed the wrong one can still open.) */
   dismissKnock(info: MemberInfo): void {
     this.ignored.set(info.id, Date.now() + IGNORE_KNOCK_MS);
     this.endKnock(info.id);
+    toast({
+      kind: 'knock',
+      title: t('{name} stays outside', { name: info.name }),
+      action: { label: t('Let in'), run: () => this.phase.peek() === 'room' && this.letIn(info) },
+    });
   }
 
   /** Who opened the room: the one who may hold the shared controls. */
@@ -1405,10 +1419,16 @@ export class Session {
     if (!this.camOf.peek()) this.voices.play(key, stream);
   }
 
+  /** `p` is a phone whose owner has gone: it films for nobody, and waits for them. */
+  waits(p: PeerView): boolean {
+    const { of } = p.info;
+    return !!of && of !== this.selfId && p.remote?.cam === false && !this.peers.value.some((x) => x.id === of);
+  }
+
   /** This listener reduces the steady background noise in `id`'s sound. */
   cleansNoise(id: string): boolean {
     const info = this.peers.peek().find((p) => p.id === id)?.info;
-    return !!info && settings.peek().cleanNoise.includes(keptUnder(info));
+    return !!info && cleansNoise(info);
   }
 
   /** Reduce (or not) the steady background noise in `id`'s sound, for this listener only. Remembered by name. */
@@ -2339,16 +2359,28 @@ export class Session {
     );
   }
 
+  /** what stops each file of the chat that is on its way, by its id */
+  private sending = new Map<string, () => void>();
+
+  /** The wrong file was chosen: whoever has not got all of it does not get it. */
+  stopFile(id: string): void {
+    const waits = this.waitingFiles.some((f) => f.head.id === id);
+    this.waitingFiles = this.waitingFiles.filter((f) => f.head.id !== id);
+    this.sending.get(id)?.();
+    if (waits) this.chat.removeFile(id);
+  }
+
   private sendChatFile(links: PeerLink[], head: FileHead, file: Blob): void {
     this.chat.updateFile(head.id, { state: 'moving', progress: 0 });
     const people = this.peers.peek();
     const names = links.map((l) => people.find((p) => p.id === l.id)?.info.name ?? t('Guest'));
-    this.filesOut.send(
+    const stop = this.filesOut.send(
       links,
       head,
       file,
       (progress) => this.chat.updateFile(head.id, { progress }),
       (arrived, missed) => {
+        this.sending.delete(head.id);
         this.chat.updateFile(head.id, { state: arrived ? 'done' : 'failed' });
         // (nobody: it says so itself; and not in the chat of the next lesson)
         const here = this.chat.messages.peek().some((m) => m.id === head.id);
@@ -2358,6 +2390,7 @@ export class Session {
           );
       },
     );
+    this.sending.set(head.id, stop);
   }
 
   /** Who files are sent to: everyone connected (or one of them), but no phone used as a camera. */
@@ -2422,9 +2455,7 @@ export class Session {
   private syncMidi(): void {
     const on = settings.peek().midiSync;
     for (const p of this.peers.peek()) {
-      // their sound reaches the speakers later still when this side cleans its noise (8 ms)
-      const want =
-        on && p.remote && p.stats ? (p.remote.sendMs ?? 30) + p.stats.bufferMs + (this.cleansNoise(p.id) ? 8 : 0) : 0;
+      const want = on && p.remote && p.stats ? besidesNetwork(p) : 0;
       if (Math.abs(want - this.midi.delayOf(p.id)) > 8 || (want === 0 && this.midi.delayOf(p.id) !== 0))
         this.midi.setDelay(p.id, want);
     }

@@ -88,17 +88,18 @@ function InTimeHere({ delay, refId }: { delay: number; refId: string }) {
       >
         −
       </button>
-      {cur !== 0 && (
-        <button
-          type="button"
-          class="nudge-val"
-          onClick={() => set(0)}
-          title={t('Set by ear: back to what was worked out')}
-          data-testid="nudge-val"
-        >
-          {cur > 0 ? `+${cur}` : cur}
-        </button>
-      )}
+      {/* (always there, and as wide: were it to appear between the two at the first press, the second one, on the same
+          spot, would be on it, and take the first one back) */}
+      <button
+        type="button"
+        class="nudge-val"
+        disabled={!cur}
+        onClick={() => set(0)}
+        title={t('Set by ear: back to what was worked out')}
+        data-testid="nudge-val"
+      >
+        {cur > 0 ? `+${cur}` : cur}
+      </button>
       <button
         type="button"
         class="nudge-btn"

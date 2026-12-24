@@ -329,18 +329,29 @@ test('a phone held sideways, with every music tool open: Mute and Leave are stil
   }
 });
 
-test('the phone is turned with the sound menu open: no menu is left beside the screen', async ({ browser }) => {
+test('the phone is turned with the sound menu open: it is on the screen, whole, and a tap beside it closes it', async ({
+  browser,
+}) => {
   const p = await inLesson(browser, 'Clara', { width: 740, height: 360, touch: true });
+  const whole = () =>
+    p.locator('.menu').evaluate((m) => {
+      const [box, page] = [m.getBoundingClientRect(), document.documentElement.getBoundingClientRect()];
+      return box.width > 0 && box.left >= page.left && box.right <= page.right && box.top >= 0;
+    });
   await p.getByTestId('btn-sound').click();
   await expect(p.getByTestId('sound-menu')).toBeVisible();
+  // (its button is under More now)
   await p.setViewportSize({ width: 360, height: 740 });
+  await expect(p.getByTestId('btn-sound')).toBeHidden();
+  await expect.poll(whole).toBe(true);
+  // (not `click`: Playwright's Firefox, playing a phone, makes one without a pointerdown, which no finger does)
+  await p.locator('.stage').dispatchEvent('pointerdown');
   await expect(p.locator('.menu')).toHaveCount(0);
-  // (one that has its place there too stays)
   await p.getByTestId('btn-more').click();
   await p.setViewportSize({ width: 390, height: 740 });
-  await expect(p.locator('.menu')).toBeVisible();
+  await expect.poll(whole).toBe(true);
   await p.getByTestId('btn-more').click();
-  // (nor when the phone turns in the hand that taps: the page is slow, and turned before the menu is quite there)
+  // (also when the phone turns in the hand that taps: the page is slow, and turned before the menu is quite there)
   await p.setViewportSize({ width: 740, height: 360 });
   await p.evaluate(() => {
     const later = window.setTimeout;
@@ -349,7 +360,7 @@ test('the phone is turned with the sound menu open: no menu is left beside the s
   });
   await p.setViewportSize({ width: 360, height: 740 });
   await expect(p.locator('.menu')).toBeAttached();
-  await expect(p.locator('.menu')).toHaveCount(0);
+  await expect.poll(whole).toBe(true);
 });
 
 test('an iPhone, the page enlarged with two fingers: a menu that is opened stays open', async ({ browser }) => {
@@ -577,7 +588,7 @@ test('on a phone, what one has opened is not covered: neither by someone who kno
   await a.getByTestId('lesson-timer').click();
   expect(await free('.timer-menu')).toEqual([true, true, true]);
   await a.keyboard.press('Escape');
-  await knock.getByRole('button', { name: 'Ignore' }).click();
+  await knock.getByRole('button', { name: 'Leave them outside' }).click();
   // held sideways, a menu takes the whole height: a message waits until it is closed
   await a.setViewportSize({ width: 740, height: 360 });
   await expect(a.locator('.toast')).toHaveCount(0, { timeout: 20_000 });

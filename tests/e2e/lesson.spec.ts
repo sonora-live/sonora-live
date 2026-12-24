@@ -1330,13 +1330,17 @@ test('the Music strip: a shared metronome, started by one, heard and changed by 
   await expect(nudge).toContainText('ms here');
   const before = await delay();
   expect(before).toBeGreaterThan(0);
-  for (let i = 0; i < 3; i++) await nudge.getByRole('button', { name: 'Later here' }).click();
-  await expect(nudge.getByTestId('nudge-val')).toHaveText('+30');
+  // (three presses on the same spot, without looking: nothing moves there)
+  const later = (await nudge.getByRole('button', { name: 'Later here' }).boundingBox())!;
+  for (let i = 0; i < 3; i++) {
+    await b.mouse.click(later.x + later.width / 2, later.y + later.height / 2);
+    await expect(nudge.getByTestId('nudge-val')).toHaveText(`+${10 * (i + 1)}`);
+  }
   await expect.poll(delay).toBeGreaterThan(before + 15);
   // kept for her, by name; one tap back to what was worked out
   expect(await b.evaluate(() => JSON.parse(localStorage.getItem('sonora.settings.v1')!).nudge)).toEqual({ Clara: 30 });
   await nudge.getByTestId('nudge-val').click();
-  await expect(nudge.getByTestId('nudge-val')).toHaveCount(0);
+  await expect(nudge.getByTestId('nudge-val')).toHaveText('0');
   // the one it follows tells where it is, every two seconds: his clicks stay on hers (clocks drift, estimates err)
   const reports = await b.evaluate(
     () =>
@@ -1502,6 +1506,14 @@ test('recording the lesson: everyone is told, the video and each voice are saved
   // closed by a tap in its corner: it is offered again another time, not thrown away
   await student.getByTestId('rec-recover-later').click();
   await expect(student.getByTestId('rec-recover')).toHaveCount(0);
+  // the bin pressed twice: its only copy is still there (what deletes it is not where the bin was)
+  await student.getByRole('button', { name: 'Settings' }).first().click();
+  await student.getByRole('tab', { name: 'Room' }).click();
+  await student.getByTestId('rec-delete').dblclick();
+  await student.waitForTimeout(300);
+  await expect(student.getByTestId('rec-list').locator('li')).toHaveCount(1);
+  await expect(student.getByTestId('rec-delete-sure')).toHaveCount(0);
+  await student.keyboard.press('Escape');
   await student.reload();
   await expect(student.getByTestId('rec-recover')).toBeVisible({ timeout: 20_000 });
   const saved = student.waitForEvent('download');

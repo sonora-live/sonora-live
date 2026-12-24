@@ -1,9 +1,10 @@
 // The tracks and scores kept on this device for next week.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeIndexedDb } from './fake-idb.ts';
 
 const db = fakeIndexedDb();
+Object.assign(globalThis, { window: new EventTarget() });
 let lib: typeof import('../../src/media/library.ts');
 
 const pdf = (text: string) => new File([text], 'Etude.pdf', { type: 'application/pdf' });
@@ -65,6 +66,64 @@ describe('the library', () => {
     db.refused = false;
     await lib.keep('score', 'Etude.pdf', pdf('bars 1-8'));
     expect(await kept()).toBe('bars 1-8');
+  });
+});
+
+describe('taken out of the library by mistake', () => {
+  const names = () => lib.libraryItems.value.map((x) => x.name).sort();
+  const blobs = () => [...db.stores].filter(([k]) => k.endsWith('/blobs')).flatMap(([, m]) => [...m.values()]).length;
+  const three = async () => {
+    for (const n of ['Etude', 'Sonata', 'Waltz']) await lib.keep('score', `${n}.pdf`, pdf(n));
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it('one file, or all of them: Undo puts back what was there, and opens as before', async () => {
+    await three();
+    const back = await lib.forget([lib.libraryItems.value.find((x) => x.name === 'Etude.pdf')!.id]);
+    expect(names()).toEqual(['Sonata.pdf', 'Waltz.pdf']);
+    const all = await lib.forget();
+    expect(names()).toEqual([]);
+    await all!();
+    expect(names()).toEqual(['Sonata.pdf', 'Waltz.pdf']);
+    await back!();
+    expect(names()).toEqual(['Etude.pdf', 'Sonata.pdf', 'Waltz.pdf']);
+    const etude = lib.libraryItems.value.find((x) => x.name === 'Etude.pdf')!;
+    expect(await (await lib.fetchItem(etude))!.text()).toBe('Etude');
+  });
+
+  it('and meant: the files are gone from the device a little later, or when the page is closed', async () => {
+    await three();
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    await lib.forget([lib.libraryItems.value[0].id]);
+    expect(blobs()).toBe(3);
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
+    expect(blobs()).toBe(2);
+    const back = await lib.forget();
+    window.dispatchEvent(new Event('pagehide'));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(blobs()).toBe(0);
+    await back!();
+    expect(names()).toEqual([]);
+  });
+
+  it('the next visit deletes what a page that crashed had taken out', async () => {
+    await three();
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    await lib.forget();
+    vi.resetModules();
+    vi.setSystemTime(Date.now() + 3_600_000);
+    lib = await import('../../src/media/library.ts');
+    await lib.refreshLibrary();
+    expect([names(), blobs()]).toEqual([[], 0]);
+  });
+
+  it('on a full disk, where nothing can be noted, they go at once, and nothing is promised', async () => {
+    await three();
+    let asked = 0;
+    // (read; written: refused; deleted, which leaves room)
+    db.full = () => ++asked === 2;
+    expect(await lib.forget()).toBeNull();
+    expect([names(), blobs()]).toEqual([[], 0]);
   });
 });
 

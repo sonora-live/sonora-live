@@ -78,7 +78,8 @@ describe('backing track timeline', () => {
     expect(stepRate(0.97, 1)).toBe(1);
   });
 
-  it('shows times as m:ss', () => {
+  it('shows times as m:ss, and with the hours of a long lesson', () => {
+    expect(clockOf(3600 + 5 * 60 + 9)).toBe('1:05:09');
     expect(clockOf(0)).toBe('0:00');
     expect(clockOf(65.9)).toBe('1:05');
     expect(clockOf(NaN)).toBe('0:00');

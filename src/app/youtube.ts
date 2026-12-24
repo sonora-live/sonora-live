@@ -195,9 +195,16 @@ export class SharedVideo {
     return true;
   }
 
+  /** Close it, for everyone. (It can be had back, where it was.) */
   close(): void {
-    if (!this.shared.peek().id) return;
+    const s = this.shared.peek();
+    if (!s.id || !this.canControl) return;
+    const { id, rate, ref } = s;
+    const pos = Math.max(0, timelinePos(this.timeline(s), performance.now()));
     this.change({ id: null, playing: false, pos: 0 });
+    this.state.offerBack(id, t('The video was closed'), () =>
+      this.change({ id, rate, ref, pos, playing: false, anchor: performance.now() }),
+    );
   }
 
   /** The button: Play, or Pause. */
@@ -273,9 +280,9 @@ export class SharedVideo {
   /** Someone changed what plays. */
   private changed(was: VideoShared, from: string): void {
     const s = this.shared.peek();
-    if (s.id && s.id !== was.id && s.by !== this.host.selfId()) {
+    if (s.id !== was.id && s.by !== this.host.selfId()) {
       const name = this.state.nameOf(s.by) || this.state.nameOf(from);
-      this.host.note(t('{name} shared a YouTube video', { name }));
+      this.host.note(s.id ? t('{name} shared a YouTube video', { name }) : t('{name} closed the video', { name }));
     }
     this.follow(was);
   }

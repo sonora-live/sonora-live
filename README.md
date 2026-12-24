@@ -170,7 +170,7 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
 - **Reactions** (👏 🎵 🔥…) floating over the video.
 - **A shared score**: open a PDF or a photo of the page and everyone sees it large, on the same page, and writes on it
   (a pen, a highlighter, text) in their own colour, seen while it is drawn, with the writer's name at the pen's tip.
-  Undo (also for closing a score with writing on it), an eraser, your own zoom, and a PDF saved with everyone's
+  Undo (also for closing the score, a track or a video by mistake), an eraser, your own zoom, and a PDF saved with everyone's
   annotations (pdf.js and pdf-lib, loaded only then). Scans show in every format scanners use (CCITT, JBIG2,
   JPEG 2000), and whoever leaves last is asked to save what was written.
 - **Record the lesson** on your own device: everyone's picture, whole, as on screen (a shared screen or the score
@@ -422,6 +422,8 @@ instead, and `?debug` to see the connection log in the console.
 | | Also MIDI and the microphone without a track over bad networks: rhythm under jitter, 3% loss, an uneven link, the other side's sound coming back from speakers, the delay shown against the real one as the network worsens |
 | `npx playwright install firefox` then `E2E_FIREFOX=1 npm run e2e -- --project firefox --project firefox-network` | The same browser tests in Firefox (on Linux: a sound server such as PulseAudio, and a display such as Xvfb for the background blur's WebGL) |
 | `npm run netsim` | The network simulator on its own, to try the app by hand over a slow link (see `server/netsim.ts`) |
+| `npm run format` | Prettier, the version of the lockfile |
+| `npm run check` | What CI looks at before its browser tests: format, types, unit tests, build |
 | `npm run build` | Production build in `dist/` (installable web app with offline support) |
 | `npm run preview` then `E2E_URL=http://localhost:4173/ npm run e2e` | The browser tests against the production build |
 | `npm run icons` | App icons from `tools/brand/mark.svg` |

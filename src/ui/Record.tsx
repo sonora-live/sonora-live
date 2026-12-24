@@ -3,10 +3,12 @@
 // and the recordings kept on this device in Settings.
 
 import { computed, signal } from '@preact/signals';
+import { useState } from 'preact/hooks';
 import { Circle, Download, Square, Trash2, TriangleAlert, X } from 'lucide-preact';
 import { session } from '../app/session.ts';
 import { settings, update } from '../app/settings.ts';
 import { fileName } from '../app/recorder.ts';
+import { clockOf } from '../media/backing-core.ts';
 import { t, when } from '../app/i18n.ts';
 import { Seg, size, ToggleRow } from './common.tsx';
 import { menu } from './state.ts';
@@ -14,13 +16,8 @@ import { HeldNote } from './Host.tsx';
 
 const rec = session.recorder;
 
-export function clock(ms: number): string {
-  const s = Math.floor(ms / 1000);
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return h ? `${h}:${p(m)}:${p(s % 60)}` : `${m}:${p(s % 60)}`;
-}
+/** a recording's length */
+export const length = (ms: number) => clockOf(ms / 1000);
 
 /** what the top bar shows: this side recording, or the others who are */
 const anyone = computed(() => rec.state.value !== 'idle' || rec.others.value.length > 0);
@@ -35,12 +32,12 @@ export function RecChip() {
         class="rec-chip mine"
         onClick={() => void rec.stop()}
         disabled={st !== 'recording'}
-        aria-label={st === 'saving' ? undefined : t('Recording · {time}', { time: clock(rec.elapsed.value) })}
+        aria-label={st === 'saving' ? undefined : t('Recording · {time}', { time: length(rec.elapsed.value) })}
         title={t('Stop recording and save the file')}
         data-testid="rec-chip"
       >
         <span class="rec-dot" />
-        <span class="rec-time">{st === 'saving' ? t('Saving…') : clock(rec.elapsed.value)}</span>
+        <span class="rec-time">{st === 'saving' ? t('Saving…') : length(rec.elapsed.value)}</span>
         {st === 'recording' && <Square size={13} fill="currentColor" />}
       </button>
     );
@@ -124,7 +121,7 @@ export function RecordMenu() {
       ) : (
         <>
           <p class="rec-now">
-            <span class="rec-dot" /> {st === 'saving' ? t('Saving…') : clock(rec.elapsed.value)}
+            <span class="rec-dot" /> {st === 'saving' ? t('Saving…') : length(rec.elapsed.value)}
             <span class="faint"> · {size(rec.bytes.value)}</span>
           </p>
           <button
@@ -160,7 +157,7 @@ export function RecoverBanner() {
         <small>
           {t('{when}, {length}: everything up to the last second was kept.', {
             when: when(k.head.started),
-            length: clock(k.head.durationMs ?? 0),
+            length: length(k.head.durationMs ?? 0),
           })}
         </small>
       </div>
@@ -193,13 +190,12 @@ const Size = (props: { name: string; size: string }) => (
   </span>
 );
 
-/** the only copy of a recording is about to be deleted: once more, to be sure */
-const sure = signal<string | null>(null);
-
 /** Settings → Room: the recording's choices and the recordings kept on this device. */
 export function RecordingsSection() {
   const s = settings.value.record;
   const kept = rec.kept.value;
+  /** the only copy of this one is about to be deleted: once more, to be sure */
+  const [sure, setSure] = useState<string | null>(null);
   return (
     <div class="section">
       <h3>{t('Recording')}</h3>
@@ -228,11 +224,11 @@ export function RecordingsSection() {
           </p>
           <ul class="rec-list" data-testid="rec-list">
             {kept.map((k) => (
-              <li key={k.id}>
+              <li key={k.id} class={sure === k.id ? 'asks' : ''}>
                 <span class="grow">
                   <b>{fileName(k.head)}</b>
                   <small>
-                    {clock(k.head.durationMs ?? 0)}
+                    {length(k.head.durationMs ?? 0)}
                     {k.files.length === 2
                       ? ` · ${t('1 sound file')}`
                       : k.files.length > 2
@@ -241,35 +237,42 @@ export function RecordingsSection() {
                     {!k.saved ? ` · ${t('interrupted')}` : ''}
                   </small>
                 </span>
-                <button
-                  class="icon-btn"
-                  title={t('Save again')}
-                  aria-label={t('Save again')}
-                  onClick={() => void rec.save(k)}
-                  disabled={rec.resaving.value.has(k.id)}
-                >
-                  <Download />
-                </button>
-                {sure.value === k.id ? (
-                  <button
-                    class="btn btn-sm btn-danger"
-                    onClick={() => void rec.remove(k)}
-                    disabled={rec.resaving.value.has(k.id)}
-                    data-testid="rec-delete-sure"
-                  >
-                    {t('Delete it for good')}
-                  </button>
+                {sure === k.id ? (
+                  <>
+                    <button
+                      class="btn btn-sm btn-danger"
+                      onClick={() => void rec.remove(k)}
+                      data-testid="rec-delete-sure"
+                    >
+                      {t('Delete it for good')}
+                    </button>
+                    {/* (last: where the bin was, and a second press of it lands) */}
+                    <button class="btn btn-sm btn-ghost" onClick={() => setSure(null)} data-testid="rec-keep">
+                      {t('Keep')}
+                    </button>
+                  </>
                 ) : (
-                  <button
-                    class="icon-btn"
-                    title={t('Delete')}
-                    aria-label={t('Delete')}
-                    onClick={() => (k.saved ? void rec.remove(k) : (sure.value = k.id))}
-                    disabled={rec.resaving.value.has(k.id)}
-                    data-testid="rec-delete"
-                  >
-                    <Trash2 />
-                  </button>
+                  <>
+                    <button
+                      class="icon-btn"
+                      title={t('Save again')}
+                      aria-label={t('Save again')}
+                      onClick={() => void rec.save(k)}
+                      disabled={rec.resaving.value.has(k.id)}
+                    >
+                      <Download />
+                    </button>
+                    <button
+                      class="icon-btn"
+                      title={t('Delete')}
+                      aria-label={t('Delete')}
+                      onClick={() => (k.saved ? void rec.remove(k) : setSure(k.id))}
+                      disabled={rec.resaving.value.has(k.id)}
+                      data-testid="rec-delete"
+                    >
+                      <Trash2 />
+                    </button>
+                  </>
                 )}
               </li>
             ))}

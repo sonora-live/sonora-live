@@ -10,7 +10,7 @@ import { isImage, isPdf, openScore, type ScoreDoc } from '../media/pdf.ts';
 import { annotatedName, exportAnnotated } from '../media/pdf-export.ts';
 import { keep } from '../media/library.ts';
 import { newId } from './chat.ts';
-import { dismiss, toast } from './notify.ts';
+import { toast } from './notify.ts';
 import { t } from './i18n.ts';
 import { log } from './log.ts';
 import { SharedState } from './shared-state.ts';
@@ -32,8 +32,8 @@ interface Open {
   owner: string;
 }
 
-/** a score someone wrote on, as it was when it was closed */
-interface Written {
+/** a score as it was when it was closed */
+interface Closed {
   score: Open;
   /** null: it was still on its way here (the others have it) */
   file: HeldFile | null;
@@ -55,8 +55,6 @@ const MAX_AHEAD = 400;
 /** someone's ink still differs from this side's when they say again what they have: asked for (what was only on its way
  * has arrived by then) */
 const ASK_INK_AFTER = 2;
-/** closing a score everyone wrote on can be undone for this long */
-const UNDO_CLOSE_MS = 15_000;
 
 export class Score {
   private readonly state: SharedState<Open>;
@@ -155,62 +153,52 @@ export class Score {
       return false;
     }
     const file: HeldFile = { id: newId(), name: shortName(f.name), size: f.size, mime: f.type, blob: f };
-    const before = this.written();
+    const before = this.asItIs();
     this.resetInk();
     this.files.give(file);
     this.state.change({ id: file.id, name: file.name, page: 0, owner: this.host.selfId() });
     this.files.share();
-    if (before) this.offerBack(before);
+    if (before?.ink.length) this.offerBack(before);
     return true;
   }
 
   /** Close it, for everyone. */
   close(): void {
-    if (!this.shared.peek().id) return;
-    const before = this.written();
-    if (!this.state.change({ id: null, name: '', page: 0, owner: '' })) return;
+    const before = this.asItIs();
+    if (!before || !this.state.change({ id: null, name: '', page: 0, owner: '' })) return;
     this.resetInk();
     this.files.want(null);
-    if (before) this.offerBack(before);
+    this.offerBack(before);
   }
 
-  /** The score as it is, if anyone wrote on it. (With its file: the offer to take it back may wait on the screen longer
+  /** The score as it is here, or was a moment ago. (With its file: the offer to take it back may wait on the screen longer
    * than a closed file is kept.) */
-  private written(): Written | null {
-    const { id, name, page, owner } = this.shared.peek();
-    const ink = this.ink.peek();
+  private asItIs({ id, name, page, owner }: Open = this.shared.peek()): Closed | null {
     const file = this.file.peek();
-    return id && ink.length ? { score: { id, name, page, owner }, file: file?.id === id ? file : null, ink } : null;
+    return id ? { score: { id, name, page, owner }, file: file?.id === id ? file : null, ink: this.ink.peek() } : null;
   }
 
-  /** One tap closes it, and takes everyone's writing with it: whoever did it can take it back for a moment. */
-  private offerBack({ score, file, ink }: Written): void {
-    const offer = toast({
-      kind: 'info',
-      title: t('The score was closed, with what was written on it'),
-      timeout: UNDO_CLOSE_MS,
-      action: {
-        label: t('Undo'),
-        run: () => {
-          // (taken back already, or the lesson is over)
-          if (this.offer !== offer || !this.canControl) return;
-          // (also when another one was opened since. That may be written on too, by now)
-          const before = this.written();
-          this.resetInk();
-          if (file) this.files.give(file);
-          else this.files.want(score.id);
-          this.state.change(score);
-          this.files.shareBack();
-          this.put(ink);
-          this.sendInk();
-          if (before) this.offerBack(before);
-        },
-      },
+  /** One tap closes it, and takes the page and everyone's writing with it: whoever did it can take it back for a moment.
+   * So can the others when something was written on it (`by`: who closed it). */
+  private offerBack({ score, file, ink }: Closed, by = ''): void {
+    const title = by
+      ? t('{name} closed the score, with what was written on it', { name: by })
+      : ink.length
+        ? t('The score was closed, with what was written on it')
+        : t('The score was closed');
+    this.state.offerBack(score.id!, title, () => {
+      // (also when another one was opened since. That may be written on too, by now)
+      const before = this.asItIs();
+      this.resetInk();
+      if (file) this.files.give(file);
+      else this.files.want(score.id);
+      this.state.change(score);
+      this.files.shareBack();
+      this.put(ink);
+      this.sendInk();
+      if (before?.ink.length) this.offerBack(before);
     });
-    this.offer = offer;
   }
-  /** the offer to take a closed score back, on the screen: of this lesson only (what one student wrote is not for the next) */
-  private offer: number | null = null;
 
   /** The next page, or the one before. (Both read, and both turn it at its last bar: one page, not two.) */
   turn(by: 1 | -1): void {
@@ -451,12 +439,14 @@ export class Score {
     if (was && was.id !== s.id) {
       // another score: the one here (and its ink) is over
       const had = this.files.has(was.id);
+      const before = this.asItIs(was);
       this.resetInk();
       this.files.want(s.id);
-      if (!s.id && had) {
-        const name = this.state.nameOf(s.by) || this.state.nameOf(from);
-        this.host.note(t('{name} closed the score', { name }));
-      }
+      const name = this.state.nameOf(s.by) || this.state.nameOf(from);
+      const written = !!before?.ink.length;
+      if (written) this.offerBack(before, name);
+      // (whoever may have it back is told by that message)
+      if (!s.id && had) this.host.note(t('{name} closed the score', { name }), written && this.canControl);
       for (const a of this.ahead.splice(0)) if (a.msg.score === s.id) this.onInk(a.from, a.msg);
     }
     this.files.told(from, typeof msg.id === 'string' ? msg.id : null, msg.has === true);
@@ -559,7 +549,5 @@ export class Score {
     this.resetInk();
     this.ahead = [];
     this.state.clear();
-    if (this.offer !== null) dismiss(this.offer);
-    this.offer = null;
   }
 }

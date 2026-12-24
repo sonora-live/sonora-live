@@ -20,7 +20,7 @@ const page = computed(() => {
   const denied = session.denied.value;
   if (denied) return denied === 'version' ? t('A newer version is in use') : t('This lesson is full');
   if (session.roomPhase.value === 'joining') return t('Joining {code}…', { code: prettyCode(session.code.value) });
-  return session.peers.value.length ? '' : t("You're in. Waiting for others…");
+  return session.alone.value ? t("You're in. Waiting for others…") : '';
 });
 
 export function Spoken() {

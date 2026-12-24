@@ -214,10 +214,19 @@ export class BackingTrack {
     this.files.share();
   }
 
-  /** Take the track away, for everyone. */
+  /** Take the track away, for everyone. (With one press, and its speed, key and loop with it: it can be had back as it
+   * was, where it was.) */
   remove(): void {
-    if (!this.state.change({ ...noTrack(), ref: this.host.selfId() })) return;
+    const { ver: _, by: _by, run: _run, ...was } = { ...this.shared.peek(), ...this.here() };
+    const file = this.files.file.peek();
+    if (!was.id || !this.state.change({ ...noTrack(), ref: this.host.selfId() })) return;
     this.files.want(null);
+    this.state.offerBack(was.id, t('The track was removed'), () => {
+      if (file?.id === was.id) this.files.give(file);
+      else this.files.want(was.id);
+      this.state.change({ ...was, playing: false, countIn: null, anchor: performance.now() });
+      this.files.shareBack();
+    });
   }
 
   /** The button, and Space: Play, or Pause. */
@@ -372,7 +381,12 @@ export class BackingTrack {
     }
     this.files.told(from, typeof msg.id === 'string' ? msg.id : null, msg.has === true);
     if (was) return this.reconcile();
-    if (!aloneHere(this.timeline(s), this.state.theirs(from, msg))) return;
+    const theirs = this.state.theirs(from, msg);
+    // It does not open here (or is still on its way): this side cannot know when it ends. The others say so (of the same
+    // version: pressing Pause makes another one). Without that it would play here for ever, and the metronome with it.
+    if (s.playing && !this.files.doc.peek() && theirs && !theirs.playing)
+      return this.state.settle({ playing: false, pos: theirs.pos, anchor: performance.now() });
+    if (!aloneHere(this.timeline(s), theirs)) return;
     this.state.settle({ playing: false, pos: this.duration.peek(), anchor: performance.now() });
     this.reconcile();
   }
@@ -437,7 +451,8 @@ export class BackingTrack {
     const { owner } = this.shared.peek();
     const name = this.state.nameOf(owner || from);
     if (!name) return;
-    this.host.note(t('{name} shared a backing track: {file}', { name, file: f.name }));
+    // (once it opened, or did not, a message says that it is there)
+    this.host.note(t('{name} shared a backing track: {file}', { name, file: f.name }), true);
     this.from = { id: f.id, name };
   }
 

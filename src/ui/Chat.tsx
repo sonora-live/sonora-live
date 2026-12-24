@@ -6,9 +6,9 @@ import type { ComponentChildren } from 'preact';
 import { SideHead } from './SoundPanel.tsx';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { find as findLinks } from 'linkifyjs';
-import { Download, FileMusic, FileText, Lock, Paperclip, SendHorizontal, Smile } from 'lucide-preact';
+import { Download, FileMusic, FileText, Lock, Paperclip, SendHorizontal, Smile, X } from 'lucide-preact';
 import { session, roleLabel } from '../app/session.ts';
-import { emojiOnly, type ChatMessage } from '../app/chat.ts';
+import { emojiOnly, REACTIONS, type ChatMessage } from '../app/chat.ts';
 import { clock, lang, t, tn } from '../app/i18n.ts';
 import { isEnter, size } from './common.tsx';
 import { emojiData, pickerWords } from './emoji.ts';
@@ -16,8 +16,6 @@ import { isWords } from './drop.ts';
 import { draft, keepPanel, takesWriting } from './state.ts';
 
 /** quick reactions: they float over the video for everyone */
-const REACTIONS = ['👏', '👍', '❤️', '🎵', '😂', '🔥', '🙌', '🤔'];
-
 function Linkified({ text }: { text: string }) {
   const links = findLinks(text, 'url');
   if (!links.length) return <>{text}</>;
@@ -81,18 +79,36 @@ function FileBubble({ m }: { m: ChatMessage }) {
           </div>
         )}
       </span>
-      {f.url && <Download size={18} color="var(--muted)" />}
     </>
   );
+  const opens = {
+    href: f.url ?? undefined,
+    target: '_blank',
+    rel: 'noopener',
+    download: f.mime === 'application/pdf' ? undefined : f.name,
+  };
+  // (the wrong one, from a folder of private pictures: it is the last moment to say so)
+  if (m.mine && (f.state === 'waiting' || f.state === 'moving'))
+    return (
+      <div class="file-card">
+        <a class="file-open" {...opens}>
+          {body}
+        </a>
+        <button
+          class="icon-btn"
+          title={t('Do not send it')}
+          aria-label={t('Do not send it')}
+          onClick={() => session.stopFile(f.id)}
+          data-testid="file-stop"
+        >
+          <X />
+        </button>
+      </div>
+    );
   return f.url ? (
-    <a
-      class="file-card"
-      href={f.url}
-      target="_blank"
-      rel="noopener"
-      download={f.mime === 'application/pdf' ? undefined : f.name}
-    >
+    <a class="file-card" {...opens}>
       {body}
+      <Download size={18} color="var(--muted)" />
     </a>
   ) : (
     <div class="file-card">{body}</div>

@@ -26,7 +26,7 @@
 import { signal, type Signal } from '@preact/signals';
 import { timelinePos, type Timeline } from '../media/backing-core.ts';
 import { t } from './i18n.ts';
-import { toast } from './notify.ts';
+import { offerUndo, toast } from './notify.ts';
 import type { PeerView } from './participants.ts';
 
 /** What the shared tools need of the lesson (the session in the app). */
@@ -37,8 +37,8 @@ export interface ToolHost {
   peers(): PeerView[];
   /** a control message to everyone, or to one person */
   send(msg: Record<string, unknown>, to?: string): void;
-  /** a line in the chat */
-  note(text: string): void;
+  /** a line in the chat, and said to whoever does not see the screen (`shown`: not said, a message on it says the same) */
+  note(text: string, shown?: boolean): void;
   /** `id` may change the shared tools (not when the host holds them) */
   mayControl(id: string): boolean;
   /** the name of who holds them */
@@ -70,6 +70,8 @@ export class SharedState<T extends object> {
   private reportedAt = 0;
   /** the last press of someone else, when it arrived, and how many of them in a row have not been made here as well */
   private press = { way: 0, at: -Infinity, n: 0 };
+  /** what was taken away last, and may be wanted back (its id), and what withdraws the offer */
+  private away: { id: string; withdraw: () => void } | null = null;
 
   constructor(
     private host: ToolHost,
@@ -105,9 +107,28 @@ export class SharedState<T extends object> {
     if (!this.canControl) return false;
     this.highest = Math.max(this.highest, this.now.peek().ver) + 1;
     this.run ||= Date.now();
-    this.now.value = { ...this.now.peek(), ...patch, ver: this.highest, by: this.host.selfId(), run: this.run };
+    this.set({ ...this.now.peek(), ...patch, ver: this.highest, by: this.host.selfId(), run: this.run });
     this.tell();
     return true;
+  }
+
+  /** Somebody took away `id` (the score, the track): whoever may change the tool can have it back for a moment, unless
+   * somebody else was faster. (Not in the next lesson: what one student wrote is not for the other.) */
+  offerBack(id: string, title: string, back: () => void): void {
+    if (!this.canControl) return;
+    this.away?.withdraw();
+    this.away = { id, withdraw: offerUndo(title, () => this.canControl && back()) };
+  }
+
+  /** It is back, or the lesson is over. */
+  private withdraw(): void {
+    this.away?.withdraw();
+    this.away = null;
+  }
+
+  private set(now: T & Stamp): void {
+    this.now.value = now;
+    if (this.away && (now as { id?: string | null }).id === this.away.id) this.withdraw();
   }
 
   /** What follows from it by itself, the same on every side. */
@@ -145,7 +166,7 @@ export class SharedState<T extends object> {
     if (!next) return null;
     const way = by !== this.host.selfId() ? this.kind.way(cur, next) : 0;
     if (way) this.press = { way, at: performance.now(), n: this.lately(way) ? this.press.n + 1 : 1 };
-    this.now.value = { ...next, ver, by, run };
+    this.set({ ...next, ver, by, run });
     return cur;
   }
 
@@ -170,6 +191,7 @@ export class SharedState<T extends object> {
   }
 
   clear(): void {
+    this.withdraw();
     this.highest = 0;
     this.run = 0;
     this.now.value = { ...this.kind.nothing(), ver: 0, by: '' };
