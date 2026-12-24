@@ -827,6 +827,30 @@ test('a large photo comes in the chat, its size known before all of it is here: 
     await expect.poll(end).toBeLessThan(2);
     await chat('add', { id: 'm2', kind: 'text', text: 'Bar 9, look' });
     await expect(p.locator('.chat-list .msg').last()).toBeInViewport({ ratio: 1 });
+    // (the card gone, and the photo's size known before the next frame)
+    await chat('add', { id: 'm3', kind: 'file', file: { ...file, id: 'second', state: 'moving' } });
+    await expect.poll(end).toBeLessThan(2);
+    const kept = () =>
+      p.evaluate(async () => {
+        const { chat } = (window as unknown as { sonora: { chat: Chat } }).sonora;
+        const list = document.querySelector('.chat-list')!;
+        chat.updateFile('second', { state: 'done', url: 'data:,' });
+        while (list.querySelectorAll('.file-img').length < 2) await Promise.resolve();
+        void list.scrollHeight;
+        list.querySelectorAll<HTMLElement>('.file-img')[1].style.cssText = 'height: 240px; width: 180px';
+      });
+    await kept();
+    await p.waitForTimeout(300);
+    expect(await end()).toBeLessThan(2);
+    // (whoever reads further up is left there)
+    await p.locator('.chat-list').evaluate((el) => (el.scrollTop -= 300));
+    await p.waitForTimeout(200);
+    await p
+      .locator('.file-img')
+      .last()
+      .evaluate((el) => (el.style.height = '400px'));
+    await p.waitForTimeout(200);
+    expect(await end()).toBeGreaterThan(300);
   } finally {
     server.close();
     server.closeAllConnections();

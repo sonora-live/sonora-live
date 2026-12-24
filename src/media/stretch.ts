@@ -74,10 +74,10 @@ function stereo(b: AudioBuffer): AudioBuffer | Promise<AudioBuffer> {
   const mix = new OfflineAudioContext(2, b.length, b.sampleRate);
   const src = mix.createBufferSource();
   const places = AS_FIVE_ONE[b.numberOfChannels];
-  if (places) {
-    src.buffer = mix.createBuffer(6, b.length, b.sampleRate);
-    places.forEach((to, from) => src.buffer!.copyToChannel(b.getChannelData(from), to));
-  } else src.buffer = b;
+  const whole = places ? mix.createBuffer(6, b.length, b.sampleRate) : b;
+  // (filled before it is given to the source: Firefox takes what is in it then)
+  places?.forEach((to, from) => whole.copyToChannel(b.getChannelData(from), to));
+  src.buffer = whole;
   src.connect(mix.destination);
   src.start();
   return mix.startRendering();

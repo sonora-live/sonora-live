@@ -177,11 +177,11 @@ function Messages({ stick }: { stick: { current: boolean } }) {
     // (from here on: whether the browser has moved it since, or a person, is judged by this)
     at.current = el.scrollTop;
   };
-  useLayoutEffect(() => {
-    toEnd();
-    chat.markRead();
-    // (the number of messages stands still at the most that are kept)
-  }, [messages.length, messages.at(-1)?.id]);
+  // After every drawing, before the browser tells of the move it makes itself when something gets lower (a file's card is
+  // a photo now, without its height yet): told later, with the photo's height known, it would look like a person's.
+  useLayoutEffect(toEnd);
+  // (the number of messages stands still at the most that are kept)
+  useLayoutEffect(() => chat.markRead(), [messages.length, messages.at(-1)?.id]);
   // A phone's keyboard comes up, one writes several lines: less room, and the last ones, which one answers, stay in sight.
   // Or what is in it gets higher: a photo has its height only once some of it is here, and would push itself, and what
   // follows, out of sight.
