@@ -12,9 +12,9 @@ type Phase =
   | { k: 'idle' }
   /** `again`: nothing was heard before (what it said then stays while one tries once more) */
   | { k: 'running'; mode: 'detect' | 'headphones'; again?: boolean }
-  | { k: 'speakers'; ms: number | null; extra: number | null }
+  | { k: 'speakers'; ms: number | null }
   | { k: 'headphones' }
-  | { k: 'measured'; ms: number | null; extra: number | null }
+  | { k: 'measured'; extra: number | null }
   | { k: 'unheard' }
   | { k: 'unsure' }
   | { k: 'failed'; why: 'microphone' | 'sound' };
@@ -29,7 +29,8 @@ export function SoundCheckButton({ compact = false }: { compact?: boolean } = {}
     setPhase({ k: 'running', mode, again: phase.k === 'unheard' });
     try {
       const r = await session.soundCheck(mode);
-      if (r.heard) setPhase({ k: mode === 'detect' ? 'speakers' : 'measured', ms: r.roundTripMs, extra: r.extraMs });
+      if (r.heard)
+        setPhase(mode === 'detect' ? { k: 'speakers', ms: r.roundTripMs } : { k: 'measured', extra: r.extraMs });
       // (an earcup held loosely is heard once, or not: closer, then)
       else if (mode === 'headphones') setPhase({ k: 'unheard' });
       else setPhase({ k: r.unsure ? 'unsure' : 'headphones' });

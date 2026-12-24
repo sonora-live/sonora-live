@@ -2,7 +2,7 @@
 // moment someone else is there, or how long is left of a 30, 45, 60 or 90 minute lesson, with a soft chime five
 // minutes before the end and at the end. In the top bar; a tap changes it.
 
-import { effect } from '@preact/signals';
+import { computed, effect } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import { Timer as TimerIcon } from 'lucide-preact';
 import { session } from '../app/session.ts';
@@ -17,8 +17,9 @@ export const LENGTHS = [0, 30, 45, 60, 90] as const;
 export type LessonLength = (typeof LENGTHS)[number];
 
 // put away from its own menu: that goes with it
+const shown = computed(() => settings.value.timer.on);
 effect(() => {
-  if (!settings.value.timer.on && menu.peek() === 'timer') menu.value = null;
+  if (!shown.value && menu.peek() === 'timer') menu.value = null;
 });
 
 const fmt = (ms: number) => {

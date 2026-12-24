@@ -5,6 +5,7 @@
 import { useEffect } from 'preact/hooks';
 import { Keyboard } from 'lucide-preact';
 import { session } from '../app/session.ts';
+import { say } from '../app/notify.ts';
 import { settings } from '../app/settings.ts';
 import { t } from '../app/i18n.ts';
 import { Sheet } from './common.tsx';
@@ -106,10 +107,14 @@ export function handleKey(e: KeyboardEvent): boolean {
   const letter = letterOf(e);
   switch (letter || e.code) {
     case 'm':
-      void turnMicrophone(!media.micLive.peek());
+      // (no button was pressed whose name would tell)
+      void turnMicrophone(!media.micLive.peek()).then(() =>
+        say(media.micLive.peek() ? t('Microphone on') : t('Microphone off')),
+      );
       return true;
     case 'v': {
       turnCamera(!media.camOn.peek());
+      say(media.camOn.peek() ? t('Camera on') : t('Camera off'));
       return true;
     }
     case 'c':

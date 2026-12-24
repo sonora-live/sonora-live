@@ -97,7 +97,7 @@ export function patchHead(head: Uint8Array, durationMs: number): { bytes: Uint8A
   let scale = 1_000_000;
   let dur: El | null = null;
   const children: Uint8Array[] = [];
-  for (let c = info.data; c < info.data + info.size; ) {
+  for (let c = info.data; c < info.data + info.size;) {
     const el = readEl(head, c);
     if (!el || el.size === null) return null;
     const end = el.data + el.size;

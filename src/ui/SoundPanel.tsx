@@ -202,7 +202,7 @@ function Card({ peer }: { peer: PeerView | null }) {
   const delay = me ? 0 : session.midi.delayOf(peer.id);
   const st = me ? null : peer.stats;
   return (
-    <section class="sp-card" data-testid={me ? 'sp-me' : 'sp-peer'} data-peer={peer?.id}>
+    <section class="sp-card" aria-label={name} data-testid={me ? 'sp-me' : 'sp-peer'} data-peer={peer?.id}>
       <header>
         <span class="sp-avatar" data-role={me ? 'self' : peer.info.role}>
           {initials(me ? session.self.value.name : peer.info.name)}

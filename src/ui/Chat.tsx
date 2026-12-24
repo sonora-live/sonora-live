@@ -58,17 +58,22 @@ function FileBubble({ m }: { m: ChatMessage }) {
         <div class="fsub">
           {size(f.size)}
           {' · '}
-          {f.state === 'waiting'
-            ? t('sent as soon as someone joins')
-            : f.state === 'moving'
-              ? `${Math.round(f.progress * 100)}%`
-              : f.state === 'failed'
-                ? m.mine
-                  ? t('not sent')
-                  : t('incomplete')
-                : m.mine
-                  ? t('sent')
-                  : t('tap to open')}
+          {f.state === 'waiting' ? (
+            t('sent as soon as someone joins')
+          ) : f.state === 'moving' ? (
+            // (a line that is read as it changes: not at every percent)
+            <span aria-hidden="true">{Math.round(f.progress * 100)}%</span>
+          ) : f.state === 'failed' ? (
+            m.mine ? (
+              t('not sent')
+            ) : (
+              t('incomplete')
+            )
+          ) : m.mine ? (
+            t('sent')
+          ) : (
+            t('tap to open')
+          )}
         </div>
         {f.state === 'moving' && (
           <div class="progress">
@@ -138,7 +143,13 @@ function EmojiPicker(props: { onPick: (e: string) => void; onClose: () => void; 
 function Message({ m, first }: { m: ChatMessage; first: boolean }) {
   // (read here so that a message without a single word of ours follows the language too: see the top)
   void lang.value;
-  if (m.kind === 'system') return <div class="msg-sys">{m.text}</div>;
+  // (said by a toast or by `Spoken`, whether the chat is open or not: not here again)
+  if (m.kind === 'system')
+    return (
+      <div class="msg-sys" aria-live="off">
+        {m.text}
+      </div>
+    );
   const big = m.kind === 'text' && emojiOnly(m.text ?? '');
   return (
     <div
@@ -246,7 +257,7 @@ function Messages({ stick }: { stick: { current: boolean } }) {
 function Typing() {
   const names = session.chat.typing.value.filter((x) => x.until > Date.now()).map((x) => x.name);
   return (
-    <div class="typing" aria-live="polite">
+    <div class="typing">
       {names.length > 0 && (
         <>
           <span class="dots">

@@ -22,9 +22,7 @@
   --gold-ink: #231703;
   --gold-soft: rgba(245, 181, 68, 0.14);
   --jade: #52d6b4;
-  --jade-soft: rgba(82, 214, 180, 0.14);
   --lilac: #ab9dff;
-  --lilac-soft: rgba(171, 157, 255, 0.15);
   --red: #ff5d55;
   --red-soft: rgba(255, 93, 85, 0.14);
   --green: #44d17f;
@@ -1267,7 +1265,6 @@ a {
   grid-template-columns: 1fr 1fr;
 }
 
-.tiles.n3,
 .tiles.n4 {
   grid-template-columns: 1fr 1fr;
   grid-template-rows: 1fr 1fr;
@@ -1838,6 +1835,11 @@ a {
   z-index: 30;
 }
 
+/* a button of the bar, with the menu that hangs from it */
+.ctl-wrap {
+  position: relative;
+}
+
 .controls-row {
   display: flex;
   align-items: center;
@@ -2017,6 +2019,11 @@ a {
     min-width: 12cqi;
   }
 
+  /* what opens here hangs from the bar, not from its button (.controls .menu, below) */
+  .ctl-wrap {
+    position: static;
+  }
+
   /* beside the icon, on a button hardly wider than it */
   .mic-level {
     left: calc(50% + 12px);
@@ -2028,6 +2035,22 @@ a {
 
   .ctl .led {
     right: max(2px, calc(50% - 16px));
+  }
+}
+
+/* a page enlarged on a phone, to twice its size: no word fits under seven of them (they keep them for a screen reader) */
+@container controls (width < 290px) {
+  .ctl,
+  .ctl.leave {
+    min-width: 12cqi;
+  }
+
+  .ctl > span:not([class]) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 
@@ -2059,6 +2082,10 @@ a {
 
     .ctl.leave {
       min-width: 12vw;
+    }
+
+    .ctl-wrap {
+      position: static;
     }
 
     .ctl .lbl-long {
@@ -2176,7 +2203,14 @@ a {
   padding: 0 18px;
   border-bottom: 1px solid var(--line);
   overflow-x: auto;
-  scrollbar-width: none;
+  scrollbar-width: thin;
+}
+
+/* (a finger needs no bar to move a row; a mouse has no other way to its end) */
+@media (pointer: coarse) {
+  .sheet-tabs {
+    scrollbar-width: none;
+  }
 }
 
 .sheet-tabs button {
@@ -2434,15 +2468,39 @@ a {
   animation-name: rise-end;
 }
 
+.menu.at-end {
+  min-width: 220px;
+}
+
 .more-wrap .menu {
   right: -60px;
 }
 
+/* On a phone they hang from the bar, beside its end: within it however narrow it is. (A page enlarged to twice its size
+   is 200 px wide there, and a menu that sticks out of the page is closed: see `turned` in Room.tsx.) */
 @container controls (width < 440px) {
-  .more-wrap .menu {
-    right: -44px;
-    min-width: min(250px, calc(100cqi - 56px));
-    max-width: calc(100cqi - 56px);
+  .controls .menu {
+    left: auto;
+    right: 8px;
+    bottom: calc(100% + 2px);
+    min-width: min(250px, calc(100cqi - 16px));
+    max-width: calc(100cqi - 16px);
+    transform: none;
+    animation-name: rise-end;
+  }
+}
+
+@supports not (container-type: inline-size) {
+  @media (max-width: 640px) {
+    .controls .menu {
+      left: auto;
+      right: 8px;
+      bottom: calc(100% + 2px);
+      min-width: min(250px, calc(100vw - 16px));
+      max-width: calc(100vw - 16px);
+      transform: none;
+      animation-name: rise-end;
+    }
   }
 }
 
@@ -4065,12 +4123,19 @@ emoji-picker {
   .score-bar {
     flex-wrap: nowrap;
     overflow-x: auto;
-    scrollbar-width: none;
+    scrollbar-width: thin;
     justify-content: flex-start;
   }
 
-  .score-bar::-webkit-scrollbar {
-    display: none;
+  /* (a finger needs no bar to move it; a mouse has no other way to its end: a laptop, its page enlarged) */
+  @media (pointer: coarse) {
+    .score-bar {
+      scrollbar-width: none;
+    }
+
+    .score-bar::-webkit-scrollbar {
+      display: none;
+    }
   }
 
   .score-group {
@@ -4572,6 +4637,7 @@ kbd {
   width: min(340px, calc(100vw - 24px));
   padding: 14px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 
@@ -4597,6 +4663,9 @@ kbd {
 
 .rec-start {
   justify-content: center;
+  height: auto;
+  min-height: 44px;
+  white-space: normal;
 }
 
 .rec-start svg {
@@ -5582,6 +5651,12 @@ button.chip-btn {
 
 /* A contrast theme of the system (Windows) takes the colours away, and with them what is on and what is off. */
 @media (forced-colors: active) {
+  /* (without an edge, one that is off is not there at all) */
+  .sp-switch {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+
   [aria-pressed='true'],
   [aria-checked='true'],
   [aria-selected='true'] {
@@ -5595,11 +5670,35 @@ button.chip-btn {
   .mic-level,
   .mic-level i,
   .led,
-  .swatch,
-  .switch::after,
-  .sp-switch::after {
+  .swatch {
     forced-color-adjust: none;
   }
+
+  /* in the theme's own colours: white on white in a light one, otherwise */
+  .switch[aria-checked]::after,
+  .sp-switch::after,
+  .tuner-needle {
+    background: ButtonText;
+  }
+
+  .beat.lit,
+  .tuner-needle.in {
+    background: Highlight;
+  }
+
+  .tuner-zone {
+    background: GrayText;
+  }
+}
+
+/* said by a screen reader, and seen by nobody (Spoken.tsx) */
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* Colours are not mixed by every browser (Safari has it since 16.2, Chrome since 111), and one that cannot leaves the

@@ -394,7 +394,7 @@ describe('snapshots', () => {
     for (const p of r.take()) r.receiver.receive(p);
     r.advance(300);
     r.sender.push(on(60));
-    const [late] = r.take(); // on its way for long
+    const late = r.take().at(-1)!; // on its way for long (before it: the first note, said again)
     r.sender.push(off(60));
     r.advance(35);
     r.take(); // the release, and its repetition: lost
@@ -402,6 +402,18 @@ describe('snapshots', () => {
     for (const p of r.take()) r.receiver.receive(p);
     r.receiver.receive(late);
     expect(r.receiver.state.held(0)).toEqual([64]);
+  });
+
+  it('a chord held is not cut by an older picture of it that comes late', () => {
+    const r = rig();
+    r.sender.push(on(60));
+    for (const p of r.take()) r.receiver.receive(p);
+    r.advance(1100);
+    const late = r.take().at(-1)!; // what is held, sent before the next note, and on its way for long
+    r.sender.push(on(64));
+    for (const p of r.take()) r.receiver.receive(p);
+    r.receiver.receive(late);
+    expect(r.receiver.state.held(0)).toEqual([60, 64]);
   });
 
   it('the network gone while the last chord is released: it ends once the network is back', () => {

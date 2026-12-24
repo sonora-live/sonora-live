@@ -3,7 +3,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import { closeAll, media } from './media.ts';
-import { enter, Q } from './people.ts';
+import { codeOf, connected, enter, person, Q } from './people.ts';
 
 test.afterEach(closeAll);
 
@@ -45,7 +45,23 @@ test('the browser translates the page: the buttons still say what is so, and the
   await p.getByTestId('btn-music').click();
   await expect(p.getByTestId('chip-score')).toHaveCount(0);
   await p.getByTestId('btn-leave').click();
-  await expect(p.getByText('You left the lesson')).toBeVisible();
+  await expect(p.getByRole('heading', { name: 'You left the lesson' })).toBeVisible();
+});
+
+test('on a translated page, what was said and is so no longer goes away', async ({ browser }) => {
+  const teacher = await person(browser, 'Clara', 'teacher');
+  await enter(teacher);
+  const student = await person(browser, 'Leo', 'student', await codeOf(teacher));
+  await enter(student);
+  await connected(teacher, 1);
+  const tile = teacher.getByTestId('tile');
+  await expect(tile.locator('[data-latency]')).toBeVisible();
+  await expect(tile.locator('video')).toBeVisible();
+  await translate(teacher);
+  await expect(tile).toContainText('MS');
+  await student.getByTestId('btn-cam').click();
+  // (the delay of the sound was in the place where this is said now)
+  await expect(tile.locator('.tile-center')).toHaveText(/^L\s*Camera off$/);
 });
 
 /** The page's styles as Safari 15 reads them: without container queries and mixed colours. */

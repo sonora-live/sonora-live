@@ -368,6 +368,7 @@ export function MidiSheet() {
                 value={s.pianoVolume}
                 onInput={(e) => updateMidi({ pianoVolume: Number((e.currentTarget as HTMLInputElement).value) })}
                 aria-label={t('Built-in piano volume')}
+                aria-valuetext={`${Math.round(s.pianoVolume * 100)}%`}
               />
             </div>
             {total > 0 && loaded < total && (

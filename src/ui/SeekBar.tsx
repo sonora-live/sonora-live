@@ -2,6 +2,7 @@
 // finger is, whatever plays on meanwhile; let go, everyone moves there, once.
 
 import { useRef, useState } from 'preact/hooks';
+import { clockOf } from '../media/backing-core.ts';
 
 export function SeekBar(props: {
   value: number;
@@ -35,6 +36,7 @@ export function SeekBar(props: {
       value={wanted.current ?? props.value}
       disabled={props.disabled}
       aria-label={props.label}
+      aria-valuetext={clockOf(wanted.current ?? props.value)}
       onInput={(e) => set(Number((e.currentTarget as HTMLInputElement).value))}
       onChange={(e) => {
         wanted.current = Number((e.currentTarget as HTMLInputElement).value);

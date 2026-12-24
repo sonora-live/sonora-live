@@ -1,0 +1,7 @@
+# laid out by hand, or made by a program
+README.md
+index.html
+public/
+third_party/
+dist/
+package-lock.json

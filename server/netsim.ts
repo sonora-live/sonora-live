@@ -10,7 +10,7 @@
 // network queue does). The password is always `sim` (browsers check the relay's answers are signed with it);
 // nothing else is checked: it is a test tool, listening on loopback by default.
 //
-//   node server/netsim.ts [port]       or, in tests, startNetsim() (tests/e2e/netsim.ts)
+//   node server/netsim.ts [port]       or, in tests, startNetsim() (tests/e2e/sim.ts)
 //
 // Then in the app: Settings → Connection → TURN `turn:127.0.0.1:3479`, username `sim-100-100`, password `sim`, and
 // open the page with `?nodirect`.
@@ -100,7 +100,7 @@ function parse(b: Buffer): Msg | null {
   const method = (type & 0x000f) | ((type & 0x00e0) >> 1) | ((type & 0x3e00) >> 2);
   const cls = type & 0x0110;
   const attrs: Attr[] = [];
-  for (let o = 20; o + 4 <= 20 + len; ) {
+  for (let o = 20; o + 4 <= 20 + len;) {
     const t = b.readUInt16BE(o);
     const l = b.readUInt16BE(o + 2);
     attrs.push({ type: t, value: b.subarray(o + 4, o + 4 + l) });
@@ -200,24 +200,21 @@ interface Allocation {
   key: Buffer;
   channels: Map<number, string>;
   byPeer: Map<string, number>;
-  expires: number;
 }
+
+/** how long a capped link's router holds packets before it drops new ones (ms) */
+const QUEUE_MS = 250;
 
 /**
  * Packets on one direction of one link: delayed, jittered, some lost, and always in order (as a network queue:
  * reordering would make TCP-like transports, SCTP included, take it for loss and slow down). One timer per lane:
  * separate timers would fire out of order (they round to whole milliseconds).
  */
-/** how long a capped link's router holds packets before it drops new ones (ms) */
-const QUEUE_MS = 250;
-
 class Lane {
   private queue: { at: number; fn: () => void }[] = [];
   private last = 0;
   /** a capped link is sending until then (ms) */
   private busy = 0;
-  /** packets dropped because the link's queue was full */
-  dropped = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private delay: () => number;
   private jitter: () => number;
@@ -238,10 +235,7 @@ class Lane {
     if (rate > 0 && bytes > 0) {
       // the link sends one packet after another at its rate; a router holds a quarter second, then drops
       const start = Math.max(now, this.busy);
-      if (start - now > QUEUE_MS) {
-        this.dropped++;
-        return;
-      }
+      if (start - now > QUEUE_MS) return;
       this.busy = start + ((bytes + 28) * 8) / rate;
       leaves = this.busy;
     }
@@ -424,7 +418,6 @@ export function startNetsim(port = 3479, host = '127.0.0.1'): Promise<Netsim> {
             key: clientKey,
             channels: new Map(),
             byPeer: new Map(),
-            expires: Date.now() + 600_000,
           };
           allocs.set(keyOf(r), alloc);
           relay.on('message', (data, from) => fromRelay(alloc, data, from));
@@ -445,7 +438,7 @@ export function startNetsim(port = 3479, host = '127.0.0.1'): Promise<Netsim> {
         if (a && life === 0) {
           a.relay.close();
           allocs.delete(keyOf(r));
-        } else if (a) a.expires = Date.now() + life * 1000;
+        }
         reply(C.Success, [{ type: A.Lifetime, value: u32(life) }], clientKey);
         return;
       }

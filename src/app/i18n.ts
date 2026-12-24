@@ -3,7 +3,7 @@
 // gettext does), so the code stays readable; a unit test checks that every string the code passes to t() or tn() has
 // its translation in each language. Only the language in use is loaded (main.tsx waits for it before the first paint).
 
-import { effect, signal } from '@preact/signals';
+import { computed, effect, signal } from '@preact/signals';
 import { settings } from './settings.ts';
 
 export type Lang = 'en' | 'fr' | 'es' | 'de' | 'it' | 'pt';
@@ -77,8 +77,9 @@ export const lang = signal<Lang>(resolve(settings.peek().language));
 /** The language in use, loaded: what the first paint waits for. */
 export const langReady: Promise<void> = loadLang(lang.peek());
 
+const chosen = computed(() => settings.value.language);
 effect(() => {
-  lang.value = resolve(settings.value.language);
+  lang.value = resolve(chosen.value);
 });
 
 effect(() => {

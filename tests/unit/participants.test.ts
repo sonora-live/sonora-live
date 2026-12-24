@@ -10,6 +10,7 @@ import {
   type Departure,
   type LinkLike,
   type PeerView,
+  validState,
   type RemoteState,
 } from '../../src/app/participants.ts';
 import type { SignalData } from '../../src/net/peer.ts';
@@ -55,7 +56,6 @@ const STATE: RemoteState = {
   sound: 'pure',
   stereo: true,
   midi: { device: '', sending: false, receiving: true },
-  away: false,
 };
 
 const info = (id: string, name = id): MemberInfo => ({ id, name, role: 'player', since: 1 });
@@ -679,5 +679,25 @@ describe('the people in a lesson', () => {
     await p;
     expect(l.closed).toBe(true);
     expect(slow.links()).toEqual([]);
+  });
+});
+
+describe('what someone says of themselves', () => {
+  it('is checked before anything is made of it', () => {
+    expect(validState(undefined)).toBeNull();
+    expect(validState('here')).toBeNull();
+    expect(validState({ ...STATE })).toMatchObject(STATE);
+    // (a page that says nothing of its instrument, or nonsense)
+    for (const midi of [undefined, null, 'piano', { device: { a: 1 }, sending: 'yes' }])
+      expect(validState({ ...STATE, midi })!.midi).toMatchObject({ device: '', sending: false });
+    const odd = validState({
+      ...STATE,
+      sendMs: 1e300,
+      hearExtra: '40',
+      cannotOpen: 'all',
+      midi: { device: 'x'.repeat(1e5) },
+    })!;
+    expect([odd.sendMs, odd.hearExtra, odd.cannotOpen]).toEqual([undefined, undefined, undefined]);
+    expect(odd.midi.device.length).toBeLessThan(100);
   });
 });

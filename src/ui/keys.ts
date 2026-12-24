@@ -47,7 +47,8 @@ export class LeftOver {
   private written: { field: Node; at: number } | null = null;
   private is: Event | null = null;
 
-  key(e: KeyboardEvent, on = pressedIn(e)): void {
+  key(e: KeyboardEvent): void {
+    const on = pressedIn(e);
     if (e.key === 'Enter' || e.key === 'Escape' || e.key === 'Tab') this.written = null;
     else if (typesText(on)) this.written = { field: on as Node, at: e.timeStamp };
     // (nothing else has the keys: whoever closed it themselves is on a button now)

@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Thank you! The more we know about **both sides** of the lesson, the faster it gets fixed.
-        Tip: add `?debug` to the address before the `#` (e.g. `https://mayerwin.github.io/sonora-live/?debug#K7Q2MX`),
+        Tip: add `?debug` to the address before the `#` (e.g. `https://sonora-live.github.io/?debug#K7Q2MX`),
         reproduce the problem, then copy the console lines starting with `[sonora]` (F12 → Console).
   - type: textarea
     id: what

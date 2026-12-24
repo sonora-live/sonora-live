@@ -35,6 +35,7 @@ export function RecChip() {
         class="rec-chip mine"
         onClick={() => void rec.stop()}
         disabled={st !== 'recording'}
+        aria-label={st === 'saving' ? undefined : t('Recording · {time}', { time: clock(rec.elapsed.value) })}
         title={t('Stop recording and save the file')}
         data-testid="rec-chip"
       >

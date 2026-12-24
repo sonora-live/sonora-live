@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectPitch, nearestNote, samplesAt, Steady } from '../../src/media/pitch.ts';
+import { detectPitch, nearestNote, SaidNote, samplesAt, Steady } from '../../src/media/pitch.ts';
 
 const rate = 48000;
 /** A tone with harmonics (like an instrument), `n` samples. */
@@ -73,5 +73,34 @@ describe('the tuner’s needle', () => {
     expect(s.hear(null, 400)).toBeNull();
     // the next note is not mixed with the one before
     expect(s.hear({ ...a, hz: 220 }, 480)).toBe(220);
+  });
+});
+
+describe('the tuner for whoever does not see it', () => {
+  /** what is said while these are shown, one every 80 ms: [ms, Hz (null: nothing)] */
+  const said = (...played: [number, number | null][]) => {
+    const s = new SaidNote();
+    const out: string[] = [];
+    let now = 0;
+    for (const [ms, hz] of played)
+      for (const end = now + ms; now < end; now += 80) {
+        const r = s.hear(hz === null ? null : nearestNote(hz), now);
+        if (r) out.push(`${r.midi} ${Math.round(r.cents)}`);
+      }
+    return out;
+  };
+
+  it('a string that is tuned: where it is, not at every move of the needle, and when it is right', () => {
+    expect(said([4000, 445])).toEqual(['69 20']);
+    expect(said([4000, 445], [3000, 443], [3000, 440])).toEqual(['69 20', '69 12', '69 0']);
+    // (a hand that shakes)
+    expect(
+      said([1000, 445], ...Array.from({ length: 40 }, (_, i): [number, number] => [160, 445 + (i % 2) * 0.5])),
+    ).toEqual(['69 20']);
+  });
+
+  it('a note passed over is not said; the same one played again is', () => {
+    expect(said([300, 440], [300, 494], [300, 523])).toEqual([]);
+    expect(said([1000, 440], [2000, null], [1000, 440])).toEqual(['69 0', '69 0']);
   });
 });

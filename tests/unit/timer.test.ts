@@ -15,7 +15,8 @@ const everySecond = (from: number, to: number) =>
 
 it('five minutes before the end, and at the end, once each', () => {
   expect(heard(45, everySecond(0, 60 * MIN))).toEqual(['soon 40', 'end 45']);
-  expect(heard(0, everySecond(0, 120 * MIN))).toEqual([]);
+  // (no length chosen; looked at from before it began)
+  expect(heard(0, everySecond(-1000, 120 * MIN))).toEqual([]);
 });
 
 it('a laptop that slept says what counts as it is opened, and nothing that is over', () => {

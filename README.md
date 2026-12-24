@@ -324,7 +324,8 @@ connection by themselves; a room that an outage cut in two halves becomes one ag
   detail.
 - **Recovery**: a dropped connection (Wi-Fi change, a laptop waking up) is restarted with an ICE restart instead of
   being rebuilt; signaling uses the direct channel when it works and the brokers otherwise.
-- Remote sound plays from a plain `<audio>` element: nothing between the network and your ears.
+- Remote sound plays from a plain `<audio>` element: nothing between the network and your ears (but for someone whose
+  background noise you chose to reduce).
 
 Measured by the browser tests over the network simulator (the numbers each run prints):
 
@@ -355,13 +356,13 @@ A reliable channel would hold every later note back while a lost packet is resen
 - every packet repeats the events of the last 250 ms, so a lost packet is repaired by the next one; the last packet of
   a phrase is sent twice;
 - events carry sequence numbers: applied once, in order, duplicates and stale ones dropped;
-- while keys or pedals are held (and twice after release), the sender sends a **snapshot** of held notes and pedal
+- while keys or pedals are held (and five more times after the last release, ever further apart), the sender sends a **snapshot** of held notes and pedal
   positions; the receiver releases whatever it holds that the snapshot does not. Whatever is lost, a note cannot hang;
 - a note recovered more than 400 ms late is skipped rather than played out of time (its release always goes through);
 - only notes, the three piano pedals, pitch bend and all-notes-off are forwarded: a program change or volume message
   from one piano never changes the other one's sound;
-- **loop prevention**: what is written to your instrument is remembered for 120 ms; the same message coming back from
-  its input (MIDI thru, "MIDI echo") is dropped.
+- **loop prevention**: what is written to your instrument is remembered for 120 ms (300 once the instrument has
+  shown that it does this); the same message coming back from its input (MIDI thru, "MIDI echo") is dropped.
 
 Bluetooth LE MIDI instruments are driven directly over Web Bluetooth (the MIDI service and characteristic of the
 MIDI Association's BLE-MIDI specification, with running status and timestamps), so they work without any system
@@ -480,13 +481,14 @@ the app (kept in your browser only).
 | [`src/net`](src/net) | MQTT client and relays, room rendezvous, WebRTC links, Opus tuning, ICE servers, room codes |
 | [`src/media`](src/media) | Camera, microphone and screen; sound modes; level meter |
 | [`src/midi`](src/midi) | MIDI wire protocol, Web MIDI and Bluetooth LE MIDI devices, echo filter, routing, built-in piano |
-| [`src/app`](src/app) | The session (everything above, wired together), chat, settings, notifications, installation, languages (`i18n.ts`, `fr.ts`) |
+| [`src/app`](src/app) | The session (everything above, wired together), chat, settings, notifications, installation, languages (`i18n.ts`, and one file for each: `fr.ts`, `es.ts`, `de.ts`, `it.ts`, `pt.ts`) |
 | [`src/ui`](src/ui) | The interface (Preact + signals): lobby, room, chat, keys, MIDI and settings sheets |
 | [`server/relay.ts`](server/relay.ts) | The local relay of the development server |
 | [`server/netsim.ts`](server/netsim.ts) | A network simulator for tests: a TURN relay that delays, jitters and drops each browser's packets |
 | [`public/piano`](public/piano) | The built-in piano's samples |
 | [`tests`](tests) | Unit tests (Vitest) and browser tests (Playwright) |
-| [`tools`](tools) | Build versioning (cache busting), icon and screenshot generation, brand sources |
+| [`tools`](tools) | Build versioning (cache busting), scores for older browsers (`pdf-older.ts`), icon and screenshot generation, the echo canceller's build and its judge (`build-aec.sh`, `aec-eval.mjs`), brand sources. The screenshots and the judge need `ffmpeg` |
+| [`public/emoji`](public/emoji) | The names of the emoji in each language, copied from `emoji-picker-element-data` (`<language>/cldr-native/data.json`; English and French: `emojibase`) |
 
 Built with [Vite](https://vite.dev), [TypeScript](https://www.typescriptlang.org), [Preact](https://preactjs.com) and
 [signals](https://preactjs.com/guide/v10/signals), [Workbox](https://developer.chrome.com/docs/workbox) through

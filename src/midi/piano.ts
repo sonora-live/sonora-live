@@ -518,12 +518,6 @@ export class Piano {
     if (player) this.pedals.delete(player);
     else this.pedals.clear();
   }
-
-  get latencyMs(): number {
-    const c = this.ctx as (AudioContext & { outputLatency?: number }) | null;
-    if (!c) return 0;
-    return Math.round(((c.baseLatency ?? 0) + (c.outputLatency ?? 0)) * 1000);
-  }
 }
 
 /** Decay time constant with the sustain pedal half down (21..63): the deeper, the longer. */

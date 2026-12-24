@@ -197,6 +197,8 @@ describe('a file received', () => {
     const { r, told, blob } = other(ch, { file: 1000, track: 1000, score: 1000 });
     r.data('clara', JSON.stringify(head(10)));
     for (let i = 0; i < 5; i++) r.data('clara', new ArrayBuffer(8));
+    const { coming } = r as unknown as { coming: Map<string, { chunks: ArrayBuffer[] }> };
+    expect(coming.get('clara')!.chunks.length).toBe(1);
     r.data('clara', JSON.stringify({ t: 'end', id: 'f1' }));
     expect(blob()).toBe(null);
     r.data('clara', JSON.stringify(head(1001, 'file', 'big')));

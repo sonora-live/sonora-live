@@ -120,7 +120,8 @@ export function Sheet(props: {
           </header>
           {props.tabs}
         </div>
-        <div class="sheet-body" ref={body} tabIndex={-1}>
+        {/* (it gets the focus: without a name of its own, all of its text would be read as one) */}
+        <div class="sheet-body" ref={body} tabIndex={-1} role="group" aria-label={props.label ?? props.title}>
           {props.children}
         </div>
       </section>
@@ -327,7 +328,7 @@ function ToastCard({ item }: { item: Toast }) {
     return () => clearTimeout(over);
   }, [item]);
   return (
-    <div class={`toast ${item.kind}`} role="status">
+    <div class={`toast ${item.kind}`}>
       <div class="t-ico">
         <Ico />
       </div>

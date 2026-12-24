@@ -77,9 +77,7 @@ const HOLDS_MS = 10_000;
  * of attempts at a broker the network blocks (a school's firewall).
  */
 type BrokerState =
-  | { at: 'trying' }
-  | { at: 'up'; since: number }
-  | { at: 'waiting'; timer: ReturnType<typeof setTimeout> };
+  { at: 'trying' } | { at: 'up'; since: number } | { at: 'waiting'; timer: ReturnType<typeof setTimeout> };
 
 interface Broker {
   client: MqttClient;
@@ -366,7 +364,8 @@ export class MemoryRelay implements Relay {
 }
 
 /** The relay for this page: `?relay=local` (development server), `?relay=public`, or the default. */
-export function createRelay(search = typeof location === 'undefined' ? '' : location.search): Relay {
+export function createRelay(): Relay {
+  const search = typeof location === 'undefined' ? '' : location.search;
   const want = new URLSearchParams(search).get('relay');
   if (want === 'local' || (!want && import.meta.env?.DEV)) return new LocalRelay();
   return new MqttRelay();

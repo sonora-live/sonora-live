@@ -78,9 +78,7 @@ export type CamState =
 
 /** The second picture this side sends. */
 export type ExtraState =
-  | { is: 'off' }
-  | { is: 'screen'; track: MediaStreamTrack }
-  | { is: 'camera'; track: MediaStreamTrack };
+  { is: 'off' } | { is: 'screen'; track: MediaStreamTrack } | { is: 'camera'; track: MediaStreamTrack };
 
 /**
  * Whoever opens the microphone here shares one capture, and one processing, with everyone who has it open: Chrome on
@@ -860,9 +858,8 @@ export class LocalMedia {
     );
   }
 
-  /** Share a screen or window (sheet music, a score editor) on the extra video slot. */
   /**
-   * Share a screen, a window or a tab, with its sound when the browser offers it (Chrome: a tab's sound, or the
+   * Share a screen, a window or a tab (sheet music, a score editor) on the extra video slot, with its sound when the browser offers it (Chrome: a tab's sound, or the
    * whole system's on Windows; the person ticks "Share audio"). The sound goes out on its own stereo channel, with
    * none of the microphone's processing. Here, a tab's own playback is silenced and the sound played through the
    * audio engine instead: the echo canceller then knows it, and on speakers it does not go out a second time

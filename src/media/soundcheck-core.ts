@@ -4,7 +4,10 @@
 // round trip, output plus input. Not found: headphones (nothing reaches the microphone).
 
 /** The sweep: 200 Hz to 8 kHz in 250 ms, faded in and out, at `rate` Hz. */
-export function makeSweep(rate: number, seconds = 0.25, f0 = 200, f1 = 8000): Float32Array {
+export function makeSweep(rate: number): Float32Array {
+  const seconds = 0.25;
+  const f0 = 200;
+  const f1 = 8000;
   const n = Math.floor(rate * seconds);
   const out = new Float32Array(n);
   const k = Math.log(f1 / f0);

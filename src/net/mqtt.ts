@@ -59,6 +59,8 @@ export function mqttParse(
   return buf.slice(pos);
 }
 
+/** a broker that has not answered by then is not there */
+const CONNECT_MS = 8000;
 const PING_EVERY_MS = 20_000;
 /** how long an answer to a keep-alive ping may take before the socket counts as dead */
 const PONG_TIMEOUT_MS = 10_000;
@@ -105,7 +107,7 @@ export class MqttClient {
     return this.connected && !!this.ws && this.ws.readyState === WebSocket.OPEN;
   }
 
-  connect(clientId: string, timeoutMs = 8000): Promise<void> {
+  connect(clientId: string): Promise<void> {
     if (this.pending) return this.pending;
     // one socket at a time: whatever was there is closed first, and its late events are ignored below
     this.close();
@@ -129,7 +131,7 @@ export class MqttClient {
         // the relay must hear it, to reconnect
         if (established && was) this.onClose();
       };
-      const timer = setTimeout(() => fail('timeout'), timeoutMs);
+      const timer = setTimeout(() => fail('timeout'), CONNECT_MS);
       try {
         ws = new WebSocket(this.url, ['mqtt']);
       } catch (e) {

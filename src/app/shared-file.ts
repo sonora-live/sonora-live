@@ -8,7 +8,8 @@
 //    │                        │ └──► again                 │ (they left)           │ retry()                │
 //    │                        └────────────────────────────┘                       ├────────────────────────┘
 //    │                                                                             └── give(file): from this device
-//    └──── want(null), from anywhere; want(another id) goes to `wanted` from anywhere
+//    └──── want(null), from anywhere; want(another id) goes to `wanted` from anywhere, or straight on when it is coming or
+//          has come already (it may overtake the word of what it is; or it was closed a moment ago)
 //
 // Whoever opens a file sends it to everyone here. Anyone who knows of a file without having it (they joined later,
 // reloaded, lost their connection halfway) asks for it: each side says in its state messages whether it has it, so
@@ -76,12 +77,12 @@ export class SharedFile<D> {
     const s = this.state.value;
     return s.at === 'arriving' ? { name: s.name, progress: s.progress, from: s.from } : null;
   });
-  /** it could not be opened: why (null: nothing of the kind) */
   /** the file that is here and does not open (its id): the others are told */
   readonly unopened = computed(() => {
     const s = this.state.value;
     return s.at === 'failed' ? s.file.id : null;
   });
+  /** it could not be opened: why (null: nothing of the kind) */
   readonly failed = computed(() => {
     const s = this.state.value;
     return s.at === 'failed' ? s.why : null;

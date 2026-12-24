@@ -421,7 +421,7 @@ test('leaving tells the others', async ({ browser }) => {
   await connected(a, 1);
   await b.getByTestId('btn-leave').click();
   await b.getByTestId('confirm-leave').click();
-  await expect(b.getByText('You left the lesson')).toBeVisible();
+  await expect(b.getByRole('heading', { name: 'You left the lesson' })).toBeVisible();
   await expect(a.locator('.toast.leave')).toContainText('Leo left');
   await expect(a.getByTestId('waiting')).toBeVisible();
   await a.context().close();
@@ -1005,7 +1005,7 @@ test('settings are kept on this device: a rejoin finds the lesson as it was left
 
   // leave, then come back to the same lesson (a new page load, as after closing the tab)
   await a.getByTestId('btn-leave').click(); // alone: no confirmation
-  await expect(a.getByText('You left the lesson')).toBeVisible();
+  await expect(a.getByRole('heading', { name: 'You left the lesson' })).toBeVisible();
   await a.goto(urlFor('teacher', code));
   await a.reload();
   await enter(a);
@@ -1019,7 +1019,7 @@ test('settings are kept on this device: a rejoin finds the lesson as it was left
 
   // a new lesson: same settings, but unmuted
   await a.getByTestId('btn-leave').click(); // alone: no confirmation
-  await expect(a.getByText('You left the lesson')).toBeVisible();
+  await expect(a.getByRole('heading', { name: 'You left the lesson' })).toBeVisible();
   await a.goto(urlFor('teacher'));
   await a.reload();
   await enter(a);

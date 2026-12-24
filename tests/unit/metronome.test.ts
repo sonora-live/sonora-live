@@ -3,7 +3,6 @@ import {
   beatTimeline,
   clampBpm,
   clicksBetween,
-  nextBarBeat,
   tapTempo,
   type MetronomeSetup,
 } from '../../src/media/metronome-core.ts';
@@ -76,12 +75,6 @@ describe('tempo', () => {
     expect(tapTempo([0])).toBeNull();
     expect(tapTempo([0, 500, 1000, 1500])).toBe(120);
     expect(tapTempo([0, 500, 1000, 5000, 5600])).toBe(100);
-  });
-
-  it('finds the next bar line', () => {
-    expect(nextBarBeat(5.2, 4)).toBe(8);
-    expect(nextBarBeat(8, 4)).toBe(8);
-    expect(nextBarBeat(0.1, 3)).toBe(3);
   });
 });
 

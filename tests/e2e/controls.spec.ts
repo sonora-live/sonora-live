@@ -87,7 +87,8 @@ test('every button of the control bar fits, from the narrowest phone to a tablet
   test.setTimeout(180_000);
   for (const language of ['en', 'fr', 'es', 'de', 'it', 'pt']) {
     const p = await inLesson(browser, 'Clara', { width: 320, height: 640, touch: true, language });
-    for (const width of [320, 360, 390, 412, 439, 440, 600, 639, 640, 768, 899, 900]) {
+    // (200 and 240: a phone whose page is enlarged to twice its size, or nearly)
+    for (const width of [200, 240, 289, 290, 320, 360, 390, 412, 439, 440, 600, 639, 640, 768, 899, 900]) {
       await p.setViewportSize({ width, height: 640 });
       expect(await overflow(p), `${language} at ${width} px`).toBeLessThanOrEqual(0.5);
     }
@@ -688,6 +689,37 @@ test('the menus opened from More stay on the screen of a narrow phone', async ({
     await p.getByTestId('more-rec').click();
     await inside();
     await p.keyboard.press('Escape');
+  }
+});
+
+test('the page enlarged to twice its size on a phone: every menu opens, and nothing of it is beside the screen', async ({
+  browser,
+}) => {
+  const p = await inLesson(browser, 'Clara', { width: 206, height: 430, touch: true, language: 'fr' });
+  // (somebody is there: Leave asks first)
+  await inLesson(browser, 'Leo', { width: 800 }, await codeOf(p));
+  await expect(p.getByTestId('tile')).toHaveCount(1);
+  for (const width of [206, 274]) {
+    await p.setViewportSize({ width, height: 430 });
+    for (const [button, next, menu] of [
+      ['btn-more', null, '.menu'],
+      ['btn-more', '.more-wrap .menu-item', '.sound-menu'],
+      ['btn-more', '[data-testid=more-rec]', '.rec-menu'],
+      ['btn-leave', null, '.menu.at-end'],
+    ] as const) {
+      await p.getByTestId(button).click();
+      if (next) await p.locator(next).first().click();
+      const what = `${menu} at ${width} px`;
+      await expect(p.locator(menu), what).toBeVisible();
+      const sticksOut = await p.locator(menu).evaluate((m) => {
+        const { left, right } = m.getBoundingClientRect();
+        const page = document.documentElement.getBoundingClientRect();
+        return Math.max(page.left - left, right - page.right, m.scrollWidth - m.clientWidth);
+      });
+      expect(sticksOut, what).toBeLessThanOrEqual(0);
+      await p.keyboard.press('Escape');
+      await expect(p.locator('.menu')).toHaveCount(0);
+    }
   }
 });
 

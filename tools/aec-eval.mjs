@@ -7,7 +7,8 @@
 // played here) reaches the microphone directly. Segments: far end alone (echo removed, after time to adapt),
 // both playing (near-end kept, echo removed), near end alone (untouched?).
 //
-// Compared: no processing; SpeexDSP MDF (src/media/aec.wasm, what the app runs) at two frame sizes; and, when its
+// Compared: no processing; SpeexDSP MDF (src/media/aec.wasm) at two frame sizes, the bare filter: the app looks for the
+// delay around it and holds it while someone plays here (src/media/aec-core.ts), and keeps more of the piano; and, when its
 // path is given, WebRTC's AEC3 (Chrome's echo cancelling), to see what the browser's own does to the piano.
 
 import { execFileSync } from 'node:child_process';

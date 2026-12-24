@@ -268,7 +268,7 @@ test('alone at the end, with writing on the score: leaving asks first, and offer
   expect((await download).suggestedFilename()).toBe('Scan (annotated).pdf');
   await expect(p.getByTestId('leave-save-score')).toHaveCount(0);
   await p.getByTestId('confirm-leave').click();
-  await expect(p.getByText('You left the lesson')).toBeVisible();
+  await expect(p.getByRole('heading', { name: 'You left the lesson' })).toBeVisible();
   // left while a thick score is still being saved: the page says so, and asks before it is closed
   const saving = (is: boolean) =>
     p.evaluate((is) => {

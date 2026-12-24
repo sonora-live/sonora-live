@@ -233,7 +233,7 @@ test('on speakers, at 200 ms each way with jitter, the student does not hear him
     const d = buf.getChannelData(0);
     let s = 11;
     const rand = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
-    for (let i = 0; i < len; ) {
+    for (let i = 0; i < len;) {
       const gap = Math.floor(ctx.sampleRate * (0.1 + rand() * 0.3));
       const n = Math.floor(ctx.sampleRate * (0.04 + rand() * 0.08));
       for (let k = 0; k < n && i + gap + k < len; k++)
@@ -370,7 +370,7 @@ async function mouthToEar(a: Page, b: Page): Promise<number> {
         const d = buf.getChannelData(0);
         let s = 5;
         const rand = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
-        for (let i = 0; i < len; ) {
+        for (let i = 0; i < len;) {
           const gap = Math.floor(ctx.sampleRate * (0.1 + rand() * 0.3));
           const n = Math.floor(ctx.sampleRate * (0.03 + rand() * 0.05));
           for (let k = 0; k < n && i + gap + k < len; k++) d[i + gap + k] = (rand() * 2 - 1) * 0.5;

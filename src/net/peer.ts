@@ -66,7 +66,6 @@ export interface LinkStats {
   audioOutKbps: number;
   audioOutPps: number;
   audioLossPct: number;
-  jitterMs: number;
   bufferMs: number;
   audioCodec: string;
   audioChannels: number;
@@ -180,7 +179,6 @@ export class PeerLink {
   private resendTimer: ReturnType<typeof setInterval> | null = null;
   private crossedTimer: ReturnType<typeof setTimeout> | null = null;
   private prev: Map<string, { t: number; v: Record<string, number> }> = new Map();
-  private closed = false;
   /** the statistics are being asked for: they will not come (Firefox never answers for a connection closed meanwhile) */
   private noStats: (() => void) | null = null;
   /** keeps video from queuing ahead of sound and MIDI (src/net/guard.ts) */
@@ -716,6 +714,10 @@ export class PeerLink {
     this.resendTimer = null;
   }
 
+  private get closed(): boolean {
+    return this.state === 'closed';
+  }
+
   private lost(): void {
     if (this.closed) return;
     this.close();
@@ -753,7 +755,6 @@ export class PeerLink {
       audioOutKbps: 0,
       audioOutPps: 0,
       audioLossPct: 0,
-      jitterMs: 0,
       bufferMs: 0,
       audioCodec: '',
       audioChannels: 0,
@@ -837,7 +838,6 @@ export class PeerLink {
           jbd: Number(v.jitterBufferDelay ?? 0),
           jbe: Number(v.jitterBufferEmittedCount ?? 0),
         });
-        out.jitterMs = Math.round(Number(v.jitter ?? 0) * 1000);
         const codec = all.get(String(v.codecId));
         if (codec) {
           out.audioCodec = String(codec.mimeType ?? '').replace('audio/', '');
@@ -934,7 +934,6 @@ export class PeerLink {
 
   close(): void {
     if (this.closed) return;
-    this.closed = true;
     this.noStats?.();
     this.clearTimers();
     this.setState('closed');

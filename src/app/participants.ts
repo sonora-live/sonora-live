@@ -82,7 +82,28 @@ export interface RemoteState {
   asks?: boolean;
   /** shared files (their ids) that are there and do not open: their browser cannot play that sound, or read that score */
   cannotOpen?: string[];
-  away: boolean;
+}
+
+/** ms that somebody measured; undefined: it is no number, or no delay anybody has */
+const delay = (x: unknown): number | undefined => (typeof x === 'number' && Math.abs(x) < 10_000 ? x : undefined);
+
+/** What someone says of themselves, checked: what is missing or no such thing counts as not said. null: it says nothing. */
+export function validState(x: unknown): RemoteState | null {
+  if (!x || typeof x !== 'object') return null;
+  const s = x as RemoteState;
+  const midi: Partial<RemoteState['midi']> = s.midi && typeof s.midi === 'object' ? s.midi : {};
+  return {
+    ...s,
+    sendMs: delay(s.sendMs),
+    hearExtra: delay(s.hearExtra),
+    cannotOpen: Array.isArray(s.cannotOpen) ? s.cannotOpen.slice(0, 8) : undefined,
+    midi: {
+      ...midi,
+      device: typeof midi.device === 'string' ? midi.device.slice(0, 80) : '',
+      sending: midi.sending === true,
+      receiving: midi.receiving === true,
+    },
+  };
 }
 
 /** One person as the interface shows them. */

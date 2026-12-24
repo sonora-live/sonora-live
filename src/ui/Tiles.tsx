@@ -11,6 +11,7 @@ import { RoleIcon } from './icons.tsx';
 import { canShare, copyLink, roomLink, shareLink } from './share.ts';
 import { t } from '../app/i18n.ts';
 import { settings } from '../app/settings.ts';
+import { say } from '../app/notify.ts';
 
 export function PeerTile({
   peer,
@@ -139,6 +140,10 @@ function Connecting({ peer }: { peer: PeerView }) {
   }, []);
   const name = peer.info.name === '…' ? '' : peer.info.name;
   const stuck = (peer.failures ?? 0) > 0 || now - peer.joinedAt > 20_000;
+  const trouble = name ? t('No direct connection to {name} yet', { name }) : t('No direct connection yet');
+  useEffect(() => {
+    if (stuck) say(trouble);
+  }, [stuck]);
   if (!stuck) {
     return (
       <div class="tile-overlay" data-testid="connecting">
@@ -150,7 +155,7 @@ function Connecting({ peer }: { peer: PeerView }) {
   return (
     <div class="tile-overlay no-path" data-testid="no-direct-path">
       <div class="no-path-card">
-        <b>{name ? t('No direct connection to {name} yet', { name }) : t('No direct connection yet')}</b>
+        <b>{trouble}</b>
         <p>
           {t(
             "Your two networks don't let the devices reach each other directly. This happens with some mobile networks, guest Wi-Fi, and company or school networks.",

@@ -148,8 +148,7 @@ test('in a lesson on speakers: the browser’s echo cancelling by default, the m
     () =>
       (
         (window as unknown as S).sonora.media.audio.value.getCapabilities?.().echoCancellation as unknown as
-          | boolean[]
-          | undefined
+          boolean[] | undefined
       )?.includes?.(true) ?? true,
   );
   await expect

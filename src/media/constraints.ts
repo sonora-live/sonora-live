@@ -3,10 +3,9 @@
 // Pure (default): what the microphone hears, untouched. Browsers process microphones for speech by default:
 // echo cancellation, noise suppression and automatic gain. To a speech processor, a sustained piano chord is
 // "noise" to remove and a crescendo is "gain" to undo. Pure turns those off and keeps stereo, like Zoom's
-// "Original sound for musicians". Echo cancelling on speakers is done afterwards by the app's own audio engine
-// (src/media/engine.ts), made for music: the capture stays untouched. Only where the engine cannot run does the
-// browser's echo cancelling stand in (`echo`): without any, the others hear themselves come back from the
-// speakers, and two open loops make feedback (larsen).
+// "Original sound for musicians". On speakers something must cancel the echo: without it the others hear themselves come
+// back, and two open loops make feedback (larsen). It is the browser (`echo`) or the app's own audio engine, made for
+// music, and then the capture stays untouched: src/media/mic-plan.ts says which, and when.
 //
 // Voice: the browser's speech processing, on. Chosen automatically while MIDI carries the instrument (the
 // microphone then only needs to carry speech), or by hand when there is no headphone.
@@ -40,10 +39,10 @@ export function audioConstraints(mode: SoundMode, deviceId?: string, echo = true
 
 export type VideoQuality = 'sd' | 'hd' | 'fhd';
 
-export const VIDEO_QUALITY: Record<VideoQuality, { width: number; height: number; bitrate: number; label: string }> = {
-  sd: { width: 640, height: 360, bitrate: 700_000, label: 'Data saver · 360p' },
-  hd: { width: 1280, height: 720, bitrate: 2_000_000, label: 'HD · 720p' },
-  fhd: { width: 1920, height: 1080, bitrate: 4_000_000, label: 'Full HD · 1080p' },
+export const VIDEO_QUALITY: Record<VideoQuality, { width: number; height: number; bitrate: number }> = {
+  sd: { width: 640, height: 360, bitrate: 700_000 },
+  hd: { width: 1280, height: 720, bitrate: 2_000_000 },
+  fhd: { width: 1920, height: 1080, bitrate: 4_000_000 },
 };
 
 export function videoConstraints(
@@ -63,8 +62,8 @@ export function videoConstraints(
 
 export type AudioQuality = 'standard' | 'high' | 'studio';
 
-export const AUDIO_QUALITY: Record<AudioQuality, { bitrate: number; label: string; hint: string }> = {
-  standard: { bitrate: 96_000, label: 'Standard', hint: '96 kbps · slow or mobile connections' },
-  high: { bitrate: 192_000, label: 'High', hint: '192 kbps stereo · recommended' },
-  studio: { bitrate: 320_000, label: 'Studio', hint: '320 kbps stereo · broadcast quality' },
+export const AUDIO_QUALITY: Record<AudioQuality, { bitrate: number }> = {
+  standard: { bitrate: 96_000 },
+  high: { bitrate: 192_000 },
+  studio: { bitrate: 320_000 },
 };

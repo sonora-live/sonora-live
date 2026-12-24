@@ -20,7 +20,7 @@ export interface Toast {
 export const toasts = signal<Toast[]>([]);
 let nextId = 1;
 
-export function toast(t: Omit<Toast, 'id' | 'timeout'> & { timeout?: number; key?: string }): number {
+export function toast(t: Omit<Toast, 'id' | 'timeout'> & { timeout?: number }): number {
   const id = nextId++;
   const item: Toast = { id, timeout: t.timeout ?? (t.action ? 9000 : 4500), ...t };
   // the same message again replaces the previous one
@@ -31,6 +31,21 @@ export function toast(t: Omit<Toast, 'id' | 'timeout'> & { timeout?: number; key
 
 export function dismiss(id: number): void {
   toasts.value = toasts.peek().filter((t) => t.id !== id);
+}
+
+// ------------------------------------------------------------------------------------------------- said aloud
+
+/** What a screen reader is given to say (`Spoken`): what changed without a word that whoever does not see the screen
+ * would hear of. Toasts and banners are read as they are. */
+export const spoken = signal<{ id: number; text: string }[]>([]);
+
+export function say(text: string): void {
+  spoken.value = [...spoken.peek(), { id: nextId++, text }].slice(-4);
+}
+
+/** It has been said: whoever walks through the page does not find it there. */
+export function wasSaid(id: number): void {
+  spoken.value = spoken.peek().filter((x) => x.id !== id);
 }
 
 // ------------------------------------------------------------------------------------------------- chimes

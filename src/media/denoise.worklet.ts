@@ -10,19 +10,16 @@ declare class AudioWorkletProcessor {
 declare function registerProcessor(name: string, ctor: new () => AudioWorkletProcessor): void;
 
 class DenoiseProcessor extends AudioWorkletProcessor {
-  private channels: ChannelDenoiser[] = [];
+  /** (both from the start: nothing is made while sound goes through) */
+  private channels = [new ChannelDenoiser(), new ChannelDenoiser()];
   /** the two sides differed once: they are cleaned one by one from then on */
   private wide = false;
-  private amount = 1;
 
   constructor() {
     super();
     this.port.onmessage = (e: MessageEvent<{ amount?: number; stop?: boolean }>) => {
       if (e.data?.stop) this.alive = false;
-      if (typeof e.data?.amount === 'number') {
-        this.amount = e.data.amount;
-        for (const c of this.channels) c.amount = this.amount;
-      }
+      if (typeof e.data?.amount === 'number') for (const c of this.channels) c.amount = e.data.amount;
     };
   }
 
@@ -43,12 +40,7 @@ class DenoiseProcessor extends AudioWorkletProcessor {
         output[c].set(output[0]);
         continue;
       }
-      let d = this.channels[c];
-      if (!d) {
-        d = this.channels[c] = new ChannelDenoiser();
-        d.amount = this.amount;
-      }
-      d.process(src, output[c]);
+      this.channels[c].process(src, output[c]);
     }
     return true;
   }

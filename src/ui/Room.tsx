@@ -268,7 +268,7 @@ function Banners() {
   const relayFailed = session.relayFailed.value && session.relayUp.value === 0;
   const policy = session.policy.value;
   return (
-    <div class="banner-stack">
+    <div class="banner-stack" aria-live="polite">
       <RecoverBanner />
       {needsTap && (
         <div class="banner">
@@ -569,7 +569,7 @@ function ControlBar() {
             {cam ? <Video /> : <VideoOff />}
             <span>{t('Camera')}</span>
           </button>
-          <div style="position:relative">
+          <div class="ctl-wrap">
             <button
               class="ctl hide-sm"
               onClick={() => toggleMenu('sound')}
@@ -623,12 +623,15 @@ function ControlBar() {
             </button>
           ) : null}
           {canRecord && (
-            <div style="position:relative">
+            <div class="ctl-wrap">
               <button
                 class={`ctl hide-sm ${recording ? 'rec-on' : ''}`}
                 onClick={() => toggleMenu('rec')}
                 aria-haspopup="dialog"
                 aria-expanded={open === 'rec'}
+                aria-label={
+                  recording ? t('Recording · {time}', { time: clock(session.recorder.elapsed.value) }) : undefined
+                }
                 data-testid="btn-rec"
               >
                 <Circle fill={recording ? 'currentColor' : 'none'} />
@@ -652,7 +655,7 @@ function ControlBar() {
             <Settings />
             <span>{t('Settings')}</span>
           </button>
-          <div style="position:relative" class="more-wrap">
+          <div class="ctl-wrap more-wrap">
             <button
               class="ctl show-sm"
               onClick={() => toggleMenu('more')}
@@ -798,7 +801,7 @@ function ControlBar() {
           </div>
         </div>
 
-        <div style="position:relative">
+        <div class="ctl-wrap">
           <button
             class="ctl leave"
             onClick={() => (asksToLeave.peek() ? toggleMenu('leave') : session.leave())}
@@ -811,7 +814,7 @@ function ControlBar() {
             <span>{t('Leave')}</span>
           </button>
           {open === 'leave' && (
-            <div class="menu at-end" role="menu" style="min-width:220px">
+            <div class="menu at-end" role="menu">
               {session.score.unsaved.value && (
                 <button
                   class="menu-item"

@@ -173,7 +173,7 @@ export class Blurred {
   onTooSlow: (() => void) | null = null;
 
   private constructor(
-    private source: MediaStreamTrack,
+    source: MediaStreamTrack,
     private cut: Cutter,
   ) {
     const st = source.getSettings();
@@ -419,9 +419,5 @@ export class Blurred {
     if (!this.busy) this.giveBack();
     this.track.stop();
     this.video.srcObject = null;
-  }
-
-  get input(): MediaStreamTrack {
-    return this.source;
   }
 }

@@ -37,7 +37,7 @@ import { Recorder } from './recorder.ts';
 import { SharedVideo } from './youtube.ts';
 import { MAX_SCORE_BYTES, Score, type ScoreMeta } from './score.ts';
 import { NoSound, runSoundCheck, type CheckResult } from '../media/soundcheck.ts';
-import { bumpTitle, buzz, chime, setTitleRoom, systemNotify, toast, unlockChimes } from './notify.ts';
+import { bumpTitle, buzz, chime, say, setTitleRoom, systemNotify, toast, unlockChimes } from './notify.ts';
 import {
   instrumentAgain,
   settings,
@@ -69,6 +69,7 @@ import {
   type Departure,
   type PeerView,
   type RemoteState,
+  validState,
 } from './participants.ts';
 import { t } from './i18n.ts';
 import { Voices } from './voices.ts';
@@ -136,7 +137,6 @@ export interface Reaction {
   id: number;
   from: string;
   emoji: string;
-  at: number;
 }
 
 const STATS_EVERY_MS = 1000;
@@ -197,8 +197,9 @@ function madeHere(): string | null {
  * A phone used as someone's camera: opening the camera, then in its owner's lesson, until stopped here or taken away by
  * its owner (or the camera could not be opened).
  *
- *   opening ──► joined ──► stopped | taken
- *      └──────► failed      (stopped, taken: also while opening)
+ *   opening ──► joined ──► stopped | taken      (stopped, taken: also from opening and failed)
+ *      │          ▲
+ *      └► failed ─┘ the camera opens after all
  */
 export type CameraPhase = 'opening' | 'joined' | 'stopped' | 'taken' | 'failed';
 
@@ -238,7 +239,7 @@ export class Session {
       l.sendControl({ t: 'need', what, id });
       return true;
     },
-    note: (text) => this.chat.system(text),
+    note: (text) => this.tell(text),
     mayControl: (id) => this.mayControl(id),
     holder: () => this.hostName.peek(),
   };
@@ -276,7 +277,7 @@ export class Session {
     send: (msg) => {
       for (const l of this.parts.links()) l.sendControl(msg);
     },
-    note: (text) => this.chat.system(text),
+    note: (text) => this.tell(text),
     allowed: () => this.mayControl(this.selfId),
   });
 
@@ -433,7 +434,7 @@ export class Session {
   /** what a lesson that this side hosts counts from: the same, or the end of an absence so long that it was over (null:
    * just back from one, and nobody has said yet what holds here: the rules may have changed meanwhile) */
   private hostSince: number | null = this.since;
-  /** when we last heard from someone in the lesson (they say something every half minute): how long we have been out of
+  /** when we last heard from someone in the lesson (they say something every few seconds): how long we have been out of
    * it. Not a state: it is looked at when we come back */
   private inTouch = 0;
   /** … and when with somebody else: our own tablet is in the room all afternoon (for the lesson's clock) */
@@ -488,7 +489,6 @@ export class Session {
   private heardOn = new WeakSet<PeerLink>();
   /** and those on which they have said which lesson they are in (a page of before December 2026 never does) */
   private speaksOfLessons = new WeakSet<PeerLink>();
-  private disposers: (() => void)[] = [];
   private typingSentAt = 0;
 
   constructor() {
@@ -768,8 +768,7 @@ export class Session {
   private lessonBefore(): { policy: Policy | null; clock: Clock } | null {
     try {
       const v = JSON.parse(sessionStorage.getItem(LESSON_KEY) ?? 'null') as
-        | ({ code?: string; at?: number; policy?: unknown } & KeptClock)
-        | null;
+        ({ code?: string; at?: number; policy?: unknown } & KeptClock) | null;
       if (!v || v.code !== this.code.peek() || Date.now() - (v.at ?? 0) >= LESSON_KEPT_MS) return null;
       return { policy: validPolicy(v.policy), clock: clockOf(v) };
     } catch {
@@ -802,8 +801,7 @@ export class Session {
   private lastLesson(): { micOff: boolean; lesson?: string; clock?: Clock } | null {
     try {
       const v = JSON.parse(localStorage.getItem(LAST_KEY) ?? 'null') as
-        | ({ code?: string; micOff?: boolean; at?: number; lesson?: unknown; name?: unknown } & KeptClock)
-        | null;
+        ({ code?: string; micOff?: boolean; at?: number; lesson?: unknown; name?: unknown } & KeptClock) | null;
       if (!v || v.code !== this.code.peek() || Date.now() - (v.at ?? 0) >= SAME_LESSON_MS) return null;
       // (a brother or sister on the family's laptop is somebody else)
       const same = v.name === settings.peek().name.trim();
@@ -1314,12 +1312,18 @@ export class Session {
     this.recorder.onConnected((m) => link.sendControl(m));
   }
 
+  /** A line in the chat, said as well: the chat may be closed. (What a toast says has its line there and no more.) */
+  private tell(text: string): void {
+    this.chat.system(text);
+    say(text);
+  }
+
   /** The other side introduced itself for the first time: now we can say who joined. */
   private announceJoin(peer: PeerView): void {
     // a phone someone set up as their camera: said once, quietly
     if (peer.info.of) {
       const owner = peer.info.of === this.selfId ? null : peer.info.name;
-      this.chat.system(owner ? t('{name} added a camera', { name: owner }) : t('Your phone is connected as a camera'));
+      this.tell(owner ? t('{name} added a camera', { name: owner }) : t('Your phone is connected as a camera'));
       return;
     }
     // (a phone lent as a camera films: no bell beside the instrument, and nothing that makes it shake)
@@ -1572,7 +1576,6 @@ export class Session {
       },
       asks: true,
       cannotOpen: [this.backing.unopened.peek(), this.score.unopened.peek()].filter((id) => id !== null),
-      away: document.hidden,
     };
     return { t: 'state', info: { ...this.self.peek(), since: this.since }, state };
   }
@@ -1620,11 +1623,9 @@ export class Session {
     // (one field of the settings: any other change of them, and a slider makes many a second, does not concern it)
     const field = <T>(read: (s: Settings) => T) => computed(() => read(settings.value));
     // (the room's rules are remembered as they are now: a page that crashes has no time for it)
-    this.disposers.push(
-      effect(() => {
-        if (this.phase.value === 'room' && this.policy.value) this.markInLesson(true);
-      }),
-    );
+    effect(() => {
+      if (this.phase.value === 'room' && this.policy.value) this.markInLesson(true);
+    });
     const echo = field((s) => s.echo);
     const sound = field((s) => s.sound);
     const autoLevel = field((s) => s.autoLevel);
@@ -1650,256 +1651,217 @@ export class Session {
     /** (in this lesson: the next one asks again) */
     const tried = new Set<string>();
     let pending: ReturnType<typeof setTimeout> | null = null;
-    this.disposers.push(
-      effect(() => {
-        const ready =
-          this.phase.value === 'room' &&
-          engine.running.value &&
-          this.listening.value === 'speakers' &&
-          !!this.media.audio.value &&
-          this.media.micOn.value &&
-          this.self.value.role !== 'observer' &&
-          // never over music: the sweeps would be heard over it (and disturb the track's echo canceller)
-          !this.backing.sounding.value &&
-          !this.metronome.shared.value.running &&
-          !this.video.shared.value.playing &&
-          !screenSounds.value;
-        void calibration.value;
-        void this.media.outputLabel.value;
-        if (pending) clearTimeout(pending);
+    effect(() => {
+      const ready =
+        this.phase.value === 'room' &&
+        engine.running.value &&
+        this.listening.value === 'speakers' &&
+        !!this.media.audio.value &&
+        this.media.micOn.value &&
+        this.self.value.role !== 'observer' &&
+        // never over music: the sweeps would be heard over it (and disturb the track's echo canceller)
+        !this.backing.sounding.value &&
+        !this.metronome.shared.value.running &&
+        !this.video.shared.value.playing &&
+        !screenSounds.value;
+      void calibration.value;
+      void this.media.outputLabel.value;
+      if (pending) clearTimeout(pending);
+      pending = null;
+      if (this.phase.value !== 'room') tried.clear();
+      if (!ready) return;
+      const key = this.deviceKey();
+      if (key in settings.peek().calibration || tried.has(key)) return;
+      pending = setTimeout(() => {
         pending = null;
-        if (this.phase.value !== 'room') tried.clear();
-        if (!ready) return;
-        const key = this.deviceKey();
-        if (key in settings.peek().calibration || tried.has(key)) return;
-        pending = setTimeout(() => {
-          pending = null;
-          tried.add(key);
-          void this.measureSpeakers();
-        }, 4000);
-      }),
-    );
-    this.disposers.push(() => pending && clearTimeout(pending));
+        tried.add(key);
+        void this.measureSpeakers();
+      }, 4000);
+    });
     // tell the others whenever something they show changes
-    this.disposers.push(
-      effect(() => {
-        void this.media.micOn.value;
-        void this.media.camOn.value;
-        void this.media.extra.value;
-        void this.media.screenAudio.value;
-        void this.media.mode.value;
-        void this.meter.oneSided.value;
-        void this.media.echo.value;
-        void this.media.headphones.value;
-        void sound.value;
-        void echo.value;
-        void this.musicSafe.value;
-        void autoLevel.value;
-        void midi.value;
-        void engine.path.value;
-        void calibration.value;
-        void this.media.outputLabel.value;
-        void this.midi.devices.connected.value;
-        void this.midi.devices.currentName.value;
-        void this.midi.sending.value;
-        void this.midi.playOn.value;
-        void this.self.value;
-        void this.backing.unopened.value;
-        void this.score.unopened.value;
-        this.room.setSelf({ ...this.self.peek(), since: this.since });
-        this.broadcastState();
-      }),
-    );
+    effect(() => {
+      void this.media.micOn.value;
+      void this.media.camOn.value;
+      void this.media.extra.value;
+      void this.media.screenAudio.value;
+      void this.media.mode.value;
+      void this.meter.oneSided.value;
+      void this.media.echo.value;
+      void this.media.headphones.value;
+      void sound.value;
+      void echo.value;
+      void this.musicSafe.value;
+      void autoLevel.value;
+      void midi.value;
+      void engine.path.value;
+      void calibration.value;
+      void this.media.outputLabel.value;
+      void this.midi.devices.connected.value;
+      void this.midi.devices.currentName.value;
+      void this.midi.sending.value;
+      void this.midi.playOn.value;
+      void this.self.value;
+      void this.backing.unopened.value;
+      void this.score.unopened.value;
+      this.room.setSelf({ ...this.self.peek(), since: this.since });
+      this.broadcastState();
+    });
     // sound mode follows the setting and MIDI (auto)
     let modeTimer: ReturnType<typeof setTimeout> | null = null;
     let last: { mode: SoundMode; setting: SoundSetting } | null = null;
-    this.disposers.push(
-      effect(() => {
-        const was = last;
-        last = { mode: this.soundMode.value, setting: sound.value };
-        const { mode, setting } = last;
-        if (!was || mode === was.mode) return;
-        if (modeTimer) clearTimeout(modeTimer);
-        // back to pure only once MIDI has really stopped (not on a short dropout of the instrument or the link); chosen
-        // by hand, at once
-        const chosen = setting !== was.setting;
-        const wait = mode === 'pure' && setting === 'auto' && !chosen ? 5000 : 400;
-        modeTimer = setTimeout(() => {
-          // it had not changed yet, and is as it was (a loose cable, in again at once): nothing to do, nothing to tell
-          if (mode === this.media.modeAsked) return;
-          void this.media.setSoundMode(mode);
-          // (everyone has left: there is nobody to send anything to)
-          const alone = !this.peers.peek().some((p) => !p.info.of);
-          if (alone && mode === 'pure') return;
-          if (this.media.audio.peek() && settings.peek().sound === 'auto' && !(chosen && mode === 'pure')) {
-            toast({
-              kind: 'info',
-              title: mode === 'voice' ? t('Microphone: voice only') : t('Microphone: instrument and voice'),
-              body:
-                mode === 'voice'
-                  ? t(
-                      'Your piano now reaches the others as MIDI, so your microphone carries your voice only. To send your piano’s sound through it too: MIDI panel, “Voice only on my microphone while I play through MIDI”.',
-                    )
-                  : t(
-                      'Your playing no longer reaches the others as MIDI, so your microphone sends your instrument again.',
-                    ),
-            });
-          }
-        }, wait);
-      }),
-    );
+    effect(() => {
+      const was = last;
+      last = { mode: this.soundMode.value, setting: sound.value };
+      const { mode, setting } = last;
+      if (!was || mode === was.mode) return;
+      if (modeTimer) clearTimeout(modeTimer);
+      // back to pure only once MIDI has really stopped (not on a short dropout of the instrument or the link); chosen
+      // by hand, at once
+      const chosen = setting !== was.setting;
+      const wait = mode === 'pure' && setting === 'auto' && !chosen ? 5000 : 400;
+      modeTimer = setTimeout(() => {
+        // it had not changed yet, and is as it was (a loose cable, in again at once): nothing to do, nothing to tell
+        if (mode === this.media.modeAsked) return;
+        void this.media.setSoundMode(mode);
+        // (everyone has left: there is nobody to send anything to)
+        const alone = !this.peers.peek().some((p) => !p.info.of);
+        if (alone && mode === 'pure') return;
+        if (this.media.audio.peek() && settings.peek().sound === 'auto' && !(chosen && mode === 'pure')) {
+          toast({
+            kind: 'info',
+            title: mode === 'voice' ? t('Microphone: voice only') : t('Microphone: instrument and voice'),
+            body:
+              mode === 'voice'
+                ? t(
+                    'Your piano now reaches the others as MIDI, so your microphone carries your voice only. To send your piano’s sound through it too: MIDI panel, “Voice only on my microphone while I play through MIDI”.',
+                  )
+                : t(
+                    'Your playing no longer reaches the others as MIDI, so your microphone sends your instrument again.',
+                  ),
+          });
+        }
+      }, wait);
+    });
     // the microphone's mute is remembered for this lesson; the camera side (front, back) for every lesson
-    this.disposers.push(
-      effect(() => {
-        void this.media.micOn.value;
-        if (this.phase.value === 'room') this.noteLesson();
-      }),
-    );
+    effect(() => {
+      void this.media.micOn.value;
+      if (this.phase.value === 'room') this.noteLesson();
+    });
     this.media.facing.value = settings.peek().facing;
-    this.disposers.push(
-      effect(() => {
-        const f = this.media.facing.value;
-        // (a phone lent as a camera films with its back one: that is not its owner's choice for their own lessons)
-        if (f !== settings.peek().facing && !this.camOf.peek()) update({ facing: f });
-      }),
-    );
+    effect(() => {
+      const f = this.media.facing.value;
+      // (a phone lent as a camera films with its back one: that is not its owner's choice for their own lessons)
+      if (f !== settings.peek().facing && !this.camOf.peek()) update({ facing: f });
+    });
     // the others' sound through the audio engine while this listener reduces their noise, from plain elements
     // otherwise
-    this.disposers.push(
-      effect(() => {
-        void engine.running.value;
-        void engine.loaded.value;
-        void cleanNoise.value;
-        void names.value;
-        this.voices.route();
-      }),
-    );
+    effect(() => {
+      void engine.running.value;
+      void engine.loaded.value;
+      void cleanNoise.value;
+      void names.value;
+      this.voices.route();
+    });
     // the others' MIDI in time with their sound, at once when switched
-    this.disposers.push(
-      effect(() => {
-        void midiSync.value;
-        this.syncMidi();
-      }),
-    );
+    effect(() => {
+      void midiSync.value;
+      this.syncMidi();
+    });
     // which echo canceller, and the automatic level, follow their settings
-    this.disposers.push(effect(() => void this.media.setCanceller(canceller.value)));
+    effect(() => void this.media.setCanceller(canceller.value));
     // the automatic level runs on speakers only: with headphones, nothing is processed
-    this.disposers.push(
-      effect(() => void this.media.setAutoLevel(autoLevel.value && this.listening.value === 'speakers')),
-    );
+    effect(() => void this.media.setAutoLevel(autoLevel.value && this.listening.value === 'speakers'));
     // a backing track loaded here, or the metronome running: on speakers, its echo is cancelled
-    this.disposers.push(
-      effect(() => void this.media.setPlaysHere(!!this.backing.track.value || this.metronome.shared.value.running)),
-    );
+    effect(() => void this.media.setPlaysHere(!!this.backing.track.value || this.metronome.shared.value.running));
     // echo cancelling in pure sound follows its setting and the output (headphones or not)
-    this.disposers.push(effect(() => void this.media.setSpeakers(this.pureEcho.value)));
+    effect(() => void this.media.setSpeakers(this.pureEcho.value));
     // the chosen output for everything: the others' voices and the engine (the built-in piano, chimes, the track),
     // from the start, not only once changed (where the browser can move all of it: src/media/local.ts
     // canPickSpeaker). Which outputs there are is known once the microphone is open, and looked at again when the
     // devices change: LocalMedia says which one is in use, the voices and the engine follow (voices.ts)
     const speakerId = computed(() => chosenSpeaker(settings.value.speakerId));
     const hasMic = computed(() => !!this.media.audio.value);
-    this.disposers.push(
-      effect(() => {
-        void hasMic.value;
-        void this.media.setSpeaker(speakerId.value);
-      }),
-    );
+    effect(() => {
+      void hasMic.value;
+      void this.media.setSpeaker(speakerId.value);
+    });
     // the others playing (their sound, from the last packets): the automatic level holds meanwhile, so it never
     // brings up what is left of their echo
     let farUntil = 0;
-    const farTimer = setInterval(() => {
+    setInterval(() => {
       if (this.phase.peek() !== 'room') return;
       const now = performance.now();
       // −34 dB and above: someone is playing or talking
       if (this.parts.links().some((l) => l.audioLevel() > 0.02)) farUntil = now + 500;
       engine.setFar(now < farUntil);
     }, 100);
-    this.disposers.push(() => clearInterval(farTimer));
     const outputs = () => void this.media.checkOutput();
     navigator.mediaDevices?.addEventListener?.('devicechange', outputs);
-    this.disposers.push(() => navigator.mediaDevices?.removeEventListener?.('devicechange', outputs));
     // quality changes apply at once
-    this.disposers.push(
-      effect(() => {
-        void audioQuality.value;
-        void videoQuality.value;
-        const p = this.sendParams();
-        for (const l of this.parts.links()) l.setParams(p);
-      }),
-      // (headphones plugged in, or out; a microphone of theirs in one of two inputs)
-      effect(() => {
-        void this.media.mono.value;
-        void oneSided.value;
-        for (const l of this.parts.links()) l.setStereo(this.inStereo(l.id));
-      }),
-    );
+    effect(() => {
+      void audioQuality.value;
+      void videoQuality.value;
+      const p = this.sendParams();
+      for (const l of this.parts.links()) l.setParams(p);
+    });
+    // (headphones plugged in, or out; a microphone of theirs in one of two inputs)
+    effect(() => {
+      void this.media.mono.value;
+      void oneSided.value;
+      for (const l of this.parts.links()) l.setStereo(this.inStereo(l.id));
+    });
     // MIDI preferences
-    this.disposers.push(
-      effect(() => {
-        const m = midi.value;
-        // (a phone lent as a camera plays nothing: it lies beside the instrument)
-        this.midi.playOn.value = this.camOf.value ? 'off' : m.playOn;
-        this.midi.setOutChannel(m.outChannel);
-        this.midi.piano.setVolume(m.pianoVolume);
-        this.midi.piano.setReverb(m.reverb);
-        this.midi.piano.setSound('local', m.sound);
-      }),
-    );
+    effect(() => {
+      const m = midi.value;
+      // (a phone lent as a camera plays nothing: it lies beside the instrument)
+      this.midi.playOn.value = this.camOf.value ? 'off' : m.playOn;
+      this.midi.setOutChannel(m.outChannel);
+      this.midi.piano.setVolume(m.pianoVolume);
+      this.midi.piano.setReverb(m.reverb);
+      this.midi.piano.setSound('local', m.sound);
+    });
     // the background blur follows its setting (a phone used as a camera never blurs)
-    this.disposers.push(
-      effect(() => {
-        this.media.setBlur(blur.value && !this.camOf.peek());
-      }),
-    );
+    effect(() => {
+      this.media.setBlur(blur.value && !this.camOf.peek());
+    });
     // Turned off by itself (the device could not keep up): the setting says so too, and it is not tried again. It
     // could not start: the next lesson tries again. Either is said aloud: the others see the room
-    this.disposers.push(
-      effect(() => {
-        const blurring = this.media.blur.value;
-        if ((blurring !== 'slow' && blurring !== 'failed') || !settings.peek().blur) return;
-        if (blurring === 'slow') update({ blur: false });
-        // (said once: not again when another language is chosen)
-        untracked(() =>
-          toast({
-            kind: 'warn',
-            title: t('Your background is not blurred'),
-            body:
-              blurring === 'slow'
-                ? t('This device could not keep up, and the lesson comes first.')
-                : t('The blur could not start: check the connection, or try an up-to-date Chrome, Edge or Firefox.'),
-          }),
-        );
-      }),
-    );
+    effect(() => {
+      const blurring = this.media.blur.value;
+      if ((blurring !== 'slow' && blurring !== 'failed') || !settings.peek().blur) return;
+      if (blurring === 'slow') update({ blur: false });
+      // (said once: not again when another language is chosen)
+      untracked(() =>
+        toast({
+          kind: 'warn',
+          title: t('Your background is not blurred'),
+          body:
+            blurring === 'slow'
+              ? t('This device could not keep up, and the lesson comes first.')
+              : t('The blur could not start: check the connection, or try an up-to-date Chrome, Edge or Firefox.'),
+        }),
+      );
+    });
     // what the others play sounds as they chose it (a grand, an electric piano, an organ, strings)
-    this.disposers.push(
-      effect(() => {
-        for (const p of this.peers.value) this.midi.piano.setSound(p.id, p.remote?.midi.sound ?? 'grand');
-      }),
-    );
-    this.disposers.push(
-      effect(() => {
-        // an observer does not send what it plays unless it says so (its own switch, not the saved one)
-        const send = watching() ? this.observerPlays.value : midi.value.send;
-        if (send !== this.midi.sending.peek()) this.midi.setSending(send);
-      }),
-    );
+    effect(() => {
+      for (const p of this.peers.value) this.midi.piano.setSound(p.id, p.remote?.midi.sound ?? 'grand');
+    });
+    effect(() => {
+      // an observer does not send what it plays unless it says so (its own switch, not the saved one)
+      const send = watching() ? this.observerPlays.value : midi.value.send;
+      if (send !== this.midi.sending.peek()) this.midi.setSending(send);
+    });
     // remember the instrument
-    this.disposers.push(
-      effect(() => {
-        const key = this.midi.devices.chosen.value;
-        if (key && key !== settings.peek().midi.instrument) updateMidi({ instrument: key });
-      }),
-    );
+    effect(() => {
+      const key = this.midi.devices.chosen.value;
+      if (key && key !== settings.peek().midi.instrument) updateMidi({ instrument: key });
+    });
     // load the piano sound as soon as someone may send notes that play here, or in the recording
-    this.disposers.push(
-      effect(() => {
-        const someoneSends = this.peers.value.some((p) => p.remote?.midi.sending);
-        const recorded = this.recorder.state.value !== 'idle' && (someoneSends || this.midi.devices.connected.value);
-        if (recorded || (someoneSends && this.midi.target === 'piano')) void this.midi.piano.load();
-      }),
-    );
+    effect(() => {
+      const someoneSends = this.peers.value.some((p) => p.remote?.midi.sending);
+      const recorded = this.recorder.state.value !== 'idle' && (someoneSends || this.midi.devices.connected.value);
+      if (recorded || (someoneSends && this.midi.target === 'piano')) void this.midi.piano.load();
+    });
     this.midi.devices.onPresence = (present, name) => {
       if (present) trackEvent('midi_device_connected', { name });
       toast({
@@ -1920,7 +1882,7 @@ export class Session {
     switch (msg.t) {
       case 'state': {
         const info = msg.info;
-        const st = msg.state as RemoteState;
+        const st = validState(msg.state);
         if (!validInfo(info) || info.id !== id || !st) return;
         const name = info.name.slice(0, 40) || t('Guest');
         const { first, before } = this.parts.introduced(link, { ...info, name }, st);
@@ -2334,7 +2296,7 @@ export class Session {
   }
 
   private addReaction(from: string, emoji: string): void {
-    const r: Reaction = { id: this.reactionId++, from, emoji, at: Date.now() };
+    const r: Reaction = { id: this.reactionId++, from, emoji };
     this.reactions.value = [...this.reactions.peek(), r].slice(-24);
     setTimeout(() => {
       this.reactions.value = this.reactions.peek().filter((x) => x.id !== r.id);
@@ -2391,7 +2353,7 @@ export class Session {
         // (nobody: it says so itself; and not in the chat of the next lesson)
         const here = this.chat.messages.peek().some((m) => m.id === head.id);
         if (arrived && missed.length && here)
-          this.chat.system(
+          this.tell(
             t('“{file}” did not reach {names}.', { file: head.name, names: missed.map((i) => names[i]).join(', ') }),
           );
       },
@@ -2466,10 +2428,6 @@ export class Session {
       if (Math.abs(want - this.midi.delayOf(p.id)) > 8 || (want === 0 && this.midi.delayOf(p.id) !== 0))
         this.midi.setDelay(p.id, want);
     }
-  }
-
-  get isLeader(): boolean {
-    return this.room.isLeader;
   }
 }
 

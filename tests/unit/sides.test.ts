@@ -94,6 +94,26 @@ describe('a stereo sound stays one', () => {
     ).toBe(false);
   });
 
+  it('single notes at the ends of the keyboard, each on one side alone, among others that are on both', () => {
+    const s = new Sides();
+    const quiet = () => -90;
+    hears(s, 0, 500, quiet, quiet);
+    // (six seconds of them in all)
+    for (let at = 500; at < 20_500; at += 1000) {
+      hears(s, at, 300, () => -22, quiet);
+      expect(
+        hears(
+          s,
+          at + 300,
+          700,
+          () => -22,
+          () => -25,
+        ),
+        `${at / 1000} s`,
+      ).toBe(false);
+    }
+  });
+
   it('an organ played for minutes without a breath stays in stereo', () => {
     const s = new Sides();
     hears(

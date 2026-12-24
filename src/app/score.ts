@@ -132,14 +132,10 @@ export class Score {
     this.incoming = this.files.incoming;
   }
 
-  /** May this side open, close or turn the pages (musicians; the host while holding the controls)? */
+  /** May this side open, close or turn the pages (musicians; the host while holding the controls)? Anyone in the lesson
+   * may write on them (an observer too: a question, circled). */
   get canControl(): boolean {
     return this.state.canControl;
-  }
-
-  /** Anyone in the lesson may write on it (an observer too: a question, circled). */
-  get canWrite(): boolean {
-    return !!this.shared.peek().id;
   }
 
   // ------------------------------------------------------------------------------------------- the file
@@ -351,17 +347,6 @@ export class Score {
     this.remove(taken.map((k) => k.id));
     this.tellInk({ op: 'del', ids: taken.map((k) => k.id) });
     this.push({ del: taken });
-  }
-
-  /** Clear this page: one's own ink only (the others' stays theirs to take away). */
-  clearMine(page: number): void {
-    const me = this.host.selfId();
-    this.erase(
-      this.ink
-        .peek()
-        .filter((k) => k.page === page && k.by === me)
-        .map((k) => k.id),
-    );
   }
 
   undo(): void {

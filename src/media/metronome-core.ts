@@ -95,11 +95,5 @@ export function tapTempo(taps: number[]): number | null {
   return clampBpm(60000 / mean);
 }
 
-/** The beat the timeline reaches at `now`, rounded down to a whole bar: where to restart after a tempo change. */
-export function nextBarBeat(beat: number, beats: number): number {
-  const b = Math.max(1, beats);
-  return Math.ceil(beat / b - 1e-6) * b;
-}
-
 /** a report this close to where this side already is: in time (ms) */
 export const FOLLOW_MS = 8;

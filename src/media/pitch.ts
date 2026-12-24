@@ -76,6 +76,42 @@ export function nearestNote(hz: number, a4 = 440): { midi: number; cents: number
   return { midi, cents: Math.round((exact - midi) * 1000) / 10 };
 }
 
+export type Reading = ReturnType<typeof nearestNote>;
+
+/** as good as in tune (cents) */
+const IN_TUNE = 5;
+export const inTune = (r: Reading): boolean => Math.abs(r.cents) <= IN_TUNE;
+
+/** a note is said once it has been held this long (ms), */
+const HELD_MS = 500;
+/** and again no sooner than this, */
+const SAY_EVERY_MS = 2500;
+/** when it has moved by so much (cents) */
+const MOVED = 4;
+
+/** The tuner for whoever does not see its needle: which readings are worth saying aloud. */
+export class SaidNote {
+  private midi: number | null = null;
+  private since = 0;
+  private last: { r: Reading; at: number } | null = null;
+
+  /** What is shown at `now` (ms); the same if it is to be said now, or null. */
+  hear(r: Reading | null, now: number): Reading | null {
+    if (r?.midi !== this.midi) {
+      this.midi = r?.midi ?? null;
+      this.since = now;
+    }
+    if (!r || now - this.since < HELD_MS) return null;
+    const was = this.last;
+    if (was && now - was.at < SAY_EVERY_MS) return null;
+    // (played again after a silence: that is a question again)
+    const same = was && was.at > this.since && was.r.midi === r.midi && inTune(was.r) === inTune(r);
+    if (same && Math.abs(was.r.cents - r.cents) < MOVED) return null;
+    this.last = { r, at: now };
+    return r;
+  }
+}
+
 /** The tuner listens again this often (ms). It listens to 85 ms at a time: more often would hear the same sound again,
  * and each time is millions of multiplications, next to a lesson. */
 export const LISTEN_EVERY_MS = 80;

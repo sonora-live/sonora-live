@@ -8,7 +8,7 @@ import { session } from '../app/session.ts';
 export function CannotOpen({ id, what }: { id: string | null; what: 'track' | 'score' }) {
   if (!id) return null;
   const names = session.peers.value
-    .filter((p) => Array.isArray(p.remote?.cannotOpen) && p.remote.cannotOpen.includes(id))
+    .filter((p) => p.remote?.cannotOpen?.includes(id))
     .map((p) => p.info.name)
     .join(', ');
   if (!names) return null;

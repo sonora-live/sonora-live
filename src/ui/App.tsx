@@ -7,6 +7,7 @@ import { Logo } from './icons.tsx';
 import { Lobby } from './Lobby.tsx';
 import { Room } from './Room.tsx';
 import { CameraMode } from './PhoneCam.tsx';
+import { Spoken } from './Spoken.tsx';
 import { t } from '../app/i18n.ts';
 
 export function App() {
@@ -41,6 +42,7 @@ export function App() {
       {phase === 'room' && <Room />}
       {phase === 'left' && <Left />}
       <Toasts />
+      <Spoken />
     </>
   );
 }

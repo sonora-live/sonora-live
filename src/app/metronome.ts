@@ -29,8 +29,6 @@ const LEAD_MS = 200;
 const LEAD_LATE_MS = 60;
 /** clicks are scheduled this far ahead of what the audio thread has made already */
 const LOOKAHEAD_MS = 160;
-/** two clicks closer to each other than this are the same beat */
-const SAME_MS = 30;
 const TICK_MS = 25;
 
 interface Metro extends MetronomeSetup {
@@ -177,8 +175,10 @@ export class Metronome {
     if (this.timer && Math.max(was.to, to) > performance.now()) this.again();
   }
 
-  private isCounted(at: number): boolean {
-    return at > this.counted.from - SAME_MS && at < this.counted.to - SAME_MS;
+  /** (Whatever the sound's delay has changed by since the moments were given: the nearest of our clicks is the same one.) */
+  private isCounted(at: number, s: MetroShared): boolean {
+    const near = 30_000 / (s.bpm * s.sub);
+    return at > this.counted.from - near && at < this.counted.to - near;
   }
 
   /** While it runs: the first moment from `at` on (this side's clock) at which one of its bars begins. */
@@ -348,7 +348,7 @@ export class Metronome {
       // already scheduled
       if (c.index <= this.lastIndex) continue;
       this.lastIndex = c.index;
-      if (awake && !this.isCounted(c.at)) voice.play(c.kind, ctxTimeAt(ctx, c.at));
+      if (awake && !this.isCounted(c.at, s)) voice.play(c.kind, ctxTimeAt(ctx, c.at));
       if (c.kind !== 'sub') {
         this.flashes.push(
           setTimeout(() => (this.lit.value = { beat: c.beat, kind: c.kind, at: c.at }), Math.max(0, c.at - now)),
@@ -363,14 +363,5 @@ export class Metronome {
   private report(s: MetroShared, now: number): void {
     if (this.ref.peek() !== this.host.selfId() || now < s.anchor) return;
     this.state.report({ beat: Math.round(timelinePos(timeline(s), now) * 1e6) / 1e6 });
-  }
-
-  /** For tests: the clicks this side will hear between two moments of the shared wall clock (ms since 1970). */
-  heardBetween(fromEpoch: number, toEpoch: number): { at: number; kind: ClickKind }[] {
-    const s = this.shared.peek();
-    const o = performance.timeOrigin;
-    return clicksBetween(timeline(s), s, fromEpoch - o, toEpoch - o, this.delay.peek())
-      .filter((c) => !this.isCounted(c.at))
-      .map((c) => ({ at: c.at + o, kind: c.kind }));
   }
 }

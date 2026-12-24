@@ -2,11 +2,12 @@
 // connect directly with WebRTC (src/net/peer.ts). The relay only carries this handshake, end-to-end encrypted
 // with a key derived from the room code: the brokers see random topic names and opaque bytes.
 //
-// There is no host. A room exists while someone is in it; the member who has been there longest (the leader)
-// answers newcomers, so the room survives anyone leaving or reloading.
+// The room is nobody's server: it exists while someone is in it, and the member who has been there longest (the leader)
+// answers newcomers, so it survives anyone leaving or reloading. (Its host is another matter: who may change its rules,
+// src/net/policy.ts.)
 //
 // Messages on the room topic (JSON {v, mid, from, t, ...}):
-//   hello   {info, joining, alone, opened}
+//   hello   {info, joining, alone, opened, onlyTab}
 //                                    "let me in" (repeated until answered). Members who are alone repeat it
 //                                    slowly too, so two people who opened the same empty room at the same
 //                                    moment find each other (the one who came first stays). opened: said by the
@@ -674,10 +675,6 @@ export class Room {
 
   private after(ms: number, fn: () => void): void {
     this.timers.push(setTimeout(fn, ms));
-  }
-
-  close(): void {
-    this.leave();
   }
 }
 

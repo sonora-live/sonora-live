@@ -1217,6 +1217,34 @@ describe('in time', () => {
     }
   });
 
+  it('their connection gets better, or worse, during the count-in: still one row of clicks', async () => {
+    for (const change of [-45, 45]) {
+      metronome({ countIn: true, bpm: 100, beats: 4 });
+      const l = new Lesson();
+      l.way = 60;
+      const [teacher, student] = [l.join('teacher'), l.join('student')];
+      void teacher.backing.load(track());
+      await wait(1000);
+      teacher.metronome.start();
+      await wait(3000);
+      const from = performance.now();
+      teacher.backing.play();
+      await wait(1000);
+      // (what the student hears of the teacher takes that much less, or more)
+      l.way += change;
+      await wait(7000);
+      const own = [student.metronome, student.backing].flatMap((x) => Object.values(x as object));
+      const heard = h.voices
+        .filter((v) => own.includes(v))
+        .flatMap((v) => v.log.map((c) => c.at))
+        .filter((at) => at > from && at < from + 7000)
+        .sort((a, b) => a - b);
+      const gaps = heard.slice(1).map((at, i) => Math.round(at - heard[i]));
+      for (const g of gaps) expect(Math.abs(g - 600), `${change} ms: ${gaps.join(' ')}`).toBeLessThanOrEqual(60);
+      for (const p of [teacher, student]) l.leave(p.id);
+    }
+  });
+
   it('Pause during the count-in stops its clicks', async () => {
     metronome({ countIn: true, bpm: 60, beats: 4 });
     const t = w.join('teacher');
@@ -1305,9 +1333,11 @@ describe('in time', () => {
     });
     await wait(1000);
     expect(t.metronome.shared.value.beat).toBe(0);
+    const lit = t.metronome.lit.value!;
     t.metronome.onControl('student', { t: 'mt-at', ver: 3, beat: 1e300 });
-    await wait(1000);
-    expect(t.metronome.lit.value).not.toBeNull();
+    await wait(3000);
+    // (it goes on, and not only for what was scheduled already)
+    expect(t.metronome.lit.value!.at).toBeGreaterThan(lit.at + 2000);
   });
 });
 

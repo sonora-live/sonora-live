@@ -43,10 +43,7 @@ const BUFFERING = 3;
  *    failed   YouTube does not play the video here (`why`): it says so once, and answers nothing after that. The one who
  *             pressed Play may still start and stop it for the others */
 export type PlayerState =
-  | { is: 'away' }
-  | { is: 'coming' }
-  | { is: 'ready'; player: YtPlayer }
-  | { is: 'failed'; why: WhyNot };
+  { is: 'away' } | { is: 'coming' } | { is: 'ready'; player: YtPlayer } | { is: 'failed'; why: WhyNot };
 
 /** its owner lets it be played on YouTube only; it is no longer there; another error; YouTube is out of reach */
 export type WhyNot = 'owner' | 'gone' | 'error' | 'unreachable';

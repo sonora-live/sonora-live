@@ -1,6 +1,6 @@
 // Lessons with everything but the screen: the whole session on every page (tests/unit/support/app.ts), each with a
 // browser of its own. What a person would notice of how its parts work together: nobody is told twice, nothing is
-// left on, what one wrote is there after a reload. How connections are made and repaired: lesson.test.ts.
+// left on, what one wrote is there after a reload. How connections are made and repaired: participants.test.ts, both-call.test.ts.
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { NoteState } from '../../src/midi/wire.ts';
@@ -397,7 +397,6 @@ describe('what the screen says of the room', () => {
   });
 });
 
-// The same idea as in lesson.test.ts, with everything the session holds on to: fewer, for they take longer.
 const pictures = (v: Visitor) => v.session.peers.peek().filter((p) => p.link === 'connected').length;
 
 describe('the lesson’s time', () => {
@@ -772,7 +771,8 @@ it('the host’s rules hold on an older page too, which goes by the version alon
 describe('anything, in any order, with the whole app', () => {
   const NAMES = ['Ana', 'Ben', 'Cleo'];
   const sequences = Number(process.env.SEQUENCES ?? 8);
-  for (let seed = 1; seed <= sequences; seed++)
+  const from = Number(process.env.FROM ?? 1);
+  for (let seed = from; seed < from + sequences; seed++)
     it(`sequence ${seed}`, async () => {
       const app = new App(seed);
       const random = seeded(seed * 104_729);

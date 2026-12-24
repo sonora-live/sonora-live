@@ -87,7 +87,6 @@ export class SharedState<T extends object> {
     this.now = signal({ ...kind.nothing(), ver: 0, by: '' });
   }
 
-  /** May this side change it (musicians; only the host while they hold the controls)? */
   /** The host took the controls while one was choosing a file: nothing happens with it, and this is why. */
   sayHeld(): void {
     toast({
@@ -96,6 +95,7 @@ export class SharedState<T extends object> {
     });
   }
 
+  /** May this side change it (musicians; only the host while they hold the controls)? */
   get canControl(): boolean {
     return !this.host.observer() && this.host.mayControl(this.host.selfId());
   }

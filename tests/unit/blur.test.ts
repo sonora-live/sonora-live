@@ -13,6 +13,9 @@ let now = 0;
 /** how long the page is held by one mask, ms; by the first one of a segmenter, longer by this */
 let maskMs = 0;
 let firstMs = 0;
+/** the masks are made beside the page, which is not held by them */
+let beside = false;
+let waits: { at: number; go: () => void }[] = [];
 const page = Object.assign(new EventTarget(), { hidden: false, createElement: () => element() });
 /** what this browser's canvas can be drawn with */
 let draws = ['2d', 'webgl'];
@@ -59,8 +62,10 @@ class Segmentation {
   async close() {}
   async send() {
     if (failing) throw new Error('no mask');
-    now += maskMs + (this.first ? firstMs : 0);
+    const takes = maskMs + (this.first ? firstMs : 0);
     this.first = false;
+    if (beside) await new Promise<void>((go) => waits.push({ at: now + takes, go }));
+    else now += takes;
     if (taken) this.h.m!.lost = true;
     if (!this.h.m!.lost) masks++;
     this.done({ segmentationMask: { width: 256, height: 144 } });
@@ -71,6 +76,8 @@ beforeEach(() => {
   now = 1000;
   maskMs = 10;
   firstMs = 0;
+  beside = false;
+  waits = [];
   taken = false;
   page.hidden = false;
   draws = ['2d', 'webgl'];
@@ -90,13 +97,19 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** the camera, blurred for ten seconds; how often it gave up since */
-async function blurred() {
+/** the camera, blurred from now on; how often it gave up */
+async function begun() {
   const { Blurred } = await import('../../src/media/blur.ts');
   const camera = { getSettings: () => ({ width: 640, height: 360, frameRate: 30 }) };
   const b = await Blurred.create(camera as unknown as MediaStreamTrack);
   const seen = { gaveUp: 0, stop: () => b.stop() };
   b.onTooSlow = () => seen.gaveUp++;
+  return seen;
+}
+
+/** the same, after ten seconds that went well */
+async function blurred() {
+  const seen = await begun();
   await frames(300);
   expect(seen.gaveUp).toBe(0);
   return seen;
@@ -105,6 +118,8 @@ async function blurred() {
 async function frames(n: number): Promise<void> {
   for (let i = 0; i < n; i++) {
     now += 33;
+    for (const w of waits) if (w.at <= now) w.go();
+    waits = waits.filter((w) => w.at > now);
     tick();
     await Promise.resolve();
     await Promise.resolve();
@@ -240,6 +255,28 @@ describe('the lesson comes first', () => {
     maskMs = 3000;
     await frames(10);
     expect(seen.gaveUp).toBeGreaterThan(0);
+  });
+
+  it('masks that take a third of a second each: given up, though no frame is late', async () => {
+    for (beside of [false, true]) {
+      const seen = await blurred();
+      maskMs = 300;
+      await frames(300);
+      expect(seen.gaveUp, beside ? 'beside the page' : 'holding it').toBeGreaterThan(0);
+      seen.stop();
+      maskMs = 10;
+    }
+  });
+
+  it.each([
+    [3000, 'may take its time', false],
+    [6000, 'says it all with six seconds', true],
+  ])('the first mask, of %i ms, %s', async (ms, _, givenUp) => {
+    beside = true;
+    firstMs = ms;
+    const seen = await begun();
+    await frames(300);
+    expect(seen.gaveUp > 0).toBe(givenUp);
   });
 
   it('masks that hold it for twelve seconds, again and again: given up at the second', async () => {

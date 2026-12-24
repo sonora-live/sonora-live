@@ -660,7 +660,7 @@ function ConnectionTab() {
             placeholder="turn:relay.example.com:3478, turns:relay.example.com:443"
             value={turn.urls}
             onInput={(e) => setTurn({ ...turn, urls: (e.currentTarget as HTMLInputElement).value })}
-            aria-label="TURN URLs"
+            aria-label={t('TURN addresses')}
           />
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
             <input

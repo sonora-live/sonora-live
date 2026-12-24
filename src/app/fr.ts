@@ -521,6 +521,7 @@ export const FR: Record<string, string> = spaced({
   'Most connections are direct. A few networks (some offices, schools, mobile carriers) block that; a TURN relay gets through. You can use your own, for example a free Metered account or your own coturn server.':
     'La plupart des connexions sont directes. Quelques réseaux (certains bureaux, écoles, opérateurs mobiles) les bloquent ; un relais TURN passe au travers. Vous pouvez utiliser le vôtre, par exemple un compte Metered gratuit ou votre propre serveur coturn.',
   Username: 'Nom d’utilisateur',
+  'TURN addresses': 'Adresses TURN',
   'TURN username': 'Nom d’utilisateur TURN',
   Credential: 'Mot de passe',
   'TURN credential': 'Mot de passe TURN',
@@ -1060,4 +1061,11 @@ export const FR: Record<string, string> = spaced({
   'Not now': 'Pas maintenant',
   'Not now: Settings, Room keeps it for you': 'Pas maintenant : il reste dans Réglages, Salle',
   'Delete it for good': 'Supprimer pour de bon',
+  'Reconnecting to {name}…': 'Reconnexion à {name}…',
+  '{name} is connected again': 'La connexion avec {name} est rétablie',
+  'Microphone on': 'Micro allumé',
+  'Camera on': 'Caméra allumée',
+  '{note}, in tune': '{note}, juste',
+  '{note}, {n} cents too high': '{note}, trop haut de {n} cents',
+  '{note}, {n} cents too low': '{note}, trop bas de {n} cents',
 });

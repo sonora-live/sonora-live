@@ -161,7 +161,7 @@ export class Voices {
     // (Safari on a phone: the system alone decides)
     if (!el.setSinkId || v.moving) return;
     v.moving = true;
-    for (let id: string | null = null; id !== this.host.output() && (el.sinkId ?? '') !== this.host.output(); ) {
+    for (let id: string | null = null; id !== this.host.output() && (el.sinkId ?? '') !== this.host.output();) {
       id = this.host.output();
       // refused, or unplugged this very moment: it plays where it did, and is asked again when the devices change
       await el.setSinkId(id).catch((e: unknown) => log('output refused', String(e)));

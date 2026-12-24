@@ -297,6 +297,7 @@ export function BackingPlayer() {
                 value={vol}
                 onInput={(e) => b.setVolume(Number((e.currentTarget as HTMLInputElement).value))}
                 aria-label={t('Backing track volume, on this device only')}
+                aria-valuetext={`${Math.round(vol * 100)}%`}
               />
             </span>
           </div>

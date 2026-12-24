@@ -76,11 +76,10 @@ export function fileName(meta: RecMeta): string {
   return `${t('Lesson')} ${when}${who}.${extensionOf(meta.mime)}`;
 }
 
-/** someone else recording: who, since when (their clock: shown as elapsed from when it was heard) */
+/** someone else recording */
 export interface OtherRecording {
   id: string;
   name: string;
-  since: number;
 }
 
 type RecorderPhase =
@@ -434,7 +433,7 @@ export class Recorder {
     const list = this.others.peek().filter((o) => o.id !== from);
     if (msg.on === true) {
       const since = Number(msg.since) || 0;
-      this.others.value = [...list, { id: from, name, since: Date.now() }];
+      this.others.value = [...list, { id: from, name }];
       if (this.told.get(from) === since) return;
       this.told.set(from, since);
       this.host.note(t('{name} started recording.', { name }));

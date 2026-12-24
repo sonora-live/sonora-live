@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = 5179;
+/** (a copy of the folder needs another: a server that runs there already is taken for its own) */
+const PORT = process.env.E2E_PORT ?? 5179;
 /** the tests over simulated networks: their own project (and CI job), long and timing-sensitive */
 const NETWORK = ['**/latency.spec.ts', '**/network.spec.ts'];
 

@@ -31,21 +31,20 @@ agents alike: where things are, the commands, and the rules that are not obvious
 [docs/state-machines.md](docs/state-machines.md) lists every state the app can be in. Before sending a change:
 
 ```sh
-npm run typecheck
-npm test             # unit tests
+npm run format       # Prettier
+npm run check        # format, types, unit tests, build
 npm run e2e          # browser tests: real WebRTC between Chromium instances
-npm run build
 ```
 
 [CI](.github/workflows/ci.yml) runs all of them, the browser tests both on the development server and on the
-production build.
+production build (those over simulated networks: on the first).
 
 ### Guidelines
 
 - **Reliability first.** A lesson must never stop because of us: handle every failure path (permissions refused,
   devices unplugged, networks changing, messages lost or duplicated), and add a test for each bug you fix.
-- **Sound is sacred.** No processing on the instrument path in pure mode, no buffering that is not needed, nothing
-  between the network and the speakers.
+- **Sound is sacred.** Nothing processes an instrument unless it is asked for or both would howl (echo cancelling on
+  speakers), no buffering that is not needed, nothing between the network and the speakers.
 - **Plain words in the interface.** Teachers and students are musicians, not network engineers.
 - **Every word on screen goes through `t()`** (or `tn()` for plurals) from [`src/app/i18n.ts`](src/app/i18n.ts), written
   in English as a whole sentence, with `{placeholders}` and, where needed, `<b>`, `<code>` or `<a>` (rendered by
@@ -55,12 +54,12 @@ production build.
 - Where it fits, write tests in `tests/unit` (Vitest) or `tests/e2e` (Playwright; `tests/e2e/fake-midi.ts` provides a
   pretend MIDI instrument).
 - What happens to people's connections (someone reloads, sleeps, changes networks, leaves while entering) is quickest
-  to try and to test in `tests/unit/lesson.test.ts` and, with the whole session, `tests/unit/session.test.ts`: several
-  people in one process, on a clock that only moves when told. After a change to `src/net`,
-  `src/app/participants.ts` or `src/app/session.ts`, let them play many random sequences:
-  `SEQUENCES=2000 npx vitest run tests/unit/lesson.test.ts`, and 200 of `session.test.ts` (a failure has everyone's
-  screen and what happened before; its number brings it back). After a change to microphones, cameras, screen sharing or
-  sound settings: 200 of `belief.test.ts` (is what each one says of them so, and what the others believe?).
+  to try and to test in `tests/unit/session.test.ts`, and who is let in, in `tests/unit/door.test.ts`: several people in
+  one process, on a clock that only moves when told. After a change to `src/net`, `src/app/participants.ts` or
+  `src/app/session.ts`, let them play many random sequences: `SEQUENCES=200 npx vitest run tests/unit/session.test.ts`,
+  and as many of `door.test.ts` and `camera-phone.test.ts` (a failure has everyone's screen and what happened before; its
+  number brings it back: `FROM=<number> SEQUENCES=1`). After a change to microphones, cameras, screen sharing or sound
+  settings: 200 of `belief.test.ts` (is what each one says of them so, and what the others believe?).
 
 ## Project layout
 

@@ -47,7 +47,7 @@ export interface LessonWord {
   name?: string;
 }
 
-/** someone in the lesson who has not been heard for this long is gone (everyone says something every half minute) */
+/** someone in the lesson who has not been heard for this long is gone (everyone says something every few seconds) */
 export const ALONE_MS = 60_000;
 
 const RANK: Record<LessonState, number> = { on: 2, new: 1, over: 0 };
@@ -146,11 +146,6 @@ export class Lesson<L extends { readonly id: string }> {
     const near = this.host.nearby(id);
     if (near !== undefined && !this.ours.get(id)) this.ours.set(id, near);
     return this.ours.get(id) ?? true;
-  }
-
-  /** The same, by what they said of themselves. */
-  isOurs(id: string): boolean {
-    return this.ourselves(id, this.said.get(id)?.name);
   }
 
   /**

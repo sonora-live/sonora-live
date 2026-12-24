@@ -18,10 +18,20 @@ import {
   X,
 } from 'lucide-preact';
 import { session } from '../app/session.ts';
+import { say } from '../app/notify.ts';
 import { settings, update, updateMidi } from '../app/settings.ts';
 import { t } from '../app/i18n.ts';
 import { MAX_BPM, MIN_BPM, tapTempo, type MetronomeSetup } from '../media/metronome-core.ts';
-import { detectPitch, LISTEN_EVERY_MS, nearestNote, samplesAt, Steady } from '../media/pitch.ts';
+import {
+  detectPitch,
+  inTune,
+  LISTEN_EVERY_MS,
+  nearestNote,
+  SaidNote,
+  samplesAt,
+  Steady,
+  type Reading,
+} from '../media/pitch.ts';
 import { engine } from '../media/engine.ts';
 import { BackingPlayer } from './BackingTrack.tsx';
 import { ScorePicker, scoreHidden, scoreShown } from './Score.tsx';
@@ -393,6 +403,7 @@ function MetronomePanel() {
             value={vol}
             onInput={(e) => m.setVolume(Number((e.currentTarget as HTMLInputElement).value))}
             aria-label={t('Metronome volume, on this device only')}
+            aria-valuetext={`${Math.round(vol * 100)}%`}
           />
         </span>
       </div>
@@ -404,7 +415,7 @@ function MetronomePanel() {
 
 const REFERENCES = [415, 430, 432, 435, 438, 440, 441, 442, 443, 444, 446];
 
-/** Tell the pitch heard through `track` whenever it changes (null: none). Returns how to stop. */
+/** Tell the pitch heard through `track`, again and again (null: none). Returns how to stop. */
 function listenTo(track: MediaStreamTrack, tell: (hz: number | null) => void): () => void {
   const ctx = engine.ensure();
   if (!ctx) return () => {};
@@ -416,16 +427,12 @@ function listenTo(track: MediaStreamTrack, tell: (hz: number | null) => void): (
   const steady = new Steady();
   let frame = 0;
   let last = -Infinity;
-  let was: number | null = null;
   const loop = (now: number) => {
     frame = requestAnimationFrame(loop);
     if (now - last < LISTEN_EVERY_MS) return;
     last = now;
     an.getFloatTimeDomainData(buf);
-    const hz = steady.hear(detectPitch(buf, ctx.sampleRate, 40, 2100), now);
-    if (hz === was) return;
-    was = hz;
-    tell(hz);
+    tell(steady.hear(detectPitch(buf, ctx.sampleRate, 40, 2100), now));
   };
   loop(performance.now());
   return () => {
@@ -437,6 +444,14 @@ function listenTo(track: MediaStreamTrack, tell: (hz: number | null) => void): (
 /** rounded first: a hair flat is "0", not "-0" */
 const signed = (n: number) => (Math.round(n) > 0 ? '+' : '') + Math.round(n);
 
+/** the same in words */
+function inWords(r: Reading): string {
+  const note = noteName(r.midi);
+  const n = Math.round(Math.abs(r.cents));
+  if (inTune(r)) return t('{note}, in tune', { note });
+  return r.cents > 0 ? t('{note}, {n} cents too high', { note, n }) : t('{note}, {n} cents too low', { note, n });
+}
+
 /** Listens to this side's microphone and shows the nearest note and how far off it is. */
 function TunerPanel() {
   const a4 = settings.value.tunerA4;
@@ -447,12 +462,18 @@ function TunerPanel() {
   const noMic = !!media.audioProblem.value;
   useEffect(() => {
     let stop = () => {};
+    const aloud = new SaidNote();
+    const heard = (hz: number | null) => {
+      setHz(hz);
+      const r = aloud.hear(hz === null ? null : nearestNote(hz, settings.peek().tunerA4), performance.now());
+      if (r) say(inWords(r));
+    };
     // a copy of the lesson's microphone, which goes on while muted (the tuner listens; nothing is sent)
     const end = media.listen((track) => {
       stop();
       // (what was heard through another microphone is over)
       setHz(null);
-      stop = track ? listenTo(track, setHz) : () => {};
+      stop = track ? listenTo(track, heard) : () => {};
     });
     // lost before: asked for once more, now that it is needed
     if (media.audioProblem.peek()) void media.retryMicrophone();
@@ -462,19 +483,18 @@ function TunerPanel() {
     };
   }, []);
   const cents = reading?.cents ?? 0;
-  const inTune = !!reading && Math.abs(cents) <= 5;
+  const good = !!reading && inTune(reading);
   return (
     <div class="tool tuner" data-testid="tuner">
       <div class="tool-row">
-        <div class={`tuner-note ${inTune ? 'in' : ''}`} aria-live="polite">
-          {reading ? noteName(reading.midi) : '–'}
-        </div>
+        <div class={`tuner-note ${good ? 'in' : ''}`}>{reading ? noteName(reading.midi) : '–'}</div>
         <div
           class="tuner-meter"
           role="meter"
           aria-valuemin={-50}
           aria-valuemax={50}
           aria-valuenow={cents}
+          aria-valuetext={reading ? inWords(reading) : '–'}
           aria-label={t('Cents off the note')}
         >
           <span class="tuner-scale" aria-hidden="true">
@@ -486,7 +506,7 @@ function TunerPanel() {
             <b class="tuner-zone" />
             {reading && (
               <b
-                class={`tuner-needle ${inTune ? 'in' : ''}`}
+                class={`tuner-needle ${good ? 'in' : ''}`}
                 style={{ left: `${50 + Math.max(-50, Math.min(50, cents))}%` }}
               />
             )}

@@ -106,7 +106,7 @@ export function stats(page: Page) {
 }
 
 /** A WAV file (16-bit mono, 48 kHz) of noise bursts at irregular moments: easy to find again in a recording. */
-export function burstsWav(seconds: number, seed = 7): Buffer {
+export function burstsWav(seconds: number): Buffer {
   const sr = 48000;
   const n = sr * seconds;
   const b = Buffer.alloc(44 + n * 2);
@@ -122,7 +122,7 @@ export function burstsWav(seconds: number, seed = 7): Buffer {
   b.writeUInt16LE(16, 34);
   b.write('data', 36);
   b.writeUInt32LE(n * 2, 40);
-  let s = seed;
+  let s = 7;
   const rand = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
   let i = 0;
   while (i < n) {

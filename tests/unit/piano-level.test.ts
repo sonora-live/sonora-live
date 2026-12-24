@@ -100,7 +100,7 @@ const audio = vi.hoisted(() => {
   const run = (seconds: number) => {
     let most = 0;
     let level = 0;
-    for (const end = time.now + seconds; time.now < end; ) {
+    for (const end = time.now + seconds; time.now < end;) {
       const from = time.now;
       time.now += 128 / 48_000;
       for (const p of params) p.render(from, time.now);

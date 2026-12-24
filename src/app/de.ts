@@ -509,6 +509,7 @@ export const DE: Record<string, string> = {
   'Most connections are direct. A few networks (some offices, schools, mobile carriers) block that; a TURN relay gets through. You can use your own, for example a free Metered account or your own coturn server.':
     'Die meisten Verbindungen sind direkt. Manche Netzwerke (einige Büros, Schulen, Mobilfunkanbieter) blockieren das; ein TURN-Relay kommt durch. Du kannst dein eigenes nutzen, zum Beispiel ein kostenloses Metered-Konto oder deinen eigenen coturn-Server.',
   Username: 'Benutzername',
+  'TURN addresses': 'TURN-Adressen',
   'TURN username': 'TURN-Benutzername',
   Credential: 'Passwort',
   'TURN credential': 'TURN-Passwort',
@@ -1048,4 +1049,11 @@ export const DE: Record<string, string> = {
   'Not now': 'Jetzt nicht',
   'Not now: Settings, Room keeps it for you': 'Jetzt nicht: Sie bleibt unter Einstellungen, Raum',
   'Delete it for good': 'Endgültig löschen',
+  'Reconnecting to {name}…': 'Verbinde neu mit {name}…',
+  '{name} is connected again': 'Die Verbindung zu {name} steht wieder',
+  'Microphone on': 'Mikrofon an',
+  'Camera on': 'Kamera an',
+  '{note}, in tune': '{note}, stimmt',
+  '{note}, {n} cents too high': '{note}, {n} Cent zu hoch',
+  '{note}, {n} cents too low': '{note}, {n} Cent zu tief',
 };
