@@ -19,21 +19,20 @@ export function CannotOpen({ id, what }: { id: string | null; what: 'track' | 's
     <p class="held-note" role="status" data-testid={`${what}-cannot`}>
       <TriangleAlert size={14} />
       <span>
-        {!names
-          ? t(
-              'Not heard by {names} yet: a part of the app could not be downloaded there. It is tried again by itself.',
-              {
-                names: later,
-              },
-            )
-          : what === 'track'
+        {names &&
+          (what === 'track'
             ? t(
                 'Not heard by {names}: it does not open on their device. An MP3 of up to 15 minutes plays everywhere.',
                 {
                   names,
                 },
               )
-            : t('Not seen by {names}: it does not open on their device.', { names })}
+            : t('Not seen by {names}: it does not open on their device.', { names }))}
+        {names && later && ' '}
+        {later &&
+          t('Not heard by {names} yet: a part of the app could not be downloaded there. It is tried again by itself.', {
+            names: later,
+          })}
       </span>
     </p>
   );

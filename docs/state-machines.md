@@ -37,8 +37,9 @@ The room's rules (its limit, its host, who holds the shared controls) are no mac
 of, like the shared tools below. Copies meet again after any absence, and [`agree()`](../src/net/policy.ts) says which
 holds, the same on both sides: ask it, wherever two of them meet. (Rules marked `stale` are not compared: a phone lent as
 a camera has them left from people who are gone, and whoever comes in opens the room again.) `limit` is `chosen` plus the
-places made for those who knocked, and comes down again when these have been empty for a while (`giveBackPlace()`; not
-while the host is away: the empty place is theirs).
+places made for those who knocked, and comes down again when these have been empty for a while (`giveBackPlace()`; a
+while longer when the host is away: the empty place is theirs. But not for ever: the host may be a student who came before
+the teacher, and has gone home).
 
 A room is not a lesson: a teacher stays in it all afternoon, and one student follows the other. Which lesson this is has
 an id that everyone in it shares, and whoever meets compares theirs ([`goOn()`](../src/app/lesson.ts) says which goes on,

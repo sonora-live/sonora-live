@@ -61,6 +61,36 @@ describe('a place made for someone who knocked', () => {
     expect(cleo.toasts.filter((x) => x.startsWith('Room limited'))).toEqual([]);
   });
 
+  it.each(['the student opened the link first', 'the teacher’s browser crashed, and they are back in a new tab'])(
+    '%s: whoever is early later in the afternoon knocks, and hears nothing of the lesson before',
+    async (how) => {
+      const app = new App();
+      const crashed = how.includes('crashed');
+      let ana = await app.enter(crashed ? 'Ana' : 'Ben');
+      let ben = await app.enter(crashed ? 'Ben' : 'Ana', ana.code);
+      if (!crashed) [ana, ben] = [ben, ana];
+      await app.until(() => connected(ana));
+      if (crashed) {
+        ana.close(true);
+        app.people.delete('Ana');
+        ana = await app.again('Ana', ana);
+        await app.until(() => connected(ana), MINUTE);
+      }
+      expect(ana.session.isHost.peek()).toBe(false);
+      await pass(20 * MINUTE);
+      const cleo = await letIn(app, 'Cleo', ana, 2);
+      await pass(2 * MINUTE);
+      leaves(app, ben);
+      await pass(15 * MINUTE);
+      expect([limit(ana), limit(cleo)]).toEqual([2, 2]);
+      ana.do((s) => s.sendChat('Cleo, your mother still owes me for March'));
+      const dan = await comesEarly(app, ana);
+      expect(inside(dan), app.describe()).toBe(false);
+      expect(dan.chat).toEqual([]);
+      expect(ana.session.knocks.peek().map((k) => k.name)).toEqual(['Dan']);
+    },
+  );
+
   it('the student before had only shut the laptop when the next one was let in: the one after that knocks too', async () => {
     const app = new App();
     const ana = await app.enter('Ana');

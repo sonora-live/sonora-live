@@ -169,6 +169,9 @@ const KNOCK_KEPT_MS = 20_000;
 const IGNORE_KNOCK_MS = 5 * 60_000;
 /** a place made for someone who knocked is kept this long after they have gone */
 const PLACE_KEPT_MS = 5 * 60_000;
+/** and this long while the room's host is away: it is theirs, should a laptop have to start again. Not for as long as they
+ * are away: the host may be the first student of the afternoon, who opened the link before the teacher did */
+const HOST_PLACE_KEPT_MS = 10 * 60_000;
 /** changes of what the others are told are gathered for this long */
 const STATE_SOON_MS = 60;
 /** the microphone's sound leaves in pieces this long */
@@ -1151,17 +1154,15 @@ export class Session {
   /**
    * A place made for someone who knocked goes with them. (A teacher has one room for the afternoon: a student who was
    * early is let in, and from then on whoever is early would walk into the lesson before theirs, unasked.) Not at once:
-   * whoever closed the tab by mistake, or whose laptop went flat, is back in a minute. And not while the room's host is
-   * away: the empty place is theirs. Looked at every second.
+   * whoever closed the tab by mistake, or whose laptop went flat, is back in a minute. Looked at every second.
    */
   private giveBackPlace(): void {
     const { limit, chosen, host } = this.policy.peek();
     const need = chosen && Math.max(chosen, this.room.taken('') || 1);
-    const settled = this.roomPhase.peek() === 'in' && this.memberList().some((m) => m.id === host);
-    if (!need || need >= limit || !settled || this.knocks.peek().length) this.spare = 0;
+    const kept = this.memberList().some((m) => m.id === host) ? PLACE_KEPT_MS : HOST_PLACE_KEPT_MS;
+    if (!need || need >= limit || this.roomPhase.peek() !== 'in' || this.knocks.peek().length) this.spare = 0;
     else if (!this.spare) this.spare = Date.now();
-    else if (Date.now() - this.spare > PLACE_KEPT_MS && !this.camOf.peek())
-      this.change({ limit: need, chosen }, { gone: true });
+    else if (Date.now() - this.spare > kept && !this.camOf.peek()) this.change({ limit: need, chosen }, { gone: true });
   }
 
   /** Leave them outside: not asked again for a while. (Its ✕ is beside "Let in", and they are told nothing: whoever
