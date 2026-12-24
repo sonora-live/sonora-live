@@ -1937,6 +1937,23 @@ describe('taken away by mistake: a press on Undo brings it back', () => {
     for (const p of [t, s]) expect(p.video.shared.value).toMatchObject({ id: 'dQw4w9WgXcQ', playing: false, pos: 90 });
   });
 
+  it('the video, while the other one has opened theirs: that one can be had back as well', async () => {
+    const [t, s] = [w.join('teacher'), w.join('student')];
+    t.video.open('dQw4w9WgXcQ');
+    await wait(100);
+    t.video.close();
+    await wait(100);
+    s.video.open('aaaaaaaaaaa');
+    s.video.seek(50);
+    await wait(100);
+    undo();
+    await wait(100);
+    for (const p of [t, s]) expect(p.video.shared.value.id).toBe('dQw4w9WgXcQ');
+    undo();
+    await wait(100);
+    for (const p of [t, s]) expect(p.video.shared.value).toMatchObject({ id: 'aaaaaaaaaaa', pos: 50 });
+  });
+
   it('a score nobody wrote on yet, on its page', async () => {
     const [t, s] = [w.join('teacher'), w.join('student')];
     t.score.load(pdf());

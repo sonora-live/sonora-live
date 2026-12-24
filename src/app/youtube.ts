@@ -197,14 +197,26 @@ export class SharedVideo {
 
   /** Close it, for everyone. (It can be had back, where it was.) */
   close(): void {
-    const s = this.shared.peek();
-    if (!s.id || !this.canControl) return;
-    const { id, rate, ref } = s;
-    const pos = Math.max(0, timelinePos(this.timeline(s), performance.now()));
+    const before = this.asItIs();
+    if (!before || !this.canControl) return;
     this.change({ id: null, playing: false, pos: 0 });
-    this.state.offerBack(id, t('The video was closed'), () =>
-      this.change({ id, rate, ref, pos, playing: false, anchor: performance.now() }),
-    );
+    this.offerBack(before);
+  }
+
+  /** The video as it is here, paused. */
+  private asItIs() {
+    const s = this.shared.peek();
+    const pos = Math.max(0, timelinePos(this.timeline(s), performance.now()));
+    return s.id ? { id: s.id, rate: s.rate, ref: s.ref, pos, playing: false } : null;
+  }
+
+  private offerBack(was: NonNullable<ReturnType<SharedVideo['asItIs']>>): void {
+    this.state.offerBack(was.id, t('The video was closed'), () => {
+      // (also when the other one has opened another since)
+      const before = this.asItIs();
+      this.change({ ...was, anchor: performance.now() });
+      if (before) this.offerBack(before);
+    });
   }
 
   /** The button: Play, or Pause. */

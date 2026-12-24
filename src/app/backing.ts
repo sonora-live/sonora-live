@@ -93,7 +93,7 @@ const noTrack = (): Transport => ({
   countIn: null,
 });
 
-/** the player could not be downloaded: tried again after this, and later each time, up to the second */
+/** the player could not be downloaded: tried again after this, then after twice as long each time, up to the second */
 const LOAD_AGAIN_MS = 4000;
 const LOAD_AGAIN_MAX_MS = 60_000;
 

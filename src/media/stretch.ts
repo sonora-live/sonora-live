@@ -112,14 +112,10 @@ export class StretchPlayer {
 
   /** Decode `data` and get it ready to play into `dest`. */
   static async create(ctx: AudioContext, data: ArrayBuffer, dest: AudioNode): Promise<StretchPlayer> {
-    // (what is wrong with the file is said first: another try would not help it)
-    const lib = load().then(
-      () => null,
-      (e: unknown) => e,
-    );
-    const buffer = await ctx.decodeAudioData(data).then(stereo);
-    const missing = await lib;
-    if (missing) throw missing;
+    // first (it is there at once, but for the first track): without it a whole track would be decoded for nothing, at each
+    // try
+    await load();
+    const buffer = await stereo(await ctx.decodeAudioData(data));
     // (after decoding: a file this browser cannot play leaves no node behind)
     const node = await nodeFor(ctx);
     const channels = Math.min(2, buffer.numberOfChannels);

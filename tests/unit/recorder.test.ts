@@ -870,12 +870,13 @@ describe('each person’s own sound', () => {
     expect(rec.kept.value[0].files.map((m) => m.durationMs)).toEqual([9000, 9000, 9000]);
   });
 
-  it('that ends early while the recording goes on: whose file is not whole is said', async () => {
+  it.each(['with an error', 'without a word'])('that ends early, %s: whose file is not whole is said', async (how) => {
     const { rec, peers } = await tab(true);
     peers.value = [person('leo', 'Leo')];
     await rec.start();
     await wait(3000);
-    h.recorders[2].onerror({ error: new Error('EncodingError') });
+    if (how === 'with an error') h.recorders[2].onerror({ error: new Error('EncodingError') });
+    else h.recorders[2].stop();
     await wait(3000);
     void rec.stop();
     await wait(500);

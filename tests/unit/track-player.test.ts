@@ -9,13 +9,13 @@ vi.mock('signalsmith-stretch', () => {
   return { default: async () => ({}) };
 });
 
-const context = (decodes: boolean) =>
-  ({
-    decodeAudioData: async () => {
-      if (!decodes) throw new DOMException('Unable to decode audio data', 'EncodingError');
-      return { numberOfChannels: 2, duration: 1 };
-    },
-  }) as unknown as AudioContext;
+let decoded = 0;
+const ctx = {
+  decodeAudioData: async () => {
+    decoded++;
+    throw new DOMException('Unable to decode audio data', 'EncodingError');
+  },
+} as unknown as AudioContext;
 
 let stretch: typeof import('../../src/media/stretch.ts');
 beforeEach(async () => {
@@ -23,14 +23,17 @@ beforeEach(async () => {
   stretch = await import('../../src/media/stretch.ts');
   net.away = true;
 });
-const open = (ctx: AudioContext) =>
+const open = () =>
   stretch.StretchPlayer.create(ctx, new ArrayBuffer(8), {} as AudioNode).then(
     () => null,
     (e: Error) => e,
   );
 
-it('the player that did not come is told apart from a file that does not play', async () => {
-  expect(await open(context(true))).toBeInstanceOf(stretch.NotLoaded);
-  // (another try would not help that file)
-  expect((await open(context(false)))!.name).toBe('EncodingError');
+it('the player that did not come is told apart from a file that does not play, and no track is decoded for nothing', async () => {
+  expect(await open()).toBeInstanceOf(stretch.NotLoaded);
+  expect(decoded).toBe(0);
+  net.away = false;
+  vi.resetModules();
+  stretch = await import('../../src/media/stretch.ts');
+  expect((await open())!.name).toBe('EncodingError');
 });

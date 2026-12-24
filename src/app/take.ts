@@ -263,7 +263,11 @@ export class Take {
     const rec = new MediaRecorder(stream, { mimeType: writer.meta.mime, ...opts });
     const x: Track = { rec, writer, begun: 0, length: null, stopped: Promise.resolve() };
     x.stopped = new Promise((resolve) => {
-      rec.onstop = () => resolve();
+      rec.onstop = () => {
+        // (by itself, without an error)
+        x.length ??= performance.now() - x.begun;
+        resolve();
+      };
     });
     rec.ondataavailable = (e) => writer.write(e.data);
     rec.onerror = (e) => {
