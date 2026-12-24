@@ -488,7 +488,8 @@ export function Lobby() {
  * name, remembered for that output once answered.
  */
 function ListeningQuestion() {
-  const value = session.listening.value;
+  // (voice only, kept from the last time, is neither: an answer leaves it)
+  const value = settings.value.sound === 'voice' ? null : session.listening.value;
   return (
     <div class="listen-q" data-testid="listen-q">
       <span>{t('Wearing headphones?')}</span>
@@ -503,9 +504,13 @@ function ListeningQuestion() {
       />
       <SoundCheckButton compact />
       <small>
-        {value === 'headphones'
-          ? t('Studio sound: nothing processed, the lowest delay. Wired is best: Bluetooth adds some.')
-          : t('The others’ sound is taken out of your microphone, so they never hear themselves.')}
+        {value === null
+          ? t(
+              'Your microphone is still on “Voice only”, for talking: it takes part of the music out. To play, answer the question.',
+            )
+          : value === 'headphones'
+            ? t('Studio sound: nothing processed, the lowest delay. Wired is best: Bluetooth adds some.')
+            : t('The others’ sound is taken out of your microphone, so they never hear themselves.')}
       </small>
     </div>
   );

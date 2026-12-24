@@ -18,6 +18,7 @@ import { settings, update, updateMidi } from '../app/settings.ts';
 import { BLUEFY_IOS, browser, browserName, os, PERFECT_BT_MIDI, WEB_MIDI_BROWSER_IOS } from '../app/platform.ts';
 import type { PlayOn } from '../midi/hub.ts';
 import { Rich, Seg, Sheet, ToggleRow } from './common.tsx';
+import { voiceOnlyHint } from './devices.ts';
 import { setKeys, shown } from './Music.tsx';
 import { sheet } from './state.ts';
 
@@ -403,13 +404,7 @@ export function MidiSheet() {
           {!watching() && settings.value.sound !== 'voice' && (
             <ToggleRow
               title={t('Voice only on my microphone while I play through MIDI')}
-              sub={
-                settings.value.sound === 'auto'
-                  ? t(
-                      'Your piano reaches the others as MIDI, so your microphone is tuned for speech. Turn off to also send your piano’s sound through the microphone.',
-                    )
-                  : t('Your piano’s sound also goes through your microphone, as well as through MIDI.')
-              }
+              sub={voiceOnlyHint()}
               checked={settings.value.sound === 'auto'}
               onChange={(v) => update({ sound: v ? 'auto' : 'pure' })}
             />

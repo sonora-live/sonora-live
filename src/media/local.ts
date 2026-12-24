@@ -33,12 +33,15 @@ import {
 import { browser, isMobile } from '../app/platform.ts';
 import type { Slot } from '../net/peer.ts';
 
-export type MediaProblem = 'denied' | 'none' | 'busy' | 'insecure' | 'unsupported' | 'other';
+/** `denied`: this site may not use it; `system`: the browser itself may not (Windows' or the Mac's privacy settings) */
+export type MediaProblem = 'denied' | 'system' | 'none' | 'busy' | 'insecure' | 'unsupported' | 'other';
 
 function problemOf(e: unknown): MediaProblem {
-  const name = (e as { name?: string })?.name ?? '';
+  const { name = '', message = '' } = (e ?? {}) as { name?: string; message?: string };
   // in the background (a phone call, another app), a phone refuses every device: not the person's refusal
-  if (name === 'NotAllowedError' || name === 'SecurityError') return document.hidden ? 'busy' : 'denied';
+  // (Chrome and Edge give the two refusals one name: "Permission denied by system", "System Permissions prevented…")
+  if (name === 'NotAllowedError' || name === 'SecurityError')
+    return document.hidden ? 'busy' : /\bsystem\b/i.test(message) ? 'system' : 'denied';
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'none';
   if (name === 'NotReadableError' || name === 'AbortError') return 'busy';
   return 'other';
@@ -693,13 +696,18 @@ export class LocalMedia {
     const again = () => {
       this.lookSilent();
       if (document.hidden) return;
-      this.retryLost('mic', ['none', 'busy', 'other']);
-      this.retryLost('cam', ['none', 'busy', 'other']);
+      this.retryLost('mic', ['none', 'busy', 'system', 'other']);
+      this.retryLost('cam', ['none', 'busy', 'system', 'other']);
       // (what was put off while it was hidden; an interrupted engine runs again in a moment: opening the microphone
       // for the browser's echo cancelling, and again for the app's, would only cut the sound twice)
       setTimeout(() => void this.settle(), BACK_MS);
     };
     document.addEventListener('visibilitychange', again);
+    // back from the system's settings, whose window may not have hidden this page
+    window.addEventListener('focus', () => {
+      this.retryLost('mic', ['system']);
+      this.retryLost('cam', ['system']);
+    });
     navigator.mediaDevices?.addEventListener?.('devicechange', () => {
       again();
       void this.lookForOurs();

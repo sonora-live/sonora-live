@@ -166,6 +166,7 @@ function Messages({ stick }: { stick: { current: boolean } }) {
   const chat = session.chat;
   const messages = chat.messages.value;
   const list = useRef<HTMLDivElement>(null);
+  const lines = useRef<HTMLDivElement>(null);
   /** where it was scrolled to last, and how wide it was then */
   const at = useRef(0);
   const width = useRef(0);
@@ -181,7 +182,9 @@ function Messages({ stick }: { stick: { current: boolean } }) {
     chat.markRead();
     // (the number of messages stands still at the most that are kept)
   }, [messages.length, messages.at(-1)?.id]);
-  // a phone's keyboard comes up, one writes several lines: less room, and the last ones, which one answers, stay in sight
+  // A phone's keyboard comes up, one writes several lines: less room, and the last ones, which one answers, stay in sight.
+  // Or what is in it gets higher: a photo has its height only once some of it is here, and would push itself, and what
+  // follows, out of sight.
   useEffect(() => {
     const el = list.current!;
     // (told once more, sometimes, after the panel is gone)
@@ -190,6 +193,7 @@ function Messages({ stick }: { stick: { current: boolean } }) {
       toEnd();
     });
     seen.observe(el);
+    seen.observe(lines.current!);
     return () => seen.disconnect();
   }, []);
   return (
@@ -206,23 +210,23 @@ function Messages({ stick }: { stick: { current: boolean } }) {
         at.current = el.scrollTop;
         width.current = el.clientWidth;
       }}
-      // a picture has its height only once loaded: it pushed itself, and what followed, out of sight
-      onLoadCapture={toEnd}
       role="log"
       aria-live="polite"
     >
-      {messages.length === 0 && (
-        <div class="chat-empty">
-          <Lock />
-          <span>{t('Messages and files go straight to the others and disappear when the lesson ends.')}</span>
-          <span style="font-size:12.5px">{t('Drop sheet music (PDF, images, MusicXML) here to share it.')}</span>
-        </div>
-      )}
-      {messages.map((m, i) => {
-        const prev = messages[i - 1];
-        const first = !prev || prev.from !== m.from || prev.kind === 'system' || m.ts - prev.ts > 5 * 60_000;
-        return <Message m={m} first={first} key={m.id} />;
-      })}
+      <div class="chat-lines" ref={lines}>
+        {messages.length === 0 && (
+          <div class="chat-empty">
+            <Lock />
+            <span>{t('Messages and files go straight to the others and disappear when the lesson ends.')}</span>
+            <span style="font-size:12.5px">{t('Drop sheet music (PDF, images, MusicXML) here to share it.')}</span>
+          </div>
+        )}
+        {messages.map((m, i) => {
+          const prev = messages[i - 1];
+          const first = !prev || prev.from !== m.from || prev.kind === 'system' || m.ts - prev.ts > 5 * 60_000;
+          return <Message m={m} first={first} key={m.id} />;
+        })}
+      </div>
     </div>
   );
 }

@@ -94,25 +94,28 @@ async function stroke(p: Page, x: number, y: number): Promise<void> {
 test('a track in surround sound: what is only in the middle (the singer, mostly) is heard too', async ({ browser }) => {
   const a = await person(browser, 'Clara', 'teacher');
   await enter(a);
-  await openTrack(a, 20, { channels: 6, only: 2 });
-  await a.getByTestId('track-play').click();
-  const loudest = () =>
-    a.evaluate(async () => {
-      const { engine } = (window as unknown as { sonora: { engine: { ctx: AudioContext; trackBus: GainNode } } })
-        .sonora;
-      const ear = engine.ctx.createAnalyser();
-      engine.trackBus.connect(ear);
-      const buf = new Float32Array(ear.fftSize);
-      let peak = 0;
-      for (let i = 0; i < 20; i++) {
-        await new Promise((r) => setTimeout(r, 25));
-        ear.getFloatTimeDomainData(buf);
-        for (const v of buf) peak = Math.max(peak, Math.abs(v));
-      }
-      ear.disconnect();
-      return peak;
-    });
-  await expect.poll(loudest, { timeout: 20_000 }).toBeGreaterThan(0.05);
+  // (5.1, and 7.1, which the browser does not mix down by itself)
+  for (const channels of [6, 8]) {
+    await openTrack(a, 20, { channels, only: 2 });
+    await a.getByTestId('track-play').click();
+    const loudest = () =>
+      a.evaluate(async () => {
+        const { engine } = (window as unknown as { sonora: { engine: { ctx: AudioContext; trackBus: GainNode } } })
+          .sonora;
+        const ear = engine.ctx.createAnalyser();
+        engine.trackBus.connect(ear);
+        const buf = new Float32Array(ear.fftSize);
+        let peak = 0;
+        for (let i = 0; i < 20; i++) {
+          await new Promise((r) => setTimeout(r, 25));
+          ear.getFloatTimeDomainData(buf);
+          for (const v of buf) peak = Math.max(peak, Math.abs(v));
+        }
+        ear.disconnect();
+        return peak;
+      });
+    await expect.poll(loudest, { timeout: 20_000 }).toBeGreaterThan(0.05);
+  }
 });
 
 test('whoever reloads finds the track, the score and the ink again, also the one who had opened them', async ({

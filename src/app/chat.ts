@@ -96,12 +96,18 @@ export class Chat {
   /** false: it is here already */
   add(m: ChatMessage): boolean {
     if (this.messages.peek().some((x) => x.id === m.id)) return false;
-    const list = [...this.messages.peek(), { lesson: this.lesson, ...m }].sort((a, b) => a.ts - b.ts);
-    for (const old of list.slice(0, -MAX_KEPT)) if (old.file?.url) URL.revokeObjectURL(old.file.url);
-    this.messages.value = list.slice(-MAX_KEPT);
+    this.keep([...this.messages.peek(), { lesson: this.lesson, ...m }]);
     if (!m.mine && m.kind !== 'system' && !this.visible) this.unread.value = this.unread.peek() + 1;
     if (!m.mine) this.typing.value = this.typing.peek().filter((t) => t.id !== m.from);
     return true;
+  }
+
+  /** These, in their order, the latest of them; pictures that are not shown any more are let go of. */
+  private keep(all: ChatMessage[]): void {
+    all.sort((a, b) => a.ts - b.ts);
+    for (const old of all.splice(0, Math.max(0, all.length - MAX_KEPT)))
+      if (old.file?.url) URL.revokeObjectURL(old.file.url);
+    this.messages.value = all;
   }
 
   system(text: string, ts = Date.now()): void {
@@ -195,8 +201,7 @@ export class Chat {
         waiting: m.waiting === true,
       });
     }
-    if (add.length)
-      this.messages.value = [...this.messages.peek(), ...add].sort((a, b) => a.ts - b.ts).slice(-MAX_KEPT);
+    if (add.length) this.keep([...this.messages.peek(), ...add]);
     const news = known ? add.filter((m) => !m.mine && m.ts > here) : [];
     if (news.length && !this.visible) this.unread.value = this.unread.peek() + news.length;
     return news;

@@ -201,7 +201,8 @@ function TopBar() {
   const policy = session.policy.value;
   const peers = session.peers.value;
   const count = session.headcount.value;
-  const stats = peers.map((p) => p.stats).filter((x) => x && x.latencyMs != null);
+  // (while someone is reconnecting, the last figures are of the path that is gone)
+  const stats = peers.map((p) => (p.link === 'connected' ? p.stats : null)).filter((x) => x && x.latencyMs != null);
   const worst = stats.reduce<number | null>((m, x) => Math.max(m ?? 0, x!.latencyMs!), null);
   const quality = stats.some((x) => x!.quality === 'poor')
     ? 'poor'

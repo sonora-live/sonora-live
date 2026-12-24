@@ -271,9 +271,7 @@ function MetronomePanel() {
           onClick={() => m.toggle()}
           disabled={!can}
           aria-label={s.running ? t('Stop the metronome') : t('Start the metronome')}
-          title={
-            s.running ? t('Stop the metronome') : t('Start the metronome: it plays in time with you, for everyone')
-          }
+          title={s.running ? t('Stop the metronome') : t('Start the metronome: it plays for everyone, in time')}
           data-testid="metro-play"
         >
           {s.running ? <Pause size={20} /> : <Play size={20} />}
@@ -380,7 +378,7 @@ function MetronomePanel() {
           disabled={!can}
           kind="tool"
           title={t(
-            'Who plays along hears it on time; the others hear it a little later, in time with them. Whoever starts it is chosen; change it here.',
+            'Who plays along hears it on time; the others hear it a little later, in time with them. Choose them here; otherwise it is whoever starts it.',
           )}
           onPick={(id) => m.setReference(id)}
         />

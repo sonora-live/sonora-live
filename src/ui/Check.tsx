@@ -21,7 +21,10 @@ type Phase =
 
 /** `compact` (the lobby): the button alone until there is a result; what it does is in its tooltip. */
 export function SoundCheckButton({ compact = false }: { compact?: boolean } = {}) {
-  const [phase, setPhase] = useState<Phase>({ k: 'idle' });
+  const [last, setPhase] = useState<Phase>({ k: 'idle' });
+  // (what it found is over once one listens on the other: headphones plugged in, or chosen by hand)
+  const over = session.listening.value === 'speakers' ? ['headphones', 'measured', 'unheard'] : ['speakers'];
+  const phase: Phase = over.includes(last.k) ? { k: 'idle' } : last;
   const run = async (mode: 'detect' | 'headphones') => {
     setPhase({ k: 'running', mode, again: phase.k === 'unheard' });
     try {

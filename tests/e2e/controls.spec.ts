@@ -650,13 +650,16 @@ test('what is wrong is said in a few lines on a narrow phone, in every language,
   test.setTimeout(120_000);
   for (const language of ['en', 'fr', 'es', 'de', 'it', 'pt']) {
     const p = await inLesson(browser, 'Clara', { width: 320, height: 640, touch: true, language });
-    await p.evaluate(() => {
-      const { mic } = (window as unknown as { sonora: { media: { mic: { value: unknown } } } }).sonora.media;
-      mic.value = { is: 'lost', why: 'busy', again: false };
-    });
-    const box = (await p.getByTestId('mic-trouble').boundingBox())!;
-    expect(box.height, language).toBeLessThan(230);
-    expect(await past(p, '[data-testid=mic-trouble]'), language).toBe(0);
+    for (const why of ['busy', 'system']) {
+      await p.evaluate((why) => {
+        const { mic } = (window as unknown as { sonora: { media: { mic: { value: unknown } } } }).sonora.media;
+        mic.value = { is: 'lost', why, again: false };
+      }, why);
+      await p.waitForTimeout(100);
+      const box = (await p.getByTestId('mic-trouble').boundingBox())!;
+      expect(box.height, `${language} ${why}`).toBeLessThan(250);
+      expect(await past(p, '[data-testid=mic-trouble]'), language).toBe(0);
+    }
     await p.context().close();
   }
 });

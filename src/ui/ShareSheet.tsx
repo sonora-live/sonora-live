@@ -130,9 +130,13 @@ export function LockSheet() {
       <p style="margin:0;color:var(--muted);font-size:13.5px">
         {held
           ? t('The host decides who can join while holding the controls.')
-          : t(
-              'Everyone in the room can change this. Rooms are private by design: the code is only known to the people you send it to, and everything travels end-to-end encrypted.',
-            )}
+          : `${
+              policy.controls && session.isHost.value
+                ? t('Only you can change this while you hold the controls.')
+                : t('Everyone in the room can change this.')
+            } ${t(
+              'Rooms are private by design: the code is only known to the people you send it to, and everything travels end-to-end encrypted.',
+            )}`}
       </p>
     </Sheet>
   );

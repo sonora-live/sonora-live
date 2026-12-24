@@ -48,7 +48,7 @@ export function BackingPlayer() {
   const ref = s.ref || self;
   const pick = () => file.current?.click();
   const pct = (x: number) => (dur > 0 ? `${(Math.max(0, Math.min(dur, x)) / dur) * 100}%` : '0%');
-  const headphones = session.media.headphones.value;
+  const headphones = session.listening.value === 'headphones';
 
   return (
     <section class="track" aria-label={t('Backing track')} data-testid="backing-track">
@@ -79,7 +79,11 @@ export function BackingPlayer() {
           ) : videoOn ? (
             ''
           ) : (
-            <span class="muted">{t('No backing track. Load an audio file: it plays for everyone, in time.')}</span>
+            <span class="muted">
+              {can
+                ? t('No backing track. Load an audio file: it plays for everyone, in time.')
+                : t('No backing track.')}
+            </span>
           )}
         </div>
         {can && (
@@ -257,7 +261,7 @@ export function BackingPlayer() {
               disabled={!can}
               kind="track"
               title={t(
-                'Who plays or sings along hears the track on time; the others hear it a little later, in time with them. Whoever presses Play is chosen; change it here.',
+                'Who plays or sings along hears the track on time; the others hear it a little later, in time with them. Choose them here; otherwise it is whoever presses Play.',
               )}
               onPick={(id) => b.setReference(id)}
             />

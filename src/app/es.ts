@@ -44,8 +44,10 @@ export const ES: Record<string, string> = {
   '{n} people here now, everyone included': '{n} personas aquí ahora, contándote a ti',
   'Allow one person fewer': 'Una persona menos',
   'Allow one more person': 'Una persona más',
-  'Everyone in the room can change this. Rooms are private by design: the code is only known to the people you send it to, and everything travels end-to-end encrypted.':
-    'Cualquiera en la sala puede cambiar esto. Las salas son privadas por diseño: solo conocen el código las personas a quienes se lo envías, y todo viaja cifrado de extremo a extremo.',
+  'Everyone in the room can change this.': 'Cualquiera en la sala puede cambiar esto.',
+  'Only you can change this while you hold the controls.': 'Solo tú puedes cambiar esto mientras tengas los controles.',
+  'Rooms are private by design: the code is only known to the people you send it to, and everything travels end-to-end encrypted.':
+    'Las salas son privadas por diseño: solo conocen el código las personas a quienes se lo envías, y todo viaja cifrado de extremo a extremo.',
   'Sonora Live installed': 'Sonora Live instalada',
   'Open it from your home screen or apps.': 'Ábrela desde tu pantalla de inicio o tus apps.',
   'Add to Home Screen': 'Añadir a pantalla de inicio',
@@ -124,8 +126,8 @@ export const ES: Record<string, string> = {
   'What was written above is not shown to those who join now.':
     'Lo que se escribió más arriba no se muestra a quienes se unen ahora.',
   'Connection to {name} was lost': 'Se ha perdido la conexión con {name}',
-  'MIDI is off, so your microphone sends your instrument untouched again.':
-    'El MIDI está apagado: tu micro vuelve a enviar tu instrumento tal cual.',
+  'Your playing no longer reaches the others as MIDI, so your microphone sends your instrument again.':
+    'Lo que tocas ya no llega a los demás por MIDI: tu micro vuelve a enviar tu instrumento.',
   '{name} connected': '{name} conectado',
   '{name} disconnected': '{name} desconectado',
   'It reconnects by itself when it comes back.': 'Se reconecta solo cuando vuelva.',
@@ -207,6 +209,7 @@ export const ES: Record<string, string> = {
   "You're in. Waiting for others…": 'Ya estás dentro. Esperando a los demás…',
   'Scan to join': 'Escanea para entrar',
   sent: 'enviado',
+  '“{file}” did not reach {names}.': '«{file}» no le ha llegado a {names}.',
   'tap to open': 'toca para abrir',
   incomplete: 'incompleto',
   '{n} person': '{n} persona',
@@ -398,10 +401,6 @@ export const ES: Record<string, string> = {
     '{name} ha puesto en automático la cancelación de eco de tu micro',
   '{name} turned on echo cancelling on your microphone': '{name} ha activado la cancelación de eco de tu micro',
   'Voice only on my microphone while I play through MIDI': 'Solo voz en mi micro mientras toco por MIDI',
-  'Your piano reaches the others as MIDI, so your microphone is tuned for speech. Turn off to also send your piano’s sound through the microphone.':
-    'Tu piano llega a los demás por MIDI, así que tu micro está ajustado para la voz. Desactívalo para enviar también el sonido del piano por el micro.',
-  'Your piano’s sound also goes through your microphone, as well as through MIDI.':
-    'El sonido de tu piano también pasa por tu micro, además de por MIDI.',
   'Sound from {name}': 'Sonido de {name}',
   'You hear it, so you can tell what it needs. Changes to their microphone are made on their device, and they are told.':
     'Tú lo oyes, así que sabes lo que necesita. Los cambios en su micro se hacen en su dispositivo, y se le avisa.',
@@ -482,8 +481,8 @@ export const ES: Record<string, string> = {
   'Otherwise it starts as you left it.': 'Si no, empieza como la dejaste.',
   'Start with the camera off': 'Empezar con la cámara apagada',
   'Meeting point': 'Punto de encuentro',
-  '{up}/{total} rendezvous servers reachable. They only pass the encrypted handshake; the lesson itself flows directly between you.':
-    '{up}/{total} servidores de encuentro disponibles. Solo transmiten el saludo inicial cifrado; la clase en sí va directa de un dispositivo a otro.',
+  '{up}/{total} rendezvous servers reachable. They only pass the encrypted handshake, nothing of the lesson itself.':
+    '{up}/{total} servidores de encuentro disponibles. Solo transmiten el saludo inicial cifrado, nada de la clase en sí.',
   'Connection details appear here once someone joins.':
     'Los detalles de la conexión aparecen aquí en cuanto alguien entra.',
   'Measuring…': 'Midiendo…',
@@ -554,6 +553,10 @@ export const ES: Record<string, string> = {
     'Cámara bloqueada. Permítela desde el icono de la barra de direcciones de {browser}: se inicia al momento.',
   "Microphone blocked. Allow it from the icon in {browser}'s address bar: it starts at once.":
     'Micrófono bloqueado. Permítelo desde el icono de la barra de direcciones de {browser}: se inicia al momento.',
+  'This device does not let {browser} use the camera. Allow it in its settings, under Privacy & security → Camera, then come back here.':
+    'Este dispositivo no deja que {browser} use la cámara. Permítelo en sus ajustes, en Privacidad y seguridad → Cámara, y vuelve aquí.',
+  'This device does not let {browser} use the microphone. Allow it in its settings, under Privacy & security → Microphone, then come back here.':
+    'Este dispositivo no deja que {browser} use el micrófono. Permítelo en sus ajustes, en Privacidad y seguridad → Micrófono, y vuelve aquí.',
   'Try again': 'Reintentar',
   'Start again': 'Iniciar de nuevo',
   'Send the link (or the code) to the other person.': 'Envía el enlace (o el código) a la otra persona.',
@@ -583,8 +586,9 @@ export const ES: Record<string, string> = {
   'Copy the link to watch': 'Copiar el enlace para mirar',
   'Waiting for the musicians': 'Esperando a los músicos',
   'Invite your student or your teacher': 'Invita a tu alumno o a tu profesor',
-  "Send the link or the code. They open it and appear here. You'll hear a chime.":
-    'Envía el enlace o el código. Solo tiene que abrirlo para aparecer aquí. Oirás un aviso sonoro.',
+  'Send the link or the code. They open it and appear here.':
+    'Envía el enlace o el código. Solo tiene que abrirlo para aparecer aquí.',
+  "You'll hear a chime.": 'Oirás un aviso sonoro.',
   'Backing tracks can be up to 100 MB.': 'Las pistas de acompañamiento pueden ocupar hasta 100 MB.',
   'Not an audio file': 'No es un archivo de audio',
   'Choose an MP3, WAV, FLAC, M4A or OGG file.': 'Elige un archivo MP3, WAV, FLAC, M4A u OGG.',
@@ -602,6 +606,7 @@ export const ES: Record<string, string> = {
   'Waiting for the score…': 'Esperando la partitura…',
   'No backing track. Load an audio file: it plays for everyone, in time.':
     'No hay pista de acompañamiento. Carga un archivo de audio: suena para todos, a tempo.',
+  'No backing track.': 'No hay pista de acompañamiento.',
   Change: 'Cambiar',
   'Load a track': 'Cargar una pista',
   'Remove the track for everyone': 'Quitar la pista para todos',
@@ -623,8 +628,8 @@ export const ES: Record<string, string> = {
   'The passage starts here': 'El pasaje empieza aquí',
   'The passage ends here': 'El pasaje termina aquí',
   'No repeat': 'Sin repetición',
-  'Who plays or sings along hears the track on time; the others hear it a little later, in time with them. Whoever presses Play is chosen; change it here.':
-    'Quien toca o canta con la pista la oye a tiempo; los demás la oyen un poco después, a tempo con esa persona. Se elige a quien pulsa Reproducir; cámbialo aquí.',
+  'Who plays or sings along hears the track on time; the others hear it a little later, in time with them. Choose them here; otherwise it is whoever presses Play.':
+    'Quien toca o canta con la pista la oye a tiempo; los demás la oyen un poco después, a tempo con esa persona. Elígela aquí; si no, es quien pulsa Reproducir.',
   'In time with': 'A tempo con',
   'Someone who left': 'Alguien que se fue',
   '+{ms} ms here': '+{ms} ms aquí',
@@ -704,8 +709,7 @@ export const ES: Record<string, string> = {
   'Sixteenth notes': 'Semicorcheas',
   'Stop the metronome': 'Detener el metrónomo',
   'Start the metronome': 'Iniciar el metrónomo',
-  'Start the metronome: it plays in time with you, for everyone':
-    'Iniciar el metrónomo: suena a tempo contigo, para todos',
+  'Start the metronome: it plays for everyone, in time': 'Iniciar el metrónomo: suena para todos, a tempo',
   'Tempo, beats per minute': 'Tempo, pulsaciones por minuto',
   'Tap a few times in the tempo you want': 'Pulsa varias veces al tempo que quieras',
   Tap: 'Marcar',
@@ -714,8 +718,8 @@ export const ES: Record<string, string> = {
   'Clicks per beat': 'Clics por tiempo',
   'The first beat of each bar sounds higher': 'El primer tiempo de cada compás suena más agudo',
   Accent: 'Acento',
-  'Who plays along hears it on time; the others hear it a little later, in time with them. Whoever starts it is chosen; change it here.':
-    'Quien toca con él lo oye a tiempo; los demás lo oyen un poco después, a tempo con esa persona. Se elige a quien lo inicia; cámbialo aquí.',
+  'Who plays along hears it on time; the others hear it a little later, in time with them. Choose them here; otherwise it is whoever starts it.':
+    'Quien toca con él lo oye a tiempo; los demás lo oyen un poco después, a tempo con esa persona. Elígela aquí; si no, es quien lo inicia.',
   'Metronome volume, on this device only': 'Volumen del metrónomo, solo en este dispositivo',
   'Cents off the note': 'Desviación de la nota, en cents',
   'Play or sing a note': 'Toca o canta una nota',
@@ -942,11 +946,15 @@ export const ES: Record<string, string> = {
   'Show all {n}': 'Mostrar los {n}',
   'Studio sound: nothing processed, the lowest delay. Wired is best: Bluetooth adds some.':
     'Sonido de estudio: nada procesado, el menor retraso. Mejor con cable: el Bluetooth añade algo.',
+  'Your microphone is still on “Voice only”, for talking: it takes part of the music out. To play, answer the question.':
+    'Tu micro sigue en «Solo voz», para hablar: quita parte de la música. Para tocar, responde a la pregunta.',
   'Your background is not blurred': 'Tu fondo no está desenfocado',
   'This device could not keep up, and the lesson comes first.':
     'Este dispositivo no daba abasto, y la clase va primero.',
   'Turned off: this device could not keep up, and the lesson comes first.':
     'Desactivado: este dispositivo no daba abasto, y la clase va primero.',
+  'A phone or a tablet plays the lesson where it plays everything else: on your headphones as soon as they are connected.':
+    'Un teléfono o una tableta reproduce la clase donde reproduce todo lo demás: en tus auriculares en cuanto estén conectados.',
   'This browser plays the lesson on your computer’s sound output, all of it on the same one: to use an audio interface or other headphones, choose it in your system’s sound settings (on a Mac: System Settings → Sound → Output). Chrome and Edge can choose it here.':
     'Este navegador reproduce toda la clase por la salida de sonido del ordenador, toda por la misma: para usar una interfaz de audio u otros auriculares, elígela en los ajustes de sonido del sistema (en un Mac: Ajustes del Sistema → Sonido → Salida). Chrome y Edge permiten elegirla aquí.',
   'Measuring your speakers’ delay': 'Midiendo el retardo de tus altavoces',

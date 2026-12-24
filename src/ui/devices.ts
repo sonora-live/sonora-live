@@ -21,6 +21,16 @@ export function problemText(p: MediaProblem, what: 'camera' | 'microphone'): str
         : t("Microphone blocked. Allow it from the icon in {browser}'s address bar: it starts at once.", {
             browser: name,
           });
+    case 'system':
+      return cam
+        ? t(
+            'This device does not let {browser} use the camera. Allow it in its settings, under Privacy & security → Camera, then come back here.',
+            { browser: name },
+          )
+        : t(
+            'This device does not let {browser} use the microphone. Allow it in its settings, under Privacy & security → Microphone, then come back here.',
+            { browser: name },
+          );
     case 'none':
       return cam ? t('No camera found. You can join with sound only.') : t('No microphone found.');
     case 'busy':
@@ -38,6 +48,19 @@ export function problemText(p: MediaProblem, what: 'camera' | 'microphone'): str
     default:
       return cam ? t('The camera could not start.') : t('The microphone could not start.');
   }
+}
+
+/** What "Voice only while my piano plays through MIDI" does, or does now (Settings → Sound, and the MIDI panel). */
+export function voiceOnlyHint(): string {
+  if (!session.midiCarriesInstrument.value)
+    return t(
+      'When your piano reaches the others as MIDI, your microphone is tuned for speech. Turn off to keep sending your piano’s sound through the microphone too.',
+    );
+  return session.soundMode.value === 'voice'
+    ? t(
+        'Now: your piano reaches the others as MIDI, so your microphone carries your voice only. Turn off to also send your piano’s sound through the microphone.',
+      )
+    : t('Now: your piano reaches the others as MIDI and through your microphone.');
 }
 
 /** Use this microphone, from now on. One that cannot be had (another app has it) leaves the present one in use: said,

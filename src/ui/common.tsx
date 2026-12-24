@@ -166,7 +166,8 @@ export function ToggleRow(props: {
 /** One of a few. The one already chosen does nothing when clicked again: what is shown can stand for more than one
  *  value ("Instrument and voice" with or without the voice only during MIDI), and that difference must not be lost. */
 export function Seg<T extends string | number>(props: {
-  value: T;
+  /** null: none of them holds now, and each can be chosen */
+  value: T | null;
   options: { value: T; label: ComponentChildren; title?: string }[];
   onChange: (v: T) => void;
   label: string;

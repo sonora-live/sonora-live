@@ -162,6 +162,19 @@ describe('a microphone that was lost', () => {
     expect(names(ana)).toEqual(['Laptop']);
   });
 
+  it('blocked in Windows’ own settings: it says so, and is heard as soon as one is back from there', async () => {
+    const { ana, media, tab } = await alone({}, { mics: [{ ...LAPTOP, blocked: true }] });
+    expect(media.audioProblem.peek()).toBe('system');
+    const { problemText } = await ana.page.run(() => import('../../src/ui/devices.ts'));
+    expect(problemText('system', 'microphone')).toContain('Privacy & security → Microphone');
+    // (its window did not hide the page)
+    delete tab.mics[0].blocked;
+    ana.page.run(() => window.dispatchEvent(new Event('focus')));
+    await pass(1000);
+    expect(names(ana)).toEqual(['Laptop']);
+    expect(media.audioProblem.peek()).toBeNull();
+  });
+
   it('is not asked for again and again', async () => {
     const { ana, tab } = await alone();
     const [track] = tab.open;

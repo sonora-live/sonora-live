@@ -56,8 +56,11 @@ export const FR: Record<string, string> = spaced({
   '{n} people here now, everyone included': '{n} personnes présentes, vous compris',
   'Allow one person fewer': 'Une personne de moins',
   'Allow one more person': 'Une personne de plus',
-  'Everyone in the room can change this. Rooms are private by design: the code is only known to the people you send it to, and everything travels end-to-end encrypted.':
-    'Tout le monde dans la salle peut modifier ce réglage. Les salles sont privées par nature : seules les personnes à qui vous envoyez le code le connaissent, et tout est chiffré de bout en bout.',
+  'Everyone in the room can change this.': 'Tout le monde dans la salle peut modifier ce réglage.',
+  'Only you can change this while you hold the controls.':
+    'Personne d’autre que vous ne peut modifier ce réglage tant que vous gardez les commandes.',
+  'Rooms are private by design: the code is only known to the people you send it to, and everything travels end-to-end encrypted.':
+    'Les salles sont privées par nature : seules les personnes à qui vous envoyez le code le connaissent, et tout est chiffré de bout en bout.',
   'Sonora Live installed': 'Sonora Live est installé',
   'Open it from your home screen or apps.': 'Ouvrez-le depuis votre écran d’accueil ou vos applications.',
   'Add to Home Screen': 'Sur l’écran d’accueil',
@@ -136,8 +139,8 @@ export const FR: Record<string, string> = spaced({
   'What was written above is not shown to those who join now.':
     'Ce qui a été écrit plus haut n’est pas montré à ceux qui arrivent maintenant.',
   'Connection to {name} was lost': 'La connexion avec {name} a été perdue',
-  'MIDI is off, so your microphone sends your instrument untouched again.':
-    'Le MIDI est coupé : votre micro transmet de nouveau votre instrument tel quel.',
+  'Your playing no longer reaches the others as MIDI, so your microphone sends your instrument again.':
+    'Votre jeu n’arrive plus aux autres en MIDI : votre micro transmet de nouveau votre instrument.',
   '{name} connected': '{name} connecté',
   '{name} disconnected': '{name} déconnecté',
   'It reconnects by itself when it comes back.': 'La connexion se rétablit d’elle-même à son retour.',
@@ -219,6 +222,7 @@ export const FR: Record<string, string> = spaced({
   "You're in. Waiting for others…": 'Vous êtes dans la salle. En attente des autres…',
   'Scan to join': 'Scannez pour entrer',
   sent: 'envoyé',
+  '“{file}” did not reach {names}.': '« {file} » n’est pas arrivé chez {names}.',
   'tap to open': 'touchez pour ouvrir',
   incomplete: 'incomplet',
   '{n} person': '{n} personne',
@@ -410,10 +414,6 @@ export const FR: Record<string, string> = spaced({
     '{name} a mis l’annulation d’écho de votre micro sur automatique',
   '{name} turned on echo cancelling on your microphone': '{name} a activé l’annulation d’écho de votre micro',
   'Voice only on my microphone while I play through MIDI': 'Voix seulement sur mon micro quand je joue en MIDI',
-  'Your piano reaches the others as MIDI, so your microphone is tuned for speech. Turn off to also send your piano’s sound through the microphone.':
-    'Votre piano arrive aux autres en MIDI : votre micro est réglé pour la parole. Désactivez pour faire aussi passer le son de votre piano par le micro.',
-  'Your piano’s sound also goes through your microphone, as well as through MIDI.':
-    'Le son de votre piano passe aussi par votre micro, en plus du MIDI.',
   'Sound from {name}': 'Le son de {name}',
   'You hear it, so you can tell what it needs. Changes to their microphone are made on their device, and they are told.':
     'C’est vous qui l’entendez : vous savez ce qu’il lui faut. Les changements de son micro se font sur son appareil, et il en est informé.',
@@ -498,8 +498,8 @@ export const FR: Record<string, string> = spaced({
   'Otherwise it starts as you left it.': 'Sinon, elle démarre comme vous l’avez laissée.',
   'Start with the camera off': 'Démarrer avec la caméra coupée',
   'Meeting point': 'Point de rencontre',
-  '{up}/{total} rendezvous servers reachable. They only pass the encrypted handshake; the lesson itself flows directly between you.':
-    '{up}/{total} serveurs de rendez-vous joignables. Ils ne font que transmettre la prise de contact chiffrée ; le cours lui-même passe directement entre vous.',
+  '{up}/{total} rendezvous servers reachable. They only pass the encrypted handshake, nothing of the lesson itself.':
+    '{up}/{total} serveurs de rendez-vous joignables. Ils ne font que transmettre la prise de contact chiffrée, rien du cours lui-même.',
   'Connection details appear here once someone joins.':
     'Les détails de la connexion apparaissent ici dès que quelqu’un arrive.',
   'Measuring…': 'Mesure en cours…',
@@ -570,6 +570,10 @@ export const FR: Record<string, string> = spaced({
     'Caméra bloquée. Autorisez-la avec l’icône de la barre d’adresse de {browser} : elle démarre aussitôt.',
   "Microphone blocked. Allow it from the icon in {browser}'s address bar: it starts at once.":
     'Micro bloqué. Autorisez-le avec l’icône de la barre d’adresse de {browser} : il démarre aussitôt.',
+  'This device does not let {browser} use the camera. Allow it in its settings, under Privacy & security → Camera, then come back here.':
+    'Cet appareil ne laisse pas {browser} utiliser la caméra. Autorisez-le dans ses réglages, sous Confidentialité et sécurité → Caméra, puis revenez ici.',
+  'This device does not let {browser} use the microphone. Allow it in its settings, under Privacy & security → Microphone, then come back here.':
+    'Cet appareil ne laisse pas {browser} utiliser le micro. Autorisez-le dans ses réglages, sous Confidentialité et sécurité → Microphone, puis revenez ici.',
   'Try again': 'Réessayer',
   'Start again': 'Relancer',
   'Send the link (or the code) to the other person.': 'Envoyez le lien (ou le code) à l’autre personne.',
@@ -600,8 +604,9 @@ export const FR: Record<string, string> = spaced({
   'Copy the link to watch': 'Copier le lien pour regarder',
   'Waiting for the musicians': 'En attente des musiciens',
   'Invite your student or your teacher': 'Invitez votre élève ou votre professeur',
-  "Send the link or the code. They open it and appear here. You'll hear a chime.":
-    'Envoyez le lien ou le code : il suffit de l’ouvrir pour apparaître ici. Un carillon vous préviendra.',
+  'Send the link or the code. They open it and appear here.':
+    'Envoyez le lien ou le code : il suffit de l’ouvrir pour apparaître ici.',
+  "You'll hear a chime.": 'Un carillon vous préviendra.',
   'Backing tracks can be up to 100 MB.': 'Les pistes d’accompagnement peuvent faire jusqu’à 100 Mo.',
   'Not an audio file': 'Ce n’est pas un fichier audio',
   'Choose an MP3, WAV, FLAC, M4A or OGG file.': 'Choisissez un fichier MP3, WAV, FLAC, M4A ou OGG.',
@@ -619,6 +624,7 @@ export const FR: Record<string, string> = spaced({
   'Waiting for the score…': 'En attente de la partition…',
   'No backing track. Load an audio file: it plays for everyone, in time.':
     'Aucune piste d’accompagnement. Chargez un fichier audio : il est joué chez tout le monde, en rythme.',
+  'No backing track.': 'Aucune piste d’accompagnement.',
   Change: 'Changer',
   'Load a track': 'Charger une piste',
   'Remove the track for everyone': 'Retirer la piste pour tout le monde',
@@ -640,8 +646,8 @@ export const FR: Record<string, string> = spaced({
   'The passage starts here': 'Le passage commence ici',
   'The passage ends here': 'Le passage finit ici',
   'No repeat': 'Ne plus répéter',
-  'Who plays or sings along hears the track on time; the others hear it a little later, in time with them. Whoever presses Play is chosen; change it here.':
-    'Qui joue ou chante avec la piste l’entend à l’heure ; les autres l’entendent un peu plus tard, en rythme avec cette personne. La personne qui appuie sur Lecture est choisie ; vous pouvez la changer ici.',
+  'Who plays or sings along hears the track on time; the others hear it a little later, in time with them. Choose them here; otherwise it is whoever presses Play.':
+    'Qui joue ou chante avec la piste l’entend à l’heure ; les autres l’entendent un peu plus tard, en rythme avec cette personne. Choisissez-la ici ; sinon, c’est la personne qui appuie sur Lecture.',
   'In time with': 'En rythme avec',
   'Someone who left': 'Quelqu’un qui est parti',
   '+{ms} ms here': '+{ms} ms ici',
@@ -721,8 +727,7 @@ export const FR: Record<string, string> = spaced({
   'Sixteenth notes': 'Doubles croches',
   'Stop the metronome': 'Arrêter le métronome',
   'Start the metronome': 'Lancer le métronome',
-  'Start the metronome: it plays in time with you, for everyone':
-    'Lancer le métronome : il joue en rythme avec vous, pour tout le monde',
+  'Start the metronome: it plays for everyone, in time': 'Lancer le métronome : il joue pour tout le monde, en rythme',
   'Tempo, beats per minute': 'Tempo, en battements par minute',
   'Tap a few times in the tempo you want': 'Tapez quelques fois au tempo voulu',
   Tap: 'Taper',
@@ -731,8 +736,8 @@ export const FR: Record<string, string> = spaced({
   'Clicks per beat': 'Clics par temps',
   'The first beat of each bar sounds higher': 'Le premier temps de chaque mesure sonne plus aigu',
   Accent: 'Accent',
-  'Who plays along hears it on time; the others hear it a little later, in time with them. Whoever starts it is chosen; change it here.':
-    'Qui joue avec l’entend à l’heure ; les autres l’entendent un peu plus tard, en rythme avec cette personne. La personne qui le lance est choisie ; vous pouvez la changer ici.',
+  'Who plays along hears it on time; the others hear it a little later, in time with them. Choose them here; otherwise it is whoever starts it.':
+    'Qui joue avec l’entend à l’heure ; les autres l’entendent un peu plus tard, en rythme avec cette personne. Choisissez-la ici ; sinon, c’est la personne qui le lance.',
   'Metronome volume, on this device only': 'Volume du métronome, sur cet appareil seulement',
   'Cents off the note': 'Écart à la note, en cents',
   'Play or sing a note': 'Jouez ou chantez une note',
@@ -962,10 +967,14 @@ export const FR: Record<string, string> = spaced({
   'Show all {n}': 'Afficher les {n}',
   'Studio sound: nothing processed, the lowest delay. Wired is best: Bluetooth adds some.':
     'Son studio : rien n’est traité, le délai le plus court. Filaire de préférence : le Bluetooth en ajoute.',
+  'Your microphone is still on “Voice only”, for talking: it takes part of the music out. To play, answer the question.':
+    'Votre micro est resté sur « Voix seulement », pour parler : une partie de la musique est retirée. Pour jouer, répondez à la question.',
   'Your background is not blurred': 'Votre arrière-plan n’est pas flouté',
   'This device could not keep up, and the lesson comes first.': 'Cet appareil ne suivait pas, et le cours passe avant.',
   'Turned off: this device could not keep up, and the lesson comes first.':
     'Désactivé : cet appareil ne suivait pas, et le cours passe avant.',
+  'A phone or a tablet plays the lesson where it plays everything else: on your headphones as soon as they are connected.':
+    'Un téléphone ou une tablette joue le cours là où il joue tout le reste : dans votre casque dès qu’il est connecté.',
   'This browser plays the lesson on your computer’s sound output, all of it on the same one: to use an audio interface or other headphones, choose it in your system’s sound settings (on a Mac: System Settings → Sound → Output). Chrome and Edge can choose it here.':
     'Ce navigateur joue tout le cours sur la sortie son de l’ordinateur, sur une seule et même sortie : pour utiliser une interface audio ou d’autres écouteurs, choisissez-la dans les réglages son du système (sur Mac : Réglages Système → Son → Sortie). Chrome et Edge permettent de la choisir ici.',
   'Measuring your speakers’ delay': 'Mesure du délai de vos haut-parleurs',

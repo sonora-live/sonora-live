@@ -166,3 +166,39 @@ test('the QR code in the lobby is large enough to scan, however long the sentenc
   const button = (await p.locator('.join-card .btn-primary').boundingBox())!;
   expect(said.y + said.height).toBeLessThan(button.y);
 });
+
+test('“Voice only” kept from the last lesson: the lobby says so, and an answer to its question leaves it', async ({
+  browser,
+}) => {
+  const p = await person(browser, 'Leo', 'student');
+  await p.evaluate(() => {
+    const kept = JSON.parse(localStorage.getItem('sonora.settings.v1')!);
+    localStorage.setItem('sonora.settings.v1', JSON.stringify({ ...kept, sound: 'voice' }));
+  });
+  await p.reload();
+  const question = p.getByTestId('listen-q');
+  await expect(question).toContainText('Your microphone is still on “Voice only”');
+  await expect(question).not.toContainText('nothing processed');
+  await expect(question.locator('[aria-pressed=true]')).toHaveCount(0);
+  await question.getByRole('button', { name: 'Yes' }).click();
+  await expect(question).toContainText('Studio sound: nothing processed');
+  await expect
+    .poll(() =>
+      p.evaluate(() => (window as unknown as { sonora: { soundMode: { value: string } } }).sonora.soundMode.value),
+    )
+    .toBe('pure');
+});
+
+test('the teacher who holds the controls does not read that everyone may change who joins', async ({ browser }) => {
+  const a = await person(browser, 'Clara', 'teacher');
+  await enter(a);
+  const b = await person(browser, 'Leo', 'student', await codeOf(a));
+  await enter(b);
+  await connected(a, 1);
+  await a.getByTestId('lock-chip').click();
+  const sheet = a.getByRole('dialog');
+  await expect(sheet).toContainText('Everyone in the room can change this.');
+  await sheet.getByRole('switch', { name: 'Only I control the shared tools' }).click();
+  await expect(sheet).toContainText('Only you can change this while you hold the controls.');
+  await expect(sheet).not.toContainText('Everyone in the room can change this.');
+});

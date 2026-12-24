@@ -107,6 +107,23 @@ describe('a file sent', () => {
     expect(stuck.bufferedAmount).toBeLessThan(400 * 1024);
   });
 
+  it('to two people, one of whom is gone before its end: it is known who has not got it', async () => {
+    const [ada, leo] = [new Channel(), new Channel()];
+    const { blob } = other(ada);
+    leo.readyState = 'closed';
+    const got = new Promise<[number, number[]]>((r) =>
+      new FileSender().send(
+        [link(leo, 'leo'), link(ada, 'ada')],
+        head(9),
+        new Blob([bytes(9)]),
+        () => {},
+        (...x) => r(x),
+      ),
+    );
+    expect(await got).toEqual([1, [0]]);
+    expect(blob()?.size).toBe(9);
+  });
+
   it('two files to one person never mix: the second waits for the first', async () => {
     const ch = new Channel();
     const { told } = other(ch);

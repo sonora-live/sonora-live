@@ -1,6 +1,9 @@
 // What hands do without thinking: two fingers on a score, typing as soon as the chat is open, a file dropped wherever
 // there is room, words pasted from a table.
 
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { crc32, deflateSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { closeAll, media } from './media.ts';
@@ -758,6 +761,76 @@ test('the keyboard comes up on an Android phone, one writes several lines: the m
   await p.waitForTimeout(200);
   await p.setViewportSize({ width: 390, height: 664 });
   await expect(p.locator('.chat-list .msg').first()).toBeInViewport({ ratio: 1 });
+});
+
+test('a large photo comes in the chat, its size known before all of it is here: it is seen, and what is said of it', async ({
+  browser,
+}) => {
+  // (a picture of 900 x 1200, nothing in it; its first bytes say how large it is)
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const ends = Buffer.alloc(4);
+    ends.writeUInt32BE(crc32(body));
+    const size = Buffer.alloc(4);
+    size.writeUInt32BE(data.length);
+    return Buffer.concat([size, body, ends]);
+  };
+  const size = Buffer.from([0, 0, 900 >> 8, 900 & 255, 0, 0, 1200 >> 8, 1200 & 255, 8, 0, 0, 0, 0]);
+  const rows = deflateSync(Buffer.alloc(901 * 1200), { level: 0 });
+  const photo = Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'),
+    chunk('IHDR', size),
+    chunk('IDAT', rows),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+  let rest = () => {};
+  const server = createServer((_, res) => {
+    res.writeHead(200, { 'content-type': 'image/png', 'content-length': photo.length });
+    res.write(photo.subarray(0, 300_000));
+    rest = () => void res.end(photo.subarray(300_000));
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/photo.png`;
+  try {
+    const ctx = await browser.newContext({ permissions: media(), viewport: { width: 1000, height: 640 } });
+    const p = await ctx.newPage();
+    await p.goto(`/${Q}`);
+    await enter(p);
+    // (the chat is open beside the picture, at this width)
+    for (let i = 1; i <= 14; i++) {
+      await p.locator('.composer textarea').fill(`Bar ${i}, once more, slowly`);
+      await p.locator('.composer textarea').press('Enter');
+    }
+    type Chat = { add(m: object): void; updateFile(id: string, f: object): void };
+    const chat = (f: string, arg: object) =>
+      p.evaluate(
+        ([f, arg]) => {
+          const { chat } = (window as unknown as { sonora: { chat: Chat } }).sonora;
+          if (f === 'add') chat.add({ ts: Date.now(), from: 'leo', name: 'Leo', role: 'player', mine: false, ...arg });
+          else chat.updateFile('photo', arg);
+        },
+        [f, arg] as const,
+      );
+    const file = { id: 'photo', name: 'photo.png', size: photo.length, mime: 'image/png', url: null, progress: 0 };
+    await chat('add', { id: 'm1', kind: 'file', file: { ...file, state: 'moving' } });
+    const end = () =>
+      p.locator('.chat-list').evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+    await expect.poll(end).toBeLessThan(2);
+    await chat('update', { state: 'done', url });
+    // (the size is known, and the rest of it on its way)
+    const height = () => p.locator('.file-img').evaluate((el) => (el as HTMLElement).offsetHeight);
+    await expect.poll(height).toBeGreaterThan(150);
+    expect(await p.locator('.file-img').evaluate((el) => (el as HTMLImageElement).complete)).toBe(false);
+    await expect.poll(end).toBeLessThan(2);
+    rest();
+    await expect.poll(() => p.locator('.file-img').evaluate((el) => (el as HTMLImageElement).complete)).toBe(true);
+    await expect.poll(end).toBeLessThan(2);
+    await chat('add', { id: 'm2', kind: 'text', text: 'Bar 9, look' });
+    await expect(p.locator('.chat-list .msg').last()).toBeInViewport({ ratio: 1 });
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
 });
 
 test('a phone held sideways, with the keyboard out: one sees what one writes, in the chat, the tempo and a link', async ({

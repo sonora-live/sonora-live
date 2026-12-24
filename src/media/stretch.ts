@@ -59,12 +59,25 @@ async function nodeFor(ctx: AudioContext): Promise<StretchNode> {
   return make(ctx, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
 }
 
-/** Surround sound as the browser mixes it down (the voice is often in the middle, which is neither left nor right). */
+/** The place in 5.1 (left, right, middle, low, and two behind) of each channel of 3.0, 5.0, 6.1 and 7.1: the browser mixes
+ * down 4 and 6 channels only, and of any other number it plays the first two. */
+const AS_FIVE_ONE: Record<number, number[]> = {
+  3: [0, 1, 2],
+  5: [0, 1, 2, 4, 5],
+  7: [0, 1, 2, 3, 4, 5],
+  8: [0, 1, 2, 3, 4, 5],
+};
+
+/** Surround sound as the browser mixes it down: the voice is often in the middle, which is neither left nor right. */
 function stereo(b: AudioBuffer): AudioBuffer | Promise<AudioBuffer> {
   if (b.numberOfChannels <= 2) return b;
   const mix = new OfflineAudioContext(2, b.length, b.sampleRate);
   const src = mix.createBufferSource();
-  src.buffer = b;
+  const places = AS_FIVE_ONE[b.numberOfChannels];
+  if (places) {
+    src.buffer = mix.createBuffer(6, b.length, b.sampleRate);
+    places.forEach((to, from) => src.buffer!.copyToChannel(b.getChannelData(from), to));
+  } else src.buffer = b;
   src.connect(mix.destination);
   src.start();
   return mix.startRendering();

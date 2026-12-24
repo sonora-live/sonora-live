@@ -1653,6 +1653,9 @@ export class Session {
           // it had not changed yet, and is as it was (a loose cable, in again at once): nothing to do, nothing to tell
           if (mode === this.media.modeAsked) return;
           void this.media.setSoundMode(mode);
+          // (everyone has left: there is nobody to send anything to)
+          const alone = !this.peers.peek().some((p) => !p.info.of);
+          if (alone && mode === 'pure') return;
           if (this.media.audio.peek() && settings.peek().sound === 'auto' && !(chosen && mode === 'pure')) {
             toast({
               kind: 'info',
@@ -1662,7 +1665,9 @@ export class Session {
                   ? t(
                       'Your piano now reaches the others as MIDI, so your microphone carries your voice only. To send your piano’s sound through it too: MIDI panel, “Voice only on my microphone while I play through MIDI”.',
                     )
-                  : t('MIDI is off, so your microphone sends your instrument untouched again.'),
+                  : t(
+                      'Your playing no longer reaches the others as MIDI, so your microphone sends your instrument again.',
+                    ),
             });
           }
         }, wait);
@@ -1847,13 +1852,15 @@ export class Session {
           for (const tool of [this.backing, this.score]) tool.introduced(id);
         }
         const prevMidi = before?.midi;
-        if (!first && prevMidi && !prevMidi.sending && st.midi?.sending) {
+        // (not when they send it again after a pause: it was connected all along. One without a name cannot be told)
+        const news = !st.midi?.device || st.midi.device !== prevMidi?.device;
+        if (!first && prevMidi && !prevMidi.sending && st.midi?.sending && news) {
           toast({
             kind: 'info',
             title: st.midi.device
               ? t('{name} connected {device}', { name, device: st.midi.device })
               : t('{name} connected an instrument', { name }),
-            body: t('Their playing now reaches you as MIDI.'),
+            ...(this.midi.playOn.peek() === 'off' ? {} : { body: t('Their playing now reaches you as MIDI.') }),
           });
         }
         if (prevMidi?.sending && !st.midi?.sending) this.midi.peerGone(id);
@@ -2287,12 +2294,21 @@ export class Session {
 
   private sendChatFile(links: PeerLink[], head: FileHead, file: Blob): void {
     this.chat.updateFile(head.id, { state: 'moving', progress: 0 });
+    const people = this.peers.peek();
+    const names = links.map((l) => people.find((p) => p.id === l.id)?.info.name ?? t('Guest'));
     this.filesOut.send(
       links,
       head,
       file,
       (progress) => this.chat.updateFile(head.id, { progress }),
-      (arrived) => this.chat.updateFile(head.id, { state: arrived ? 'done' : 'failed' }),
+      (arrived, missed) => {
+        this.chat.updateFile(head.id, { state: arrived ? 'done' : 'failed' });
+        // (nobody: it says so itself)
+        if (arrived && missed.length)
+          this.chat.system(
+            t('“{file}” did not reach {names}.', { file: head.name, names: missed.map((i) => names[i]).join(', ') }),
+          );
+      },
     );
   }
 

@@ -160,8 +160,8 @@ export class Tab {
   /** another app holds the camera */
   cameraTaken = false;
   /** the microphones; `busy`: another app has it; `refused`: the browser asks for each one, and the answer is "Not now"
-   * (Firefox) */
-  mics: { deviceId: string; label: string; busy?: boolean; refused?: boolean }[] = [
+   * (Firefox); `blocked`: the system's privacy settings let the browser have none */
+  mics: { deviceId: string; label: string; busy?: boolean; refused?: boolean; blocked?: boolean }[] = [
     { deviceId: 'default', label: 'audio' },
   ];
   /** the cameras, the first one unless another is asked for; `facing`: which side of a phone (it says so) */
@@ -225,6 +225,7 @@ export class Tab {
     const id = (want.deviceId as { exact?: string } | undefined)?.exact;
     const mic = id ? this.mics.find((d) => d.deviceId === id) : this.mics[0];
     if (!mic) throw new DOMException('no such microphone', id ? 'OverconstrainedError' : 'NotFoundError');
+    if (mic.blocked) throw new DOMException('Permission denied by system', 'NotAllowedError');
     if (mic.refused) throw new DOMException('not now', 'NotAllowedError');
     if (mic.busy || Date.now() - this.closedAt < this.lettingGoMs) throw new DOMException('in use', 'NotReadableError');
     const before = this.oneCapture ? this.open.find((t) => t.label === mic.label) : undefined;

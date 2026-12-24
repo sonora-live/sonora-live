@@ -52,7 +52,8 @@ export class FileSender {
   private queues = new WeakMap<RTCDataChannel, Promise<unknown>>();
 
   /**
-   * Send `blob` to everyone in `links`. `progress`: 0 to 0.99, once per percent. `done`: how many have it whole.
+   * Send `blob` to everyone in `links`. `progress`: 0 to 0.99, once per percent. `done`: how many have it whole, and
+   * which of the `links` have not.
    * Returns a function that gives it up.
    */
   send(
@@ -60,7 +61,7 @@ export class FileSender {
     head: FileHead,
     blob: Blob,
     progress: (p: number) => void = () => {},
-    done: (arrived: number) => void = () => {},
+    done: (arrived: number, missed: number[]) => void = () => {},
   ): () => void {
     let wanted = true;
     let sent = 0;
@@ -79,7 +80,10 @@ export class FileSender {
       this.queues.set(l.file, job);
       return job;
     });
-    void Promise.all(jobs).then((r) => done(r.filter(Boolean).length));
+    void Promise.all(jobs).then((r) => {
+      const missed = r.flatMap((whole, i) => (whole ? [] : [i]));
+      done(r.length - missed.length, missed);
+    });
     return () => (wanted = false);
   }
 }

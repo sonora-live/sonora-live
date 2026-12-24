@@ -26,7 +26,7 @@ import { AUDIO_QUALITY, VIDEO_QUALITY, type AudioQuality, type VideoQuality } fr
 import { canPickSpeaker, listDevices, type DeviceLists } from '../media/local.ts';
 import { hasBuiltInTurn } from '../net/ice.ts';
 import { LevelBars, NoneInUse, Rich, Seg, Sheet, ToggleRow } from './common.tsx';
-import { pickCamera, pickMicrophone, problemText } from './devices.ts';
+import { pickCamera, pickMicrophone, problemText, voiceOnlyHint } from './devices.ts';
 import { SoundCheck } from './SoundCheck.tsx';
 import { SoundCheckButton } from './Check.tsx';
 import { midiSyncTip } from './SoundPanel.tsx';
@@ -157,17 +157,7 @@ function AudioTab({ devices }: { devices: DeviceLists }) {
         {s.sound !== 'voice' && (
           <ToggleRow
             title={t('Voice only while my piano plays through MIDI')}
-            sub={
-              session.midiCarriesInstrument.value
-                ? mode === 'voice'
-                  ? t(
-                      'Now: your piano reaches the others as MIDI, so your microphone carries your voice only. Turn off to also send your piano’s sound through the microphone.',
-                    )
-                  : t('Now: your piano reaches the others as MIDI and through your microphone.')
-                : t(
-                    'When your piano reaches the others as MIDI, your microphone is tuned for speech. Turn off to keep sending your piano’s sound through the microphone too.',
-                  )
-            }
+            sub={voiceOnlyHint()}
             checked={s.sound === 'auto'}
             onChange={(v) => update({ sound: v ? 'auto' : 'pure' })}
           />
@@ -357,9 +347,13 @@ function AudioTab({ devices }: { devices: DeviceLists }) {
         <div class="section" data-testid="output-system">
           <h3>{t('Speakers or headphones')}</h3>
           <p class="hint">
-            {t(
-              'This browser plays the lesson on your computer’s sound output, all of it on the same one: to use an audio interface or other headphones, choose it in your system’s sound settings (on a Mac: System Settings → Sound → Output). Chrome and Edge can choose it here.',
-            )}
+            {isMobile
+              ? t(
+                  'A phone or a tablet plays the lesson where it plays everything else: on your headphones as soon as they are connected.',
+                )
+              : t(
+                  'This browser plays the lesson on your computer’s sound output, all of it on the same one: to use an audio interface or other headphones, choose it in your system’s sound settings (on a Mac: System Settings → Sound → Output). Chrome and Edge can choose it here.',
+                )}
           </p>
         </div>
       )}
@@ -570,7 +564,7 @@ function ConnectionTab() {
         <h3>{t('Meeting point')}</h3>
         <p class="lead">
           {t(
-            '{up}/{total} rendezvous servers reachable. They only pass the encrypted handshake; the lesson itself flows directly between you.',
+            '{up}/{total} rendezvous servers reachable. They only pass the encrypted handshake, nothing of the lesson itself.',
             {
               up: session.relayUp.value,
               total: session.relayTotal.value,
@@ -584,7 +578,9 @@ function ConnectionTab() {
         return (
           <div class="section" data-role={p.info.role}>
             <h3 style="color:var(--rc)">{p.info.name}</h3>
-            {!st ? (
+            {p.link === 'reconnecting' ? (
+              <p class="lead">{t('Reconnecting…')}</p>
+            ) : !st ? (
               <p class="lead">{t('Measuring…')}</p>
             ) : (
               <table class="stats">

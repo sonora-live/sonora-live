@@ -9,6 +9,7 @@ import { initials } from '../media/initials.ts';
 import { RoleIcon } from './icons.tsx';
 import { canShare, copyLink, roomLink, shareLink } from './share.ts';
 import { t } from '../app/i18n.ts';
+import { settings } from '../app/settings.ts';
 
 export function PeerTile({
   peer,
@@ -33,7 +34,8 @@ export function PeerTile({
   useEffect(() => {
     if (!showVideo) setFramed(false);
   }, [showVideo]);
-  const st = peer.stats;
+  // (while they are reconnecting, the last figures are of the path that is gone)
+  const st = peer.link === 'connected' ? peer.stats : null;
   return (
     <div
       class={`tile ${extra ? 'extra' : ''}`}
@@ -282,7 +284,10 @@ export function Waiting() {
           <span class="pulse-ring" /> {t("You're in. Waiting for others…")}
         </div>
         <h2>{watching() ? t('Waiting for the musicians') : t('Invite your student or your teacher')}</h2>
-        <p>{t("Send the link or the code. They open it and appear here. You'll hear a chime.")}</p>
+        <p>
+          {t('Send the link or the code. They open it and appear here.')}
+          {settings.value.joinSound && ` ${t("You'll hear a chime.")}`}
+        </p>
         <div class="code" aria-label={t('Room code {code}', { code: code.split('').join(' ') })}>
           {prettyCode(code)
             .split(' ')
