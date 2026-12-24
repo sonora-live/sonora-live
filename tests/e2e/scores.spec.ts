@@ -22,8 +22,11 @@ async function alone(browser: Browser, prepare: (ctx: BrowserContext) => Promise
 }
 
 async function open(p: Page): Promise<void> {
-  await p.getByTestId('btn-music').click();
-  await p.getByTestId('chip-score').click();
+  // (the strip stays as it was left, also for the next lesson)
+  if (!(await p.getByTestId('score-open').isVisible())) {
+    await p.getByTestId('btn-music').click();
+    await p.getByTestId('chip-score').click();
+  }
   const chooser = p.waitForEvent('filechooser');
   await p.getByTestId('score-open').click();
   await (await chooser).setFiles({ name: 'Scan.pdf', mimeType: 'application/pdf', buffer: scans });

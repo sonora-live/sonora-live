@@ -18,7 +18,6 @@
 
 import { Blurred, setSystemBlur, systemBlur } from './blur.ts';
 import { computed, effect, signal } from '@preact/signals';
-import { PictureWatch } from './picture.ts';
 import { engine } from './engine.ts';
 import { audioConstraints, videoConstraints, type SoundMode, type VideoQuality } from './constraints.ts';
 import {
@@ -217,8 +216,6 @@ export class LocalMedia {
   readonly asking = signal(false);
   /** the microphone as sent: through the engine when it processes it */
   readonly sentAudio = signal<MediaStreamTrack | null>(null);
-  /** whether the camera shows a picture (black behind a shutter, none when switched off by a key) */
-  readonly picture = new PictureWatch();
 
   /** what decides how the microphone is opened and processed (the engine's own state is read when needed) */
   private facts: Omit<MicFacts, 'engine' | 'phone'> = {
@@ -782,7 +779,6 @@ export class LocalMedia {
     if (typeof c === 'string') {
       old?.stop();
       this.cam.value = { is: 'lost', why: c };
-      this.picture.stop();
       void this.emitVideo(null);
       return;
     }
@@ -801,7 +797,6 @@ export class LocalMedia {
     // the front one or the back one, as the camera says (it may have been chosen by its name)
     if (facingMode === 'user' || facingMode === 'environment') this.facing.value = facingMode;
     else if (this.camId) this.facing.value = 'user';
-    this.picture.watch(c);
     void this.emitVideo(c);
     if (old && old !== c) old.stop();
   }
@@ -848,7 +843,6 @@ export class LocalMedia {
     this.camAsk++;
     this.video.peek()?.stop();
     this.cam.value = { is: 'off' };
-    this.picture.stop();
     await this.emitVideo(null);
   }
 
@@ -1071,7 +1065,6 @@ export class LocalMedia {
     this.cam.value = { is: 'off' };
     this.sentAudio.value = null;
     this.echo.value = false;
-    this.picture.stop();
     void this.emitVideo(null);
     this.stopExtra();
   }

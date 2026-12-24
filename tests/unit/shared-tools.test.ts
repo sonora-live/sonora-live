@@ -2,6 +2,7 @@
 // video, talking over links that open, drop and come back. Only the browser's parts (sound, PDF, storage) are played
 // by stand-ins.
 
+import { effect } from '@preact/signals';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OnDisk } from './support/on-disk.ts';
 
@@ -865,6 +866,50 @@ describe('in time', () => {
     ben.score.turn(-1);
     await wait(100);
     expect(pages()).toEqual([1, 1]);
+  });
+
+  it('a repeat two pages back: both turn twice, the one a little after the other', async () => {
+    for (const between of [150, 300])
+      for (const later of [50, 100, 200, 400, 500]) {
+        const l = new Lesson();
+        const [ana, ben] = [l.join('ana'), l.join('ben')];
+        ana.score.load(pdf());
+        await wait(1000);
+        ana.score.setPage(3);
+        await wait(1000);
+        const presses: [number, Person][] = [
+          [0, ana],
+          [between, ana],
+          [later, ben],
+          [later + between, ben],
+        ];
+        for (const [at, who] of presses) setTimeout(() => who.score.turn(-1), at);
+        await wait(2000);
+        const pages = [ana, ben].map((p) => p.score.shared.peek().page);
+        expect(pages, `${between} ms between the two, ${later} ms later`).toEqual([1, 1]);
+      }
+  });
+
+  it('“Wait, not yet!”: both press Pause during the count-in, and nothing plays', async () => {
+    metronome({ countIn: true, bpm: 60, beats: 4 });
+    for (const loop of [null, { a: 5, b: 30 }])
+      for (const apart of [0, 60, 400]) {
+        const l = new Lesson();
+        const [ana, ben] = [l.join('ana'), l.join('ben')];
+        void ana.backing.load(track());
+        await wait(1000);
+        if (loop) ana.backing.setLoop(loop);
+        ana.backing.seek(loop?.a ?? 0);
+        await wait(1000);
+        ana.backing.toggle();
+        await wait(1500);
+        ana.backing.toggle();
+        await wait(apart);
+        ben.backing.toggle();
+        await wait(1500);
+        const plays = [ana, ben].map((p) => p.backing.shared.peek().playing);
+        expect(plays, `${apart} ms apart, loop: ${!!loop}`).toEqual([false, false]);
+      }
   });
 
   it('two move the track while cut off from each other: afterwards it stays where the one change put it', async () => {
@@ -1892,6 +1937,22 @@ describe('the score', () => {
     await wait(50);
     expect(t.score.ink.value).toHaveLength(0);
     expect(s.score.ink.value).toHaveLength(0);
+  });
+
+  it('a whole page of writing brought back is said at once: the others do not draw the page again for each stroke', async () => {
+    const { t, s } = await opened();
+    const ids = Array.from({ length: 400 }, (_, i) => `k${i}`);
+    for (const id of ids) t.score.add(stroke(id, 'teacher'));
+    t.score.erase(ids);
+    await wait(50);
+    expect(s.score.ink.value).toHaveLength(0);
+    let drawn = 0;
+    const stop = effect(() => void (s.score.ink.value, drawn++));
+    t.score.undo();
+    await wait(50);
+    stop();
+    expect(s.score.ink.value).toHaveLength(400);
+    expect(drawn).toBeLessThan(10);
   });
 
   it('says so when the annotated score cannot be saved', async () => {

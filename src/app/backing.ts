@@ -139,8 +139,12 @@ export class BackingTrack {
       nothing: noTrack,
       write: (s) => this.write(s),
       read: (msg, from) => this.read(msg, from),
-      // (back at the start: that was no Pause, and whoever presses Play then means it)
-      way: (a, b) => (!b.playing && b.pos === (b.loop?.a ?? 0) ? 0 : Number(b.playing) - Number(a.playing)),
+      way: (a, b) => {
+        // back at the start: that was no Pause, and whoever presses Play then means it. (Stopped during the count-in, it
+        // is there as well: a Pause)
+        const back = !b.playing && b.pos === (b.loop?.a ?? 0) && a.anchor <= performance.now();
+        return back ? 0 : Number(b.playing) - Number(a.playing);
+      },
     });
     this.files = new SharedFile<StretchPlayer>(host, {
       what: 'track',

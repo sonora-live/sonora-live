@@ -97,6 +97,40 @@ describe('a place made for someone who knocked', () => {
     await pass(20 * MINUTE);
     expect(limit(ana)).toBe(5);
   });
+
+  for (const how of ['the laptop starts again', 'Leave, then Rejoin', 'no internet'])
+    it(`the teacher whose room it is comes back after eight minutes (${how}): not locked out of it`, async () => {
+      const app = new App();
+      const ana = await app.enter('Ana');
+      const ben = await app.enter('Ben', ana.code);
+      await app.until(() => connected(ana));
+      const mum = await letIn(app, 'Mum', ana, 2);
+      await pass(10 * MINUTE);
+      if (how === 'the laptop starts again') {
+        ana.close(true);
+        await pass(8 * MINUTE);
+        await ana.load();
+      } else if (how === 'Leave, then Rejoin') {
+        ana.do((s) => s.leave());
+        await pass(8 * MINUTE);
+        ana.comeBack();
+      } else await ana.sleep(8 * MINUTE);
+      await pass(30_000);
+      expect([ana, ben, mum].map(inside), app.describe()).toEqual([true, true, true]);
+    });
+
+  it('a room made smaller by hand is told to the others, also when it had grown', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    const ben = await app.enter('Ben', ana.code);
+    await app.until(() => connected(ana));
+    const mum = await letIn(app, 'Mum', ana, 2);
+    leaves(app, mum);
+    await pass(5000);
+    ana.do((s) => s.setPolicy({ limit: 2 }));
+    await pass(1000);
+    expect(ben.toasts.filter((x) => x.startsWith('Room limited to 2'))).toHaveLength(1);
+  });
 });
 
 describe('what was said of the student before', () => {

@@ -597,7 +597,7 @@ test('someone turns the camera off and on again: their initials until the first 
 }) => {
   const a = await inLesson(browser, 'Clara', { width: 1280 });
   const b = await inLesson(browser, 'Leo', { width: 1280 }, await codeOf(a));
-  await expect(a.locator('.tile video:not(.pending):not(.backdrop)')).toBeVisible({ timeout: 20_000 });
+  await expect(a.locator('.tile video:not(.pending)')).toBeVisible({ timeout: 20_000 });
   await b.getByTestId('btn-cam').click();
   await expect(a.locator('.tile')).toContainText('Camera off');
   // what the tile shows at the moment the camera is there again
@@ -609,7 +609,7 @@ test('someone turns the camera off and on again: their initials until the first 
     }).observe(tile, { childList: true, subtree: true });
   });
   await b.getByTestId('btn-cam').click();
-  await expect(a.locator('.tile video:not(.pending):not(.backdrop)')).toBeVisible({ timeout: 20_000 });
+  await expect(a.locator('.tile video:not(.pending)')).toBeVisible({ timeout: 20_000 });
   expect(await a.evaluate(() => (window as unknown as { seen: boolean[] }).seen[0])).toBe(true);
 });
 

@@ -43,6 +43,52 @@ it('no note, no bell, nothing that makes the picture shake', async () => {
   expect(phone.toasts).toEqual([]);
 });
 
+it('nobody sends it their picture, their sound or their notes: it films all lesson on its battery', async () => {
+  const app = new App();
+  const ana = await app.enter('Ana', '', { roomLimit: 6 });
+  const ben = await app.enter('Ben', ana.code);
+  await app.until(() => app.whole());
+  const phone = await app.phone('phone 1', ana);
+  await app.until(() => phone.session.camState.peek() === 'live', 20_000);
+  const second = await app.phone('phone 2', ana);
+  await app.until(() => second.session.camState.peek() === 'live', 20_000);
+  await pass(10_000);
+  const to = (from: Visitor, v: Visitor) => app.paths.of(from.page).filter((c) => c.far?.page === v.page);
+  const sends = (from: Visitor, v: Visitor) =>
+    to(from, v)
+      .flatMap((c) => c.getTransceivers().map((t) => t.sender.track))
+      .filter((t) => (t as MediaStreamTrack | null)?.readyState === 'live')
+      .map((t) => t!.kind);
+  const packets = (from: Visitor, v: Visitor) =>
+    to(from, v)
+      .flatMap((c) => c.channels.flatMap((ch) => ch.sent))
+      .filter((m) => typeof m !== 'string').length;
+  const films = () => {
+    for (const p of [phone, second]) {
+      for (const v of [ana, ben]) {
+        expect(sends(v, p), `${v.name} to ${p.name}`).toEqual([]);
+        expect(sends(p, v), `${p.name} to ${v.name}`).toEqual(['video']);
+      }
+      expect(sends(p, p === phone ? second : phone)).toEqual([]);
+    }
+    expect(sends(ana, ben)).toEqual(['audio', 'video']);
+  };
+  films();
+  // nor when the camera, or the microphone, is another one from now on
+  for (const on of [false, true]) {
+    void ana.do((s) => s.media.setCamOn(on));
+    await pass(3000);
+  }
+  films();
+  const before = [packets(ben, phone), packets(ben, ana)];
+  for (let i = 0; i < 50; i++) {
+    ben.do((s) => s.midi.fromScreen([i % 2 ? 0x80 : 0x90, 60, 80]));
+    await pass(20);
+  }
+  expect(packets(ben, phone)).toBe(before[0]);
+  expect(packets(ben, ana)).toBeGreaterThan(before[1] + 40);
+});
+
 it('its owner’s microphone stays as it was: the piano still reaches a student who hears no MIDI', async () => {
   const app = new App();
   const ana = await app.enter('Ana');

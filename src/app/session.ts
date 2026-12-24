@@ -14,7 +14,7 @@ import { MidiHub } from '../midi/hub.ts';
 import { MidiTape } from '../midi/tape.ts';
 import { newRoomCode, normalizeRoomCode } from '../net/code.ts';
 import { iceServers } from '../net/ice.ts';
-import { PeerLink, type SignalData, type Slot } from '../net/peer.ts';
+import { PeerLink, SLOTS, type SignalData, type Slot } from '../net/peer.ts';
 import { createRelay, type Relay } from '../net/relay.ts';
 import {
   earlier,
@@ -545,7 +545,7 @@ export class Session {
       },
     });
     this.midi.broadcast = (p) => {
-      for (const l of this.parts.links()) l.sendMidi(p);
+      for (const l of this.parts.links()) if (!this.isPhone(l.id)) l.sendMidi(p);
     };
     this.media.onTrack = (slot, track) => this.sendTrack(slot, track);
     this.media.knownOutput = (label) => settings.peek().outputs[label];
@@ -1113,7 +1113,7 @@ export class Session {
   letIn(info: Pick<MemberInfo, 'id'>): void {
     const p = this.policy.peek();
     const limit = Math.max(p.limit, this.room.taken(info.id) + 1);
-    if (!this.change({ limit, chosen: p.chosen ?? p.limit }, info.id)) return;
+    if (!this.change({ limit, chosen: p.chosen ?? p.limit }, { guest: info.id })) return;
     this.lastIn = { id: info.id, rules: this.policy.peek() };
     this.expect(info.id);
   }
@@ -1132,14 +1132,17 @@ export class Session {
   /**
    * A place made for someone who knocked goes with them. (A teacher has one room for the afternoon: a student who was
    * early is let in, and from then on whoever is early would walk into the lesson before theirs, unasked.) Not at once:
-   * whoever closed the tab by mistake, or whose laptop went flat, is back in a minute. Looked at every second.
+   * whoever closed the tab by mistake, or whose laptop went flat, is back in a minute. And not while the room's host is
+   * away: the empty place is theirs. Looked at every second.
    */
   private giveBackPlace(): void {
-    const { limit, chosen } = this.policy.peek();
+    const { limit, chosen, host } = this.policy.peek();
     const need = chosen && Math.max(chosen, this.room.taken('') || 1);
-    if (!need || need >= limit || this.knocks.peek().length) this.spare = 0;
+    const settled = this.roomPhase.peek() === 'in' && this.memberList().some((m) => m.id === host);
+    if (!need || need >= limit || !settled || this.knocks.peek().length) this.spare = 0;
     else if (!this.spare) this.spare = Date.now();
-    else if (Date.now() - this.spare > PLACE_KEPT_MS && !this.camOf.peek()) this.change({ limit: need, chosen });
+    else if (Date.now() - this.spare > PLACE_KEPT_MS && !this.camOf.peek())
+      this.change({ limit: need, chosen }, { gone: true });
   }
 
   /** Leave them outside: not asked again for a while. */
@@ -1180,8 +1183,11 @@ export class Session {
     return this.change(p.limit === undefined ? p : { ...p, chosen: undefined });
   }
 
-  /** The same, also by itself. `guest`: to let them in. */
-  private change(p: Partial<Pick<Policy, 'locked' | 'limit' | 'chosen' | 'controls'>>, guest?: string): boolean {
+  /** The same, also by itself. `why`: to let this guest in; or a guest has gone. */
+  private change(
+    p: Partial<Pick<Policy, 'locked' | 'limit' | 'chosen' | 'controls'>>,
+    why: { guest?: string; gone?: true } = {},
+  ): boolean {
     const cur = this.policy.peek();
     // the room's rules are the host's while they hold the controls; holding them is theirs alone
     if (!this.mayControl(this.selfId)) return false;
@@ -1200,7 +1206,7 @@ export class Session {
       held: (cur.held ?? 0) + (controls === cur.controls ? 0 : 1),
     };
     this.policy.value = next;
-    for (const l of this.parts.links()) l.sendControl({ t: 'policy', policy: next, guest });
+    for (const l of this.parts.links()) l.sendControl({ t: 'policy', policy: next, ...why });
     return true;
   }
 
@@ -1217,12 +1223,16 @@ export class Session {
       cid,
       iceServers: ice.servers,
       reserve: ice.reserve,
-      tracks: {
-        audio: this.media.sentAudio.peek() ?? this.media.audio.peek(),
-        video: this.films.peek() ? this.media.sentVideo.peek() : null,
-        extra: this.media.extraTrack.peek(),
-        screenAudio: this.media.screenAudio.peek(),
-      },
+      // (a phone lent as a camera shows and plays nobody: everyone would make their picture once more for it, and it
+      // would receive them all, on its battery)
+      tracks: info.of
+        ? { audio: null, video: null, extra: null, screenAudio: null }
+        : {
+            audio: this.media.sentAudio.peek() ?? this.media.audio.peek(),
+            video: this.films.peek() ? this.media.sentVideo.peek() : null,
+            extra: this.media.extraTrack.peek(),
+            screenAudio: this.media.screenAudio.peek(),
+          },
       streams: {
         audio: new MediaStream(),
         video: new MediaStream(),
@@ -1356,7 +1366,7 @@ export class Session {
 
   private sendTrack(slot: Slot, track: MediaStreamTrack | null): void {
     if (slot === 'video' && !this.films.peek()) track = null;
-    for (const l of this.parts.links()) void l.setTrack(slot, track);
+    for (const l of this.parts.links()) if (!this.isPhone(l.id)) void l.setTrack(slot, track);
     // the meter shows the microphone itself (before any noise reduction)
     if (slot === 'audio') this.meter.attach(this.media.audio.peek());
     this.broadcastState();
@@ -1894,6 +1904,8 @@ export class Session {
           this.heardOn.add(link);
           this.room.joined(id);
           for (const tool of [this.backing, this.score]) tool.introduced(id);
+          // (their offer was here before anybody had said that they are a phone)
+          if (info.of) for (const slot of SLOTS) void link.setTrack(slot, null);
         }
         const prevMidi = before?.midi;
         // (not when they send it again after a pause: it was connected all along. One without a name cannot be told)
@@ -1944,8 +1956,7 @@ export class Session {
           });
         }
         // (nobody has changed anything where a place that had been made for someone went with them)
-        const givenBack = next.limit < cur.limit && next.limit >= (cur.chosen ?? Infinity);
-        if (next.locked !== cur.locked || (next.limit !== cur.limit && !givenBack)) {
+        if ((next.locked !== cur.locked || next.limit !== cur.limit) && msg.gone !== true) {
           const who = this.peers.peek().find((x) => x.id === next.by)?.info.name ?? t('Someone');
           toast({
             kind: 'info',

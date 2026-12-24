@@ -390,7 +390,9 @@ export class Score {
       }
     } else if (back) {
       this.put(this.again(u.del));
-      for (const k of u.del) this.tellInk({ op: 'add', ink: k });
+      // (a whole page of writing, taken away by mistake: said at once, not stroke by stroke, or the others draw the page
+      // again as many times)
+      for (const list of inSlices(u.del, SLICE_CHARS)) this.tellInk({ op: 'all', list, gone: [] });
     } else {
       this.remove(u.del.map((k) => k.id));
       this.tellInk({ op: 'del', ids: u.del.map((k) => k.id) });

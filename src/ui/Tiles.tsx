@@ -4,6 +4,7 @@ import { session, roleLabel, watching, type PeerView } from '../app/session.ts';
 import { isMobile } from '../app/platform.ts';
 import { prettyCode } from '../net/code.ts';
 import { LevelBars, Qr, SignalBars, VideoView } from './common.tsx';
+import { Backdrop } from './Backdrop.tsx';
 import { sheet } from './state.ts';
 import { initials } from '../media/initials.ts';
 import { RoleIcon } from './icons.tsx';
@@ -52,9 +53,8 @@ export function PeerTile({
               </div>
             </div>
           )}
-          {/* the empty sides filled with the picture itself, blurred: a second full-size picture drawn all lesson
-              long, which a phone pays for in heat and battery (it keeps the tile's dark ground) */}
-          {!isMobile && (ambient || (!extra && portrait)) && framed && <VideoView stream={stream} class="backdrop" />}
+          {/* (a phone keeps the tile's dark ground) */}
+          {!isMobile && (ambient || (!extra && portrait)) && framed && <Backdrop />}
           <VideoView
             stream={stream}
             class={framed ? '' : 'pending'}

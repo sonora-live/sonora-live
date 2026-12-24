@@ -23,7 +23,7 @@ import { session, watching } from '../app/session.ts';
 import { askNotifications, notifyPermission, toast } from '../app/notify.ts';
 import { settings, update } from '../app/settings.ts';
 import { os, REPO_URL } from '../app/platform.ts';
-import type { Picture } from '../media/picture.ts';
+import { PictureWatch, type Picture } from '../media/picture.ts';
 import { listDevices, type DeviceLists } from '../media/local.ts';
 import { normalizeRoomCode, prettyCode } from '../net/code.ts';
 import { LevelBars, NoneInUse, Qr, Seg, VideoView } from './common.tsx';
@@ -158,7 +158,14 @@ export function Lobby() {
 
   const name = s.name.trim();
   const ap = media.audioProblem.value;
-  const picture = media.picture.state.value;
+  // (whether the camera shows anything: looked at only here, where it can still be mended)
+  const [watch] = useState(() => new PictureWatch());
+  const picture = watch.state.value;
+  const camera = media.video.value;
+  useEffect(() => {
+    watch.watch(camera);
+    return () => watch.stop();
+  }, [camera]);
   const vp = media.videoProblem.value;
 
   return (

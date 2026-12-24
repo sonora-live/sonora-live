@@ -64,8 +64,8 @@ export class SharedState<T extends object> {
   /** this visit, once it changed something */
   private run = 0;
   private reportedAt = 0;
-  /** the last press of someone else, and when it arrived */
-  private press = { way: 0, at: -Infinity };
+  /** the last press of someone else, when it arrived, and how many of them in a row have not been made here as well */
+  private press = { way: 0, at: -Infinity, n: 0 };
 
   constructor(
     private host: ToolHost,
@@ -132,16 +132,20 @@ export class SharedState<T extends object> {
     const next = this.kind.read(msg, from);
     if (!next) return null;
     const way = by !== this.host.selfId() ? this.kind.way(cur, next) : 0;
-    if (way) this.press = { way, at: performance.now() };
+    if (way) this.press = { way, at: performance.now(), n: this.lately(way) ? this.press.n + 1 : 1 };
     this.now.value = { ...next, ver, by, run };
     return cur;
   }
 
-  /** Is a press `way` the one that someone else has just made as well? Asked by each press, and true once: two pages on
-   * are two presses. */
+  private lately(way: number): boolean {
+    return way === this.press.way && performance.now() - this.press.at < SAME_PRESS_MS;
+  }
+
+  /** Is a press `way` the one that someone else has just made as well? Asked by each press, and true once for each of
+   * theirs: two pages back are two presses, on both sides. */
   pressedAsWell(way = this.press.way): boolean {
-    if (performance.now() - this.press.at >= SAME_PRESS_MS || way !== this.press.way) return false;
-    this.press.at = -Infinity;
+    if (!this.lately(way) || !this.press.n) return false;
+    this.press.n--;
     return true;
   }
 
