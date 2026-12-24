@@ -1578,15 +1578,23 @@ test('two digital pianos: the recording has both, and each person’s file their
       const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
       const buf = await new OfflineAudioContext(1, 48000, 48000).decodeAudioData(bytes.buffer);
       const d = buf.getChannelData(0).slice(-3 * buf.sampleRate);
+      // (energy of short pieces: over all of it at once, a note struck again and again cancels itself by chance)
+      const n = Math.round(0.15 * buf.sampleRate);
       const level = (hz: number) => {
-        let re = 0;
-        let im = 0;
-        for (let i = 0; i < d.length; i++) {
-          const w = (2 * Math.PI * hz * i) / buf.sampleRate;
-          re += d[i] * Math.cos(w);
-          im += d[i] * Math.sin(w);
+        let sum = 0;
+        let pieces = 0;
+        for (let from = 0; from + n <= d.length; from += n, pieces++) {
+          let re = 0;
+          let im = 0;
+          for (let i = 0; i < n; i++) {
+            const x = d[from + i] * Math.sin((Math.PI * i) / n) ** 2;
+            const w = (2 * Math.PI * hz * i) / buf.sampleRate;
+            re += x * Math.cos(w);
+            im += x * Math.sin(w);
+          }
+          sum += (4 * Math.hypot(re, im)) ** 2 / n ** 2;
         }
-        return 20 * Math.log10((2 * Math.hypot(re, im)) / d.length + 1e-9);
+        return 10 * Math.log10(sum / pieces + 1e-18);
       };
       return { c: level(261.63), a: level(440), beside: level(350) };
     }, b64);
