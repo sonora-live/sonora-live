@@ -88,7 +88,7 @@ for (let seed = from; seed < from + sequences; seed++)
       });
     const cam = (v: Visitor, on: boolean) => (set(v, { camOff: !on }), v.do((s) => void s.media.setCamOn(on)));
     const acts: [string, (v: Visitor) => unknown][] = [
-      ['mute', (v) => v.do((s) => s.media.setMicOn(!s.media.micLive.peek()))],
+      ['mute', (v) => v.do((s) => void s.media.setMicOn(!s.media.micLive.peek()))],
       ['camera', (v) => cam(v, !S(v).media.camOn.peek())],
       ['camera twice', (v) => (cam(v, !S(v).media.camOn.peek()), cam(v, !S(v).media.camOn.peek()))],
       ['share', (v) => v.do((s) => void s.media.shareScreen())],

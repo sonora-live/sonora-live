@@ -87,6 +87,7 @@ export class Metronome {
         return { running, beat: at.pos, lead: at.lead, bpm, beats, sub, accent, ref };
       },
       read: (msg, from) => this.read(msg, from),
+      way: (a, b) => Number(b.running) - Number(a.running),
     });
     this.shared = this.state.now;
     this.delay = this.later.ms;
@@ -111,7 +112,9 @@ export class Metronome {
     this.change({ running: false });
   }
 
+  /** The button, and T. */
   toggle(): void {
+    if (this.state.otherPressed()) return;
     if (this.shared.peek().running) this.stop();
     else this.start();
   }

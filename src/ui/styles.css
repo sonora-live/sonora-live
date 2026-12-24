@@ -4471,6 +4471,11 @@ kbd {
   color: var(--gold);
 }
 
+/* (under a field, across the whole form) */
+.yt-add .held-note {
+  flex-basis: 100%;
+}
+
 .held-note.big {
   font-size: 14px;
   padding: 10px 12px;

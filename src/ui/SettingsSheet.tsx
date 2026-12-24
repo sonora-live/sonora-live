@@ -24,7 +24,7 @@ import { installable, promptInstall } from '../app/pwa.ts';
 import { REPO_URL, isMobile } from '../app/platform.ts';
 import { AUDIO_QUALITY, VIDEO_QUALITY, type AudioQuality, type VideoQuality } from '../media/constraints.ts';
 import { canPickSpeaker, listDevices, type DeviceLists } from '../media/local.ts';
-import { hasBuiltInTurn } from '../net/ice.ts';
+import { hasBuiltInTurn, ownRelay } from '../net/ice.ts';
 import { LevelBars, NoneInUse, Rich, Seg, Sheet, ToggleRow } from './common.tsx';
 import { pickCamera, pickMicrophone, problemText, voiceOnlyHint } from './devices.ts';
 import { SoundCheck } from './SoundCheck.tsx';
@@ -679,7 +679,25 @@ function ConnectionTab() {
               aria-label={t('TURN credential')}
             />
           </div>
-          <button class="btn btn-sm" style="justify-self:start" onClick={() => update({ turn })}>
+          {turn.urls.trim() && !ownRelay(turn) && (
+            <div class="hint hint-warn" role="status" data-testid="turn-incomplete">
+              <TriangleAlert />
+              <span>
+                {t(
+                  'Not usable like this: the address starts with turn: or turns:, and has a username and a credential.',
+                )}
+              </span>
+            </div>
+          )}
+          {/* (grey once it is saved) */}
+          <button
+            class="btn btn-sm"
+            style="justify-self:start"
+            disabled={
+              turn.urls === s.turn.urls && turn.username === s.turn.username && turn.credential === s.turn.credential
+            }
+            onClick={() => update({ turn })}
+          >
             {t('Save (used for new connections)')}
           </button>
         </div>

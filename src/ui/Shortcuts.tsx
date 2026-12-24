@@ -8,11 +8,11 @@ import { session } from '../app/session.ts';
 import { settings } from '../app/settings.ts';
 import { t } from '../app/i18n.ts';
 import { Sheet } from './common.tsx';
-import { turnCamera } from './devices.ts';
+import { turnCamera, turnMicrophone } from './devices.ts';
 import { menu, sheet, toggleChat } from './state.ts';
 import { shown, toggleMusic } from './Music.tsx';
 import { isLeftOver, letterOf, pressedIn, pressedWithSpace, typesText, usesArrows } from './keys.ts';
-import { stepThrough } from './focus.ts';
+import { leaveMenu, stepThrough } from './focus.ts';
 import { scoreShown, tool } from './Score.tsx';
 
 /** the computer keyboard plays the on-screen piano: its letters are notes */
@@ -63,10 +63,7 @@ export function handleKey(e: KeyboardEvent): boolean {
   if (e.defaultPrevented) return false;
   // a menu open: Escape closes it (the focus, when it is in there, goes back to its button)
   if (e.key === 'Escape' && menu.peek()) {
-    const button = document.querySelector<HTMLElement>(
-      '.controls [aria-expanded="true"], .timer-chip[aria-expanded="true"]',
-    );
-    if (document.activeElement?.closest('.menu')) button?.focus();
+    leaveMenu(false);
     menu.value = null;
     return true;
   }
@@ -96,7 +93,7 @@ export function handleKey(e: KeyboardEvent): boolean {
     return true;
   }
   if (score && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !usesArrows(on)) {
-    session.score.setPage(session.score.shared.peek().page + (e.key === 'ArrowLeft' ? -1 : 1));
+    session.score.turn(e.key === 'ArrowLeft' ? -1 : 1);
     return true;
   }
   if (score && e.key === 'Escape' && tool.peek() !== 'view') {
@@ -109,7 +106,7 @@ export function handleKey(e: KeyboardEvent): boolean {
   const letter = letterOf(e);
   switch (letter || e.code) {
     case 'm':
-      media.setMicOn(!media.micLive.peek());
+      void turnMicrophone(!media.micLive.peek());
       return true;
     case 'v': {
       turnCamera(!media.camOn.peek());
@@ -131,8 +128,7 @@ export function handleKey(e: KeyboardEvent): boolean {
       if ((on as HTMLElement | null)?.closest?.('button, a, [role=button], [role=switch]')) return false;
       const b = session.backing;
       if (!b.track.peek() || !session.mayChange.peek()) return false;
-      if (b.shared.peek().playing) b.pause();
-      else b.play();
+      b.toggle();
       return true;
     }
   }

@@ -94,7 +94,8 @@ function FileBubble({ m }: { m: ChatMessage }) {
   );
 }
 
-function EmojiPicker({ onPick, onClose }: { onPick: (e: string) => void; onClose: () => void }) {
+function EmojiPicker(props: { onPick: (e: string) => void; onClose: () => void; onEscape: () => void }) {
+  const { onPick, onClose, onEscape } = props;
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let picker: HTMLElement | null = null;
@@ -116,7 +117,7 @@ function EmojiPicker({ onPick, onClose }: { onPick: (e: string) => void; onClose
       if (!matchMedia('(pointer: coarse)').matches)
         requestAnimationFrame(() => (p.shadowRoot?.querySelector('input') as HTMLInputElement | null)?.focus());
     }, onClose); // its code is gone when a newer version replaced this one during the lesson (it loads after)
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onEscape();
     const out = (e: PointerEvent) => {
       if (!(e.target as HTMLElement).closest('.emoji-pop, .emoji-toggle')) onClose();
     };
@@ -170,6 +171,8 @@ function Messages({ stick }: { stick: { current: boolean } }) {
   /** where it was scrolled to last, and how wide it was then */
   const at = useRef(0);
   const width = useRef(0);
+  /** how high what is in it was, when it was last drawn */
+  const height = useRef(0);
   const toEnd = () => {
     const el = list.current;
     if (!el || !stick.current) return;
@@ -177,11 +180,19 @@ function Messages({ stick }: { stick: { current: boolean } }) {
     // (from here on: whether the browser has moved it since, or a person, is judged by this)
     at.current = el.scrollTop;
   };
-  // After every drawing, before the browser tells of the move it makes itself when something gets lower (a file's card is
-  // a photo now, without its height yet): told later, with the photo's height known, it would look like a person's.
-  useLayoutEffect(toEnd);
-  // (the number of messages stands still at the most that are kept)
-  useLayoutEffect(() => chat.markRead(), [messages.length, messages.at(-1)?.id]);
+  useLayoutEffect(() => {
+    toEnd();
+    chat.markRead();
+    // (the number of messages stands still at the most that are kept)
+  }, [messages.length, messages.at(-1)?.id]);
+  // Drawn otherwise, and higher or lower for it: before the browser tells of the move it makes itself then (a file's card
+  // is a photo now, without its height yet), which would look like a person's with the photo's height known. Not when it
+  // is as high as before: a file's percent changes while one scrolls up slowly.
+  useLayoutEffect(() => {
+    const now = list.current!.scrollHeight;
+    if (now !== height.current) toEnd();
+    height.current = now;
+  });
   // A phone's keyboard comes up, one writes several lines: less room, and the last ones, which one answers, stay in sight.
   // Or what is in it gets higher: a photo has its height only once some of it is here, and would push itself, and what
   // follows, out of sight.
@@ -314,14 +325,22 @@ function Composer({ files, onSend }: { files: (fl: FileList | null | undefined) 
     draft.value = next;
     requestAnimationFrame(() => {
       el.focus();
-      el.selectionStart = el.selectionEnd = a + s.length;
+      // (unless one writes on already)
+      if (el.value === next) el.selectionStart = el.selectionEnd = a + s.length;
       autosize();
     });
   };
 
+  // One writes on after it: with the focus nowhere, the letters would be shortcuts (M mutes). (Not on a phone, where its
+  // keyboard would come up.)
+  const closeEmoji = () => {
+    setEmoji(false);
+    if (!matchMedia('(pointer: coarse)').matches) ta.current?.focus();
+  };
+
   return (
     <div class="composer">
-      {emoji && <EmojiPicker onPick={insert} onClose={() => setEmoji(false)} />}
+      {emoji && <EmojiPicker onPick={insert} onClose={() => setEmoji(false)} onEscape={closeEmoji} />}
       <div class="react-row" role="group" aria-label={t('React')}>
         {REACTIONS.map((e) => (
           <button type="button" aria-label={t('React {emoji}', { emoji: e })} onClick={() => session.react(e)}>
@@ -364,7 +383,7 @@ function Composer({ files, onSend }: { files: (fl: FileList | null | undefined) 
             if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
               e.preventDefault();
               send();
-            } else if (e.key === 'Escape' && !e.isComposing) ta.current?.blur(); // (the shortcuts are there again)
+            } else if (e.key === 'Escape' && !e.isComposing && !emoji) ta.current?.blur(); // (the shortcuts are there again)
           }}
           onPaste={(e) => {
             const fl = e.clipboardData?.files;
@@ -377,7 +396,7 @@ function Composer({ files, onSend }: { files: (fl: FileList | null | undefined) 
           class="icon-btn emoji-toggle"
           aria-label={t('Emoji')}
           aria-expanded={emoji}
-          onClick={() => setEmoji(!emoji)}
+          onClick={() => (emoji ? closeEmoji() : setEmoji(true))}
         >
           <Smile />
         </button>

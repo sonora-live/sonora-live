@@ -158,6 +158,7 @@ export interface BtDevice extends EventTarget {
 }
 interface BtApi {
   requestDevice(o: unknown): Promise<BtDevice>;
+  getAvailability?(): Promise<boolean>;
 }
 
 function api(): BtApi | null {
@@ -167,6 +168,16 @@ function api(): BtApi | null {
 /** Show the browser's Bluetooth chooser, filtered to MIDI instruments. Must run from a click. */
 export async function chooseBluetooth(): Promise<BtDevice | null> {
   return (await api()?.requestDevice({ filters: [{ services: [BLE_MIDI_SERVICE] }] })) ?? null;
+}
+
+/** Is there Bluetooth in this device, for the browser to use? (Yes, too, while it is only turned off: the browser's
+ * chooser says that itself. And where the browser does not tell.) */
+export async function hasBluetooth(): Promise<boolean> {
+  return (
+    (await api()
+      ?.getAvailability?.()
+      .catch(() => true)) ?? true
+  );
 }
 
 export type BleLinkState =

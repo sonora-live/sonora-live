@@ -653,6 +653,9 @@ test('what is wrong is said in a few lines on a narrow phone, in every language,
     for (const why of ['busy', 'system']) {
       await p.evaluate((why) => {
         const { mic } = (window as unknown as { sonora: { media: { mic: { value: unknown } } } }).sonora.media;
+        // (it is asked for again by itself now and then: with the same answer)
+        const [name, message] = why === 'busy' ? ['NotReadableError', ''] : ['NotAllowedError', 'denied by system'];
+        navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException(message, name));
         mic.value = { is: 'lost', why, again: false };
       }, why);
       await p.waitForTimeout(100);
@@ -797,6 +800,62 @@ test('searching an emoji types letters: it does not mute, and the chat stays', a
   await expect(search).toHaveValue('music');
   await expect(p.getByTestId('chat')).toBeVisible();
   await expect(p.getByTestId('btn-mic')).toHaveAccessibleName('Mute microphone');
+});
+
+test('the emoji window is closed, and one writes on: the letters are no shortcuts', async ({ browser }) => {
+  const p = await inLesson(browser, 'Clara', { width: 1360, height: 860 });
+  const box = p.getByPlaceholder('Message');
+  const picker = p.locator('emoji-picker');
+  const emoji = p.getByRole('button', { name: 'Emoji', exact: true });
+  const pick = async () => {
+    await emoji.click();
+    await expect(picker.getByRole('combobox')).toBeFocused();
+  };
+  await box.fill('Bravo ');
+  await pick();
+  await p.keyboard.press('Escape');
+  await expect(picker).toHaveCount(0);
+  await p.keyboard.type('merci ');
+  // with one chosen in between, and closed with its button
+  await pick();
+  await picker.locator('[role=tabpanel] button.emoji').first().click();
+  await expect(box).toHaveValue(/^Bravo merci \S+$/);
+  await p.keyboard.press('Escape');
+  await expect(picker).toHaveCount(0);
+  await p.keyboard.type(' mm ');
+  await pick();
+  await emoji.click();
+  await expect(picker).toHaveCount(0);
+  await p.keyboard.type('cv');
+  await expect(box).toHaveValue(/^Bravo merci \S+ mm cv$/);
+  await expect(p.getByTestId('btn-mic')).toHaveAccessibleName('Mute microphone');
+  await expect(p.getByTestId('btn-cam')).toHaveAccessibleName('Turn camera off');
+  // Escape again, and the keys are shortcuts again
+  await p.keyboard.press('Escape');
+  await p.keyboard.press('m');
+  await expect(p.getByTestId('btn-mic')).toHaveAccessibleName('Unmute microphone');
+});
+
+test('a tab, or something in a menu, chosen with the keys: the focus is not lost', async ({ browser }) => {
+  const p = await inLesson(browser, 'Clara', { width: 1360, height: 860 });
+  await p.getByTestId('tab-chat').focus();
+  await p.keyboard.press('Tab');
+  await expect(p.getByTestId('tab-sound')).toBeFocused();
+  await p.keyboard.press('Enter');
+  await expect(p.getByTestId('tab-sound')).toHaveAttribute('aria-selected', 'true');
+  await expect(p.getByTestId('tab-sound')).toBeFocused();
+  const button = p.getByTestId('btn-sound');
+  await p.getByTestId('btn-cam').focus();
+  for (let i = 0; i < 6 && !(await button.evaluate((el) => el === document.activeElement)); i++)
+    await p.keyboard.press('Tab');
+  await expect(button).toBeFocused();
+  await p.keyboard.press('Enter');
+  await expect(p.getByTestId('sound-menu')).toBeVisible();
+  await p.keyboard.press('ArrowDown');
+  await p.keyboard.press('ArrowDown');
+  await p.keyboard.press('Enter');
+  await expect(p.getByTestId('sound-menu')).toHaveCount(0);
+  await expect(button).toBeFocused();
 });
 
 test('a message that comes while the Sound tab shows is counted, and what was being written is kept', async ({

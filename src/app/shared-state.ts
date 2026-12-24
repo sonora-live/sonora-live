@@ -18,6 +18,11 @@
 // Everyone says again what they have every few seconds (tell(), from the session): a change whose author left while
 // someone's connection was down reaches them from the others.
 
+// Two people press at the same moment ("Ready? Go!", or both at the last bar of a page). The first press arrives, and turns
+// the other's Play into Pause, or the page, just before they press: then theirs would undo it, or turn two pages. So what
+// someone else has just done with a press is remembered for a moment (otherPressed()), and the same press here is not
+// taken for another one.
+
 import { signal, type Signal } from '@preact/signals';
 import { timelinePos, type Timeline } from '../media/backing-core.ts';
 import type { PeerView } from './participants.ts';
@@ -46,6 +51,9 @@ export interface Stamp {
   run?: number;
 }
 
+/** a press here this soon after one of someone else's arrived was meant for what was there before it */
+const SAME_PRESS_MS = 600;
+
 /** how often the one the others are in time with tells them where it is */
 const REPORT_MS = 2000;
 
@@ -56,6 +64,8 @@ export class SharedState<T extends object> {
   /** this visit, once it changed something */
   private run = 0;
   private reportedAt = 0;
+  /** the last press of someone else, and when it arrived */
+  private press = { way: 0, at: -Infinity };
 
   constructor(
     private host: ToolHost,
@@ -66,6 +76,8 @@ export class SharedState<T extends object> {
       /** the state as a message says it now, and back (null: not well formed) */
       write(s: T & Stamp): Record<string, unknown>;
       read(msg: Record<string, unknown>, from: string): T | null;
+      /** which press makes the one of the other: 1 (start, the next page), -1 (stop, the page before), or 0, none */
+      way(before: T, after: T): number;
     },
   ) {
     this.now = signal({ ...kind.nothing(), ver: 0, by: '' });
@@ -119,8 +131,15 @@ export class SharedState<T extends object> {
     if (!newer) return null;
     const next = this.kind.read(msg, from);
     if (!next) return null;
+    const way = cur.by && by !== this.host.selfId() ? this.kind.way(cur, next) : 0;
+    if (way) this.press = { way, at: performance.now() };
     this.now.value = { ...next, ver, by, run };
     return cur;
+  }
+
+  /** What someone else has pressed just now (`way`), or 0. */
+  otherPressed(): number {
+    return performance.now() - this.press.at < SAME_PRESS_MS ? this.press.way : 0;
   }
 
   /** What someone has of the very change that holds here (null: of another one). What followed from it by itself may be

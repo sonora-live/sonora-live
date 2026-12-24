@@ -2,6 +2,8 @@
 // page; a PDF that cannot be written into, pictures of its pages), with everyone's ink laid on top as it was drawn:
 // highlighter multiplied under the notes, pen on top.
 // pdf-lib is loaded only when someone saves.
+// The lesson goes on meanwhile: the metronome and the notes wait for this thread. So what takes long is done in pieces,
+// with a pause after each (`inkPicture`).
 
 import { drawStroke, drawText, type Ink, type Stroke, type TextNote } from './ink-core.ts';
 import { isPdf, openScore } from './pdf.ts';
@@ -9,6 +11,8 @@ import { MAX_PIXELS } from './canvas-size.ts';
 
 /** how many pixels a layer of ink gets per point of the page (sharp when printed) */
 const INK_SCALE = 3;
+/** this many rows of it are packed at a time (a few thousandths of a second) */
+const BAND = 128;
 /** the width of an A4 page (points) */
 const A4 = 595;
 
@@ -83,8 +87,7 @@ export async function exportAnnotated(blob: Blob, name: string, ink: Ink[]): Pro
     const mine = ink.filter((k) => k.page === i);
     if (!mine.length) continue;
     const page = pages[i];
-    const { degrees, ...at } = onPaper(shown(page.getCropBox(), page.getMediaBox()), page.getRotation().angle);
-    const place = { ...at, rotate: lib.degrees(degrees) };
+    const at = onPaper(shown(page.getCropBox(), page.getMediaBox()), page.getRotation().angle);
     const scale = fitting(at.width, at.height, INK_SCALE);
     const pw = Math.round(at.width * scale);
     const ph = Math.round(at.height * scale);
@@ -92,23 +95,19 @@ export async function exportAnnotated(blob: Blob, name: string, ink: Ink[]): Pro
     const pens = mine.filter((k) => k.kind === 'text' || (k as Stroke).tool !== 'marker');
     if (markers.length) {
       // drawn opaque here; the page lays it see-through and multiplied, like the highlighter on screen
-      const png = await toPng(pw, ph, (g) => {
+      const picture = await inkPicture(doc, pw, ph, (g) => {
         for (const s of markers) drawStroke(g, { ...s, tool: 'pen' }, pw, ph);
       });
-      page.drawImage(await doc.embedPng(png), {
-        ...place,
-        opacity: 0.32,
-        blendMode: lib.BlendMode.Multiply,
-      });
+      lay(lib, page, picture, at, { Type: 'ExtGState', ca: 0.32, BM: 'Multiply' });
     }
     if (pens.length) {
-      const png = await toPng(pw, ph, (g) => {
+      const picture = await inkPicture(doc, pw, ph, (g) => {
         for (const k of pens) {
           if (k.kind === 'text') drawText(g, k as TextNote, pw, ph);
           else drawStroke(g, k as Stroke, pw, ph);
         }
       });
-      page.drawImage(await doc.embedPng(png), place);
+      lay(lib, page, picture, at);
     }
   }
   const bytes = await doc.save();
@@ -116,6 +115,8 @@ export async function exportAnnotated(blob: Blob, name: string, ink: Ink[]): Pro
 }
 
 type Doc = import('pdf-lib').PDFDocument;
+type PDFPage = import('pdf-lib').PDFPage;
+type PDFRef = import('pdf-lib').PDFRef;
 type Lib = typeof import('pdf-lib');
 
 /** The PDF itself. Not when it is encrypted, as a bought score may be that everyone can open but not change (what is
@@ -148,13 +149,101 @@ async function pictures(lib: Lib, blob: Blob, name: string): Promise<Doc> {
   }
 }
 
-async function toPng(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): Promise<ArrayBuffer> {
+/**
+ * What is drawn, as a picture in the PDF: its colours, and beside them how much each point covers, both packed. (pdf-lib
+ * takes a PNG, unpacks and packs it again, a page in one go: everything here stood still for half a second a page.)
+ */
+async function inkPicture(
+  doc: Doc,
+  w: number,
+  h: number,
+  draw: (g: CanvasRenderingContext2D) => void,
+): Promise<PDFRef> {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  draw(c.getContext('2d')!);
-  return bytesOf(c, 'image/png');
+  // (kept where it can be read a band at a time, not on the graphics card)
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  draw(g);
+  const [colors, cover] = [packer(doc), packer(doc)];
+  for (let y = 0; y < h; y += BAND) {
+    const rows = Math.min(BAND, h - y);
+    const px = g.getImageData(0, y, w, rows).data;
+    const rgb = new Uint8Array(w * rows * 3);
+    const a = new Uint8Array(w * rows);
+    for (let i = 0, from = 0, to = 0; i < a.length; i++, from += 4) {
+      rgb[to++] = px[from];
+      rgb[to++] = px[from + 1];
+      rgb[to++] = px[from + 2];
+      a[i] = px[from + 3];
+    }
+    await Promise.all([colors.add(rgb), cover.add(a)]);
+    await pause();
+  }
+  // (given back at once: a phone has little room for canvases)
+  c.width = c.height = 0;
+  const picture = { Type: 'XObject', Subtype: 'Image', Width: w, Height: h, BitsPerComponent: 8 };
+  const mask = await cover.done({ ...picture, ColorSpace: 'DeviceGray' });
+  return colors.done({ ...picture, ColorSpace: 'DeviceRGB', SMask: mask });
 }
+
+/** Lays a picture of the document on a page. (The page's own drawImage() takes only what pdf-lib has packed itself.) */
+function lay(
+  lib: Lib,
+  page: PDFPage,
+  picture: PDFRef,
+  at: ReturnType<typeof onPaper>,
+  state?: Record<string, string | number>,
+) {
+  const { degrees, ...box } = at;
+  const none = lib.degrees(0);
+  page.pushOperators(
+    ...lib.drawImage(page.node.newXObject('Ink', picture), {
+      ...box,
+      rotate: lib.degrees(degrees),
+      xSkew: none,
+      ySkew: none,
+      graphicsState: state && page.node.newExtGState('Ink', page.doc.context.obj(state)),
+    }),
+  );
+}
+
+/** Packs what comes in pieces, into one stream of the document. */
+function packer(doc: Doc) {
+  type Dict = Parameters<Doc['context']['stream']>[1];
+  if (typeof CompressionStream === 'undefined') {
+    // (Safari before 16.4, Firefox before 113: in one go, by pdf-lib)
+    const parts: Uint8Array<ArrayBuffer>[] = [];
+    return {
+      add: async (part: Uint8Array<ArrayBuffer>) => void parts.push(part),
+      done: async (dict: Dict) => {
+        const all = new Uint8Array(await new Blob(parts).arrayBuffer());
+        return doc.context.register(doc.context.flateStream(all, dict));
+      },
+    };
+  }
+  const zip = new CompressionStream('deflate');
+  const to = zip.writable.getWriter();
+  const packed = new Response(zip.readable).arrayBuffer();
+  return {
+    add: (part: Uint8Array<ArrayBuffer>) => to.write(part),
+    done: async (dict: Dict) => {
+      await to.close();
+      return doc.context.register(doc.context.stream(new Uint8Array(await packed), { ...dict, Filter: 'FlateDecode' }));
+    },
+  };
+}
+
+/** Whatever waits for this thread gets its turn. (Not a timer: those come once a second while the page is hidden.) */
+const pause = () =>
+  new Promise<void>((go) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      go();
+    };
+    port2.postMessage(0);
+  });
 
 async function bytesOf(c: HTMLCanvasElement, type: string, quality?: number): Promise<ArrayBuffer> {
   const blob = await new Promise<Blob>((r, j) => c.toBlob((b) => (b ? r(b) : j(new Error('no image'))), type, quality));

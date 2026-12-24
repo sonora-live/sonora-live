@@ -18,8 +18,15 @@ test('a student types the teacher’s code and presses the large button, not “
   const field = student.getByPlaceholder('ABC 234');
   await field.fill(code.slice(0, 4).toLowerCase());
   await student.locator('.join-card .btn-primary').click();
-  await expect(student.locator('.toast', { hasText: 'This room code is not complete' })).toBeVisible();
+  const incomplete = student.locator('.toast', { hasText: 'This room code is not complete' });
+  await expect(incomplete).toBeVisible();
   await expect(student.getByTestId('room')).toHaveCount(0);
+  // so it is with "Go" on a phone's keyboard, and with the button beside it
+  for (const press of [() => field.press('Enter'), () => student.getByRole('button', { name: 'Use' }).click()]) {
+    await expect(incomplete).toHaveCount(0, { timeout: 15_000 });
+    await press();
+    await expect(incomplete).toBeVisible();
+  }
   await field.fill(` ${code.slice(0, 3).toLowerCase()} ${code.slice(3).toLowerCase()}`);
   await enter(student);
   expect(await codeOf(student)).toBe(code);

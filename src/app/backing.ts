@@ -92,7 +92,7 @@ const noTrack = (): Transport => ({
 });
 
 /** The track is longer than this device can hold in memory. */
-class TooLong extends Error {}
+export class TooLong extends Error {}
 
 export class BackingTrack {
   private readonly state: SharedState<Transport>;
@@ -104,6 +104,7 @@ export class BackingTrack {
   readonly incoming;
   /** this browser cannot play the file */
   readonly failed;
+  readonly unopened;
   /** how long it is (seconds; 0 until it is decoded) */
   readonly duration;
   /** where this side's track is now (seconds), for the screen */
@@ -138,6 +139,7 @@ export class BackingTrack {
       nothing: noTrack,
       write: (s) => this.write(s),
       read: (msg, from) => this.read(msg, from),
+      way: (a, b) => Number(b.playing) - Number(a.playing),
     });
     this.files = new SharedFile<StretchPlayer>(host, {
       what: 'track',
@@ -158,6 +160,7 @@ export class BackingTrack {
     this.track = this.files.file;
     this.incoming = this.files.incoming;
     this.failed = this.files.failed;
+    this.unopened = this.files.unopened;
     this.duration = computed(() => this.files.doc.value?.duration ?? 0);
   }
 
@@ -202,6 +205,13 @@ export class BackingTrack {
   remove(): void {
     if (!this.state.change({ ...noTrack(), ref: this.host.selfId() })) return;
     this.files.want(null);
+  }
+
+  /** The button, and Space: Play, or Pause. */
+  toggle(): void {
+    if (this.state.otherPressed()) return;
+    if (this.shared.peek().playing) this.pause();
+    else this.play();
   }
 
   play(): void {
@@ -573,9 +583,11 @@ function sayTooLong(): void {
   toast({
     kind: 'warn',
     title: t('This track is too long'),
-    body: t('It plays from memory: on this device, a track can be up to {n} minutes.', { n: MAX_TRACK_MINUTES }),
+    body: tooLongText(),
   });
 }
+export const tooLongText = () =>
+  t('It plays from memory: on this device, a track can be up to {n} minutes.', { n: MAX_TRACK_MINUTES });
 
 /** A count-in from a message: a bar of 1 to 12 beats at a sensible tempo, or none. */
 function validCountIn(v: unknown): { beats: number; bpm: number } | null {

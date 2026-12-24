@@ -42,6 +42,7 @@ import { newId } from '../app/chat.ts';
 import { afterPress, focused, typesText } from './keys.ts';
 import { writing } from './state.ts';
 import { HeldNote } from './Host.tsx';
+import { CannotOpen } from './CannotOpen.tsx';
 import { Recent } from './Library.tsx';
 import {
   inWindow,
@@ -459,8 +460,6 @@ export function ScoreView() {
   const up = (e: PointerEvent) => hand.up(e.pointerId, sheet());
   const cancel = (e: PointerEvent) => hand.cancel(e.pointerId, sheet(), e.timeStamp);
 
-  const go = (d: number) => score.setPage(page + d);
-
   return (
     <section class="score" data-testid="score" aria-label={t('Score: {name}', { name: s.name })}>
       <div class="score-bar" role="toolbar" aria-label={t('Score tools')}>
@@ -468,7 +467,7 @@ export function ScoreView() {
         <div class="score-group" hidden={pages === 1}>
           <button
             class="icon-btn sm"
-            onClick={() => go(-1)}
+            onClick={() => score.turn(-1)}
             disabled={!can || page <= 0}
             aria-label={t('Previous page')}
             title={t('Previous page')}
@@ -480,7 +479,7 @@ export function ScoreView() {
           </span>
           <button
             class="icon-btn sm"
-            onClick={() => go(1)}
+            onClick={() => score.turn(1)}
             disabled={!can || page >= pages - 1}
             aria-label={t('Next page')}
             title={t('Next page')}
@@ -593,12 +592,12 @@ export function ScoreView() {
           <button
             class="icon-btn sm"
             onClick={() => void score.save()}
-            disabled={!score.file.value}
-            aria-label={t('Save with the annotations (PDF)')}
-            title={t('Save with the annotations (PDF)')}
+            disabled={!score.file.value || score.saving.value}
+            aria-label={score.saving.value ? t('Saving…') : t('Save with the annotations (PDF)')}
+            title={score.saving.value ? t('Saving…') : t('Save with the annotations (PDF)')}
             data-testid="score-save"
           >
-            <Download size={17} />
+            {score.saving.value ? <span class="spinner" /> : <Download size={17} />}
           </button>
           <button
             class="icon-btn sm"
@@ -612,6 +611,7 @@ export function ScoreView() {
         </div>
       </div>
       <HeldNote />
+      <CannotOpen id={s.id} what="score" />
       <div class={`score-scroll tool-${tool.value}`} ref={wrap} onScroll={scrolled}>
         {!doc && (
           <div class="score-wait">

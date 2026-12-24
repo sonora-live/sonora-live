@@ -14,7 +14,7 @@
 // Windows gives a keyboard another name in another socket. The choice stays, so its own name comes first when it is back.
 
 import { computed, signal } from '@preact/signals';
-import { BleMidiDevice, chooseBluetooth, webBluetoothAvailable } from './ble.ts';
+import { BleMidiDevice, chooseBluetooth, hasBluetooth, webBluetoothAvailable } from './ble.ts';
 
 export interface Instrument {
   /** stable key (remembered to reconnect next time) */
@@ -31,6 +31,15 @@ interface Choice {
   wanted: string;
   others: string[];
 }
+
+export type ChooserState =
+  | { is: 'idle' }
+  /** the browser's chooser is open, or the instrument chosen there is connecting (the one in use still is) */
+  | { is: 'choosing' }
+  /** the one chosen last did not connect */
+  | { is: 'refused'; name: string }
+  /** no chooser came: there is no Bluetooth here, or the browser may not use it */
+  | { is: 'absent' };
 
 export type InstrumentState =
   | { kind: 'none' }
@@ -110,10 +119,8 @@ export class MidiDevices {
     const s = this.selected.value;
     return s.kind === 'port' ? !!s.output : this.present.value;
   });
-  /** the Bluetooth chooser is open, or the instrument chosen there is connecting (the one in use still is) */
-  readonly bleBusy = signal(false);
-  /** the Bluetooth instrument that was chosen last and did not connect */
-  readonly bleFailed = signal<string | null>(null);
+  /** what became of "Connect a Bluetooth instrument" */
+  readonly ble = signal<ChooserState>({ is: 'idle' });
   /** (`at`: when it reached the computer, by the browser's clock, where it says so) */
   onMessage: (m: number[], at?: number) => void = () => {};
   /** the instrument in use appeared or went away by itself */
@@ -233,7 +240,7 @@ export class MidiDevices {
 
   /** The only place where the instrument in use changes: the old one is let go of, the new one wired. */
   private use(next: InstrumentState): void {
-    this.bleFailed.value = null;
+    this.forget();
     const prev = this.selected.peek();
     const was = prev.kind === 'port' ? prev : { input: null, output: null };
     const is = next.kind === 'port' ? next : { input: null, output: null };
@@ -253,6 +260,11 @@ export class MidiDevices {
     this.selected.value = next;
   }
 
+  /** What went wrong with Bluetooth is over: another instrument is in use, or that one after all. */
+  private forget(): void {
+    if (this.ble.peek().is !== 'choosing') this.ble.value = { is: 'idle' };
+  }
+
   private same(a: InstrumentState, b: InstrumentState): boolean {
     if ((a.kind !== 'port' && a.kind !== 'waiting') || (b.kind !== 'port' && b.kind !== 'waiting')) return false;
     if (a.choice.wanted !== b.choice.wanted || a.choice.others.join() !== b.choice.others.join()) return false;
@@ -263,8 +275,7 @@ export class MidiDevices {
 
   /** Bluetooth chooser (Web Bluetooth). Must be called from a click. */
   async connectBluetooth(): Promise<boolean> {
-    this.bleBusy.value = true;
-    this.bleFailed.value = null;
+    this.ble.value = { is: 'choosing' };
     let chosen: string | null = null;
     try {
       const device = await chooseBluetooth();
@@ -284,19 +295,21 @@ export class MidiDevices {
       });
       ble.onMessage = (m) => this.onMessage(m);
       ble.onStatus = (on) => {
-        if (on) this.bleFailed.value = null;
+        if (on) this.forget();
         else this.onGone();
         this.onPresence(on, ble.name);
       };
       this.use({ kind: 'bluetooth', key: `ble:${ble.name}`, name: ble.name, ble });
       return true;
     } catch (e) {
-      // the user closed the chooser, or the instrument refused the connection
-      this.bleFailed.value = chosen;
+      // The instrument refused the connection. Or the chooser was closed: nothing to say. Or there was none, since the
+      // computer has no Bluetooth, which has the same name.
       if (chosen || (e as { name?: string })?.name !== 'NotFoundError') console.warn('[sonora] bluetooth', e);
+      if (chosen) this.ble.value = { is: 'refused', name: chosen };
+      else if (!(await hasBluetooth())) this.ble.value = { is: 'absent' };
       return false;
     } finally {
-      this.bleBusy.value = false;
+      if (this.ble.peek().is === 'choosing') this.ble.value = { is: 'idle' };
     }
   }
 

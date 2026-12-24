@@ -1,4 +1,4 @@
-import { computed } from '@preact/signals';
+import { computed, effect } from '@preact/signals';
 import { PeerSoundSheet } from './PeerSoundSheet.tsx';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
@@ -68,9 +68,10 @@ import { LessonTimer } from './Timer.tsx';
 import { YouTubeView, videoShown } from './Video.tsx';
 import { ShortcutsSheet, useShortcuts } from './Shortcuts.tsx';
 import { PhoneCamSheet } from './PhoneCam.tsx';
-import { problemText, turnCamera, useCameraTrouble } from './devices.ts';
+import { toast } from '../app/notify.ts';
+import { problemText, turnCamera, turnMicrophone, useCameraTrouble } from './devices.ts';
 import { dragging, useFilesDropped } from './drop.ts';
-import { focusOn } from './focus.ts';
+import { focusOn, leaveMenu } from './focus.ts';
 
 /** MediaRecorder and a canvas's stream: every current browser (not some embedded web views) */
 const canRecord =
@@ -322,7 +323,7 @@ function NoMeetingPoint() {
 }
 
 /** The microphone was lost, or the system has silenced it: nobody would notice here, playing on. (Someone who joined
- * without one closes it, and is muted. An observer is not expected to be heard.) */
+ * without one closes it, and is muted. An observer is not expected to be heard: told when they press Unmute, once.) */
 function MicTrouble() {
   const media = session.media;
   const why = media.audioProblem.value;
@@ -471,6 +472,8 @@ function ControlBar() {
   const open = menu.value;
   const recording = session.recorder.state.value !== 'idle';
 
+  // (something in it was chosen: this runs at once, before the menu is taken off the page. useSignalEffect waits a frame)
+  useEffect(() => effect(() => void (menu.value || leaveMenu(true))), []);
   useEffect(() => {
     if (!open) return;
     const close = (e: PointerEvent) => {
@@ -493,7 +496,15 @@ function ControlBar() {
     };
   }, [open]);
 
-  const shareOrStop = () => (sharing ? media.stopExtra() : void media.shareScreen());
+  const shareOrStop = async () => {
+    if (sharing) return media.stopExtra();
+    if ((await media.shareScreen()) === 'failed')
+      toast({
+        kind: 'warn',
+        title: t('The screen could not be shared'),
+        body: t('Try another window or tab. On a Mac, the browser needs the permission for it in the system settings.'),
+      });
+  };
 
   const soundMenu = (
     <div class="menu sound-menu" role="menu" data-testid="sound-menu">
@@ -537,7 +548,7 @@ function ControlBar() {
         <div class="bar-group">
           <button
             class={`ctl ${mic ? '' : 'off'}`}
-            onClick={() => media.setMicOn(!mic)}
+            onClick={() => void turnMicrophone(!mic)}
             aria-label={mic ? t('Mute microphone') : t('Unmute microphone')}
             data-testid="btn-mic"
           >
@@ -606,7 +617,7 @@ function ControlBar() {
               <span>{sharing ? t('Stop') : t('Share')}</span>
             </button>
           ) : isMobile ? (
-            <button class="ctl hide-sm" onClick={() => session.flipCamera()}>
+            <button class="ctl hide-sm" onClick={() => session.flipCamera()} disabled={!cam}>
               <SwitchCamera />
               <span>{t('Flip')}</span>
             </button>
@@ -743,6 +754,7 @@ function ControlBar() {
                 {isMobile && (
                   <button
                     class="menu-item"
+                    disabled={!cam}
                     onClick={() => {
                       session.flipCamera();
                       menu.value = null;
@@ -801,10 +813,15 @@ function ControlBar() {
           {open === 'leave' && (
             <div class="menu at-end" role="menu" style="min-width:220px">
               {session.score.unsaved.value && (
-                <button class="menu-item" onClick={() => void session.score.save()} data-testid="leave-save-score">
-                  <Download />
+                <button
+                  class="menu-item"
+                  onClick={() => void session.score.save()}
+                  disabled={session.score.saving.value}
+                  data-testid="leave-save-score"
+                >
+                  {session.score.saving.value ? <span class="spinner" /> : <Download />}
                   <span>
-                    <b>{t('Save the score')}</b>
+                    <b>{session.score.saving.value ? t('Saving…') : t('Save the score')}</b>
                     <small>{t('With what was written on it, which is gone once everyone has left.')}</small>
                   </span>
                 </button>

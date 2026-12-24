@@ -773,6 +773,60 @@ describe('in time', () => {
 
   // (the reports about the change that lost, kept by the connection, were taken for reports about the one that won: the
   // track jumped, played for five seconds elsewhere, and jumped back)
+  it('“Ready? Go!”: two press Play, then Pause, a moment apart, and it is as both meant', async () => {
+    const l = new Lesson();
+    const [ana, ben] = [l.join('ana'), l.join('ben')];
+    void ana.backing.load(track());
+    ana.video.open('https://youtu.be/dQw4w9WgXcQ');
+    await wait(1000);
+    const tools = [
+      [(p: Person) => p.backing.toggle(), (p: Person) => p.backing.shared.peek().playing],
+      [(p: Person) => p.video.toggle(), (p: Person) => p.video.shared.peek().playing],
+      [(p: Person) => p.metronome.toggle(), (p: Person) => p.metronome.shared.peek().running],
+    ] as const;
+    for (const [press, runs] of tools)
+      for (const apart of [0, 5, 100, 400])
+        for (const on of [true, false]) {
+          press(ana);
+          await wait(apart);
+          press(ben);
+          await wait(1500);
+          expect([runs(ana), runs(ben)], `${apart} ms apart`).toEqual([on, on]);
+        }
+    // who has heard it start, and wants it to stop, stops it
+    ana.backing.toggle();
+    await wait(1200);
+    ben.backing.toggle();
+    await wait(200);
+    expect(ana.backing.shared.peek().playing).toBe(false);
+    // and one's own second press counts at once
+    ana.backing.toggle();
+    ana.backing.toggle();
+    await wait(200);
+    expect(ben.backing.shared.peek().playing).toBe(false);
+  });
+
+  it('both turn the page at its last bar: one page, not two', async () => {
+    const l = new Lesson();
+    const [ana, ben] = [l.join('ana'), l.join('ben')];
+    ana.score.load(pdf());
+    await wait(1000);
+    const pages = () => [ana.score.shared.peek().page, ben.score.shared.peek().page];
+    ana.score.turn(1);
+    await wait(100);
+    ben.score.turn(1);
+    await wait(1000);
+    expect(pages()).toEqual([1, 1]);
+    // two in a row by one person are two; and back again, at once, is back again
+    ben.score.turn(1);
+    ben.score.turn(1);
+    await wait(100);
+    expect(pages()).toEqual([3, 3]);
+    ana.score.turn(-1);
+    await wait(100);
+    expect(pages()).toEqual([2, 2]);
+  });
+
   it('two move the track while cut off from each other: afterwards it stays where the one change put it', async () => {
     const [ana, ben] = [w.join('ana'), w.join('ben')];
     await ana.backing.load(track());

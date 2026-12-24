@@ -95,6 +95,16 @@ export async function pickCamera(id: string): Promise<void> {
     toast({ kind: 'info', title: problemText(why, 'camera') });
 }
 
+/** The microphone's button: muted, or not. */
+export async function turnMicrophone(on: boolean): Promise<void> {
+  const { media } = session;
+  await media.setMicOn(on);
+  // (musicians have it in the banner that stays: MicTrouble)
+  const why = media.audioProblem.peek();
+  if (on && why && media.micOn.peek() && session.self.peek().role === 'observer')
+    toast({ kind: 'warn', title: problemText(why, 'microphone') });
+}
+
 /** The camera's button: on or off, and so again next time. */
 export function turnCamera(on: boolean): void {
   camSaid = false;

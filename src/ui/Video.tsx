@@ -4,9 +4,9 @@
 
 import { computed, effect, signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { Eye, Pause, Play, TvMinimalPlay as Youtube, X } from 'lucide-preact';
+import { Eye, Pause, Play, TriangleAlert, TvMinimalPlay as Youtube, X } from 'lucide-preact';
 import { session } from '../app/session.ts';
-import { loadYouTube, YT_RATES, youtubeId, type WhyNot, type YtPlayer } from '../app/youtube.ts';
+import { loadYouTube, YT_RATES, type WhyNot, type YtPlayer } from '../app/youtube.ts';
 import { clockOf } from '../media/backing-core.ts';
 import { t } from '../app/i18n.ts';
 import { SeekBar } from './SeekBar.tsx';
@@ -137,9 +137,15 @@ export function VideoControls() {
           onKeyDown={(e) => e.key === 'Escape' && (ytFormOpen.value = false)}
           data-testid="yt-link"
         />
-        <button class="btn btn-sm btn-ghost" disabled={!youtubeId(link)} data-testid="yt-open">
+        <button class="btn btn-sm btn-ghost" disabled={!link.trim()} data-testid="yt-open">
           {t('Share')}
         </button>
+        {bad && (
+          <p class="held-note" role="alert" data-testid="yt-bad">
+            <TriangleAlert size={14} />
+            <span>{t('This is not the link of one YouTube video. Open the video there, then Share → Copy.')}</span>
+          </p>
+        )}
       </form>
     );
   }
@@ -154,7 +160,7 @@ export function VideoControls() {
       <button
         class="icon-btn sm"
         disabled={!can}
-        onClick={() => (s.playing ? video.pause() : video.play())}
+        onClick={() => video.toggle()}
         aria-label={s.playing ? t('Pause') : t('Play')}
         data-testid="yt-play"
       >

@@ -66,6 +66,7 @@ export class Score {
   readonly file;
   readonly doc;
   readonly failed;
+  readonly unopened;
   /** it could not be opened because it wants a password (as pdf.js says) */
   readonly locked: ReadonlySignal<boolean>;
   /** finished ink, in drawing order */
@@ -75,6 +76,8 @@ export class Score {
   /** there is ink that was not saved on this device: with the last person here it would be gone */
   readonly unsaved = computed(() => this.ink.value.length > 0 && this.ink.value !== this.saved.value);
   private readonly saved = signal<Ink[]>([]);
+  /** it is being saved as a PDF: a few seconds, for many pages */
+  readonly saving = signal(false);
   readonly incoming;
   readonly canUndo = signal(false);
   readonly canRedo = signal(false);
@@ -105,6 +108,7 @@ export class Score {
         const owner = typeof msg.owner === 'string' ? msg.owner.slice(0, 40) : '';
         return { id, name: shortName(String(msg.name ?? '')), page, owner };
       },
+      way: (a, b) => (a.id === b.id ? Math.sign(b.page - a.page) : 0),
     });
     this.files = new SharedFile<ScoreDoc>(host, {
       what: 'score',
@@ -123,6 +127,7 @@ export class Score {
     this.file = this.files.file;
     this.doc = this.files.doc;
     this.failed = this.files.failed;
+    this.unopened = this.files.unopened;
     this.locked = computed(() => this.files.failed.value?.name === 'PasswordException');
     this.incoming = this.files.incoming;
   }
@@ -208,6 +213,13 @@ export class Score {
   /** the offer to take a closed score back, on the screen: of this lesson only (what one student wrote is not for the next) */
   private offer: number | null = null;
 
+  /** The next page, or the one before. (Both read, and both turn it at its last bar: one page, not two.) */
+  turn(by: 1 | -1): void {
+    const pages = this.doc.peek()?.pages ?? 0;
+    // (the score may have fewer pages here than its author's page says)
+    if (this.state.otherPressed() !== by) this.setPage(Math.min(this.shared.peek().page, pages - 1) + by);
+  }
+
   setPage(page: number): void {
     const s = this.shared.peek();
     // (before it is open here, how many pages it has is not known)
@@ -225,9 +237,10 @@ export class Score {
   /** Save the score with everyone's ink, as a PDF on this device. */
   async save(): Promise<void> {
     const f = this.file.peek();
-    if (!f) return;
+    if (!f || this.saving.peek()) return;
     let blob: Blob;
     const ink = this.ink.peek();
+    this.saving.value = true;
     try {
       blob = await exportAnnotated(f.blob, f.name, ink);
     } catch (e) {
@@ -238,6 +251,8 @@ export class Score {
         body: t('What was written is still here. Please try again.'),
       });
       return;
+    } finally {
+      this.saving.value = false;
     }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

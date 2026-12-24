@@ -311,20 +311,33 @@ describe('a Bluetooth instrument', () => {
     const { d } = lesson();
     chosen.near = false;
     expect(await d.connectBluetooth()).toBe(false);
-    expect([d.bleFailed.value, d.bleBusy.value]).toEqual(['FP-30X', false]);
+    expect(d.ble.value).toEqual({ is: 'refused', name: 'FP-30X' });
     // (it answers like a chooser that was closed: it has no such service)
     chosen.near = true;
     chosen.midi = false;
     await d.connectBluetooth();
-    expect(d.bleFailed.value).toBe('FP-30X');
+    expect(d.ble.value).toEqual({ is: 'refused', name: 'FP-30X' });
     chosen.midi = true;
     expect(await d.connectBluetooth()).toBe(true);
-    expect(d.bleFailed.value).toBe(null);
+    expect(d.ble.value.is).toBe('idle');
     vi.stubGlobal('navigator', {
       bluetooth: { requestDevice: () => Promise.reject(new DOMException('User cancelled', 'NotFoundError')) },
     });
     await d.connectBluetooth();
-    expect(d.bleFailed.value).toBe(null);
+    expect(d.ble.value.is).toBe('idle');
+  });
+
+  it('a computer without Bluetooth, where no list comes up: it is said', async () => {
+    const { d } = lesson();
+    // (as Chrome answers, by the same name as when its list is closed)
+    const refuse = () => Promise.reject(new DOMException('Bluetooth adapter not available.', 'NotFoundError'));
+    vi.stubGlobal('navigator', { bluetooth: { requestDevice: refuse, getAvailability: async () => false } });
+    expect(await d.connectBluetooth()).toBe(false);
+    expect(d.ble.value).toEqual({ is: 'absent' });
+    // one plugged in, and its list closed again
+    vi.stubGlobal('navigator', { bluetooth: { requestDevice: refuse, getAvailability: async () => true } });
+    await d.connectBluetooth();
+    expect(d.ble.value).toEqual({ is: 'idle' });
   });
 
   it('one that did not connect and then comes back by itself: nothing is said to be wrong any more', async () => {
@@ -332,10 +345,10 @@ describe('a Bluetooth instrument', () => {
     await d.connectBluetooth();
     chosen.drop();
     expect(await d.connectBluetooth()).toBe(false);
-    expect(d.bleFailed.value).toBe('FP-30X');
+    expect(d.ble.value).toEqual({ is: 'refused', name: 'FP-30X' });
     chosen.near = true;
     await vi.advanceTimersByTimeAsync(60_000);
-    expect([d.connected.value, d.bleFailed.value]).toEqual([true, null]);
+    expect([d.connected.value, d.ble.value.is]).toEqual([true, 'idle']);
   });
 
   it('switched off, on a Mac, where the browser waits for ever: it is said, and it can be tried again', async () => {
@@ -344,9 +357,9 @@ describe('a Bluetooth instrument', () => {
     chosen.near = false;
     void d.connectBluetooth();
     await vi.advanceTimersByTimeAsync(15_000);
-    expect([d.bleBusy.value, d.bleFailed.value]).toEqual([true, null]);
+    expect(d.ble.value.is).toBe('choosing');
     await vi.advanceTimersByTimeAsync(6000);
-    expect([d.bleBusy.value, d.bleFailed.value]).toEqual([false, 'FP-30X']);
+    expect(d.ble.value).toEqual({ is: 'refused', name: 'FP-30X' });
     // switched on later: this page does not keep it from a tablet
     chosen.back();
     await vi.advanceTimersByTimeAsync(1000);
@@ -359,16 +372,16 @@ describe('a Bluetooth instrument', () => {
     await vi.advanceTimersByTimeAsync(1000);
     chosen.back();
     await vi.advanceTimersByTimeAsync(1000);
-    expect([d.connected.value, chosen.gatt.connected, d.bleFailed.value]).toEqual([true, true, null]);
+    expect([d.connected.value, chosen.gatt.connected, d.ble.value.is]).toEqual([true, true, 'idle']);
     // dropped, and picked by hand while it is off: said too, and it comes back by itself all the same
     chosen.drop();
     await vi.advanceTimersByTimeAsync(3000);
     void d.connectBluetooth();
     await vi.advanceTimersByTimeAsync(21_000);
-    expect([d.bleBusy.value, d.bleFailed.value]).toEqual([false, 'FP-30X']);
+    expect(d.ble.value).toEqual({ is: 'refused', name: 'FP-30X' });
     chosen.back();
     await vi.advanceTimersByTimeAsync(1000);
-    expect([d.connected.value, d.bleFailed.value]).toEqual([true, null]);
+    expect([d.connected.value, d.ble.value.is]).toEqual([true, 'idle']);
     // off again, and another instrument chosen meanwhile: it is not held on to when it is switched on
     chosen.drop();
     await vi.advanceTimersByTimeAsync(3000);
@@ -450,6 +463,6 @@ describe('a Bluetooth instrument', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(chosen.asked).toBe(asked);
     expect(d.selected.value.kind).toBe('none');
-    expect(d.bleBusy.value).toBe(false);
+    expect(d.ble.value).toEqual({ is: 'refused', name: 'FP-30X' });
   });
 });

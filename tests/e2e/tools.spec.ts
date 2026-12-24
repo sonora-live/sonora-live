@@ -271,3 +271,41 @@ test('recording: muted for a moment, one’s own sound file goes on to the end; 
     .poll(() => other.evaluate(() => (window as unknown as W).sonora.recorder.kept.value.map((k) => k.saved)))
     .toEqual([true]);
 });
+
+test('a track the student’s browser cannot play: both are told, for as long as it is there', async ({ browser }) => {
+  const ana = await person(browser, 'Ana', 'teacher');
+  await enter(ana);
+  const ben = await person(browser, 'Ben', 'student', await codeOf(ana));
+  // (as with Apple's formats in Chrome)
+  await ben.addInitScript(() => {
+    BaseAudioContext.prototype.decodeAudioData = () => Promise.reject(new DOMException('no', 'EncodingError'));
+  });
+  await ben.reload();
+  await enter(ben);
+  await connected(ana, 1);
+  await openTrack(ana, 5);
+  await expect(ana.getByTestId('track-cannot')).toContainText('Not heard by Ben', { timeout: 15_000 });
+  await ana.getByTestId('track-play').click();
+  await expect(ben.locator('.toast', { hasText: 'cannot play tone.wav' })).toHaveCount(0, { timeout: 15_000 });
+  await openTool(ben, 'track');
+  await expect(ben.getByTestId('track-failed')).toContainText('This browser cannot play tone.wav');
+  await ana.getByRole('button', { name: 'Remove the track for everyone' }).click();
+  await expect(ana.getByTestId('track-cannot')).toHaveCount(0);
+  await expect(ben.getByTestId('track-failed')).toHaveCount(0);
+});
+
+test('a link that is no YouTube video: that is said, with Enter and with the button', async ({ browser }) => {
+  const ana = await person(browser, 'Ana', 'teacher');
+  await enter(ana);
+  await openTool(ana, 'track');
+  await ana.getByTestId('yt-toggle').click();
+  const link = ana.getByTestId('yt-link');
+  await link.fill('https://www.youtube.com/playlist?list=PL12345678');
+  await expect(ana.getByTestId('yt-bad')).toHaveCount(0);
+  await link.press('Enter');
+  await expect(ana.getByTestId('yt-bad')).toBeVisible();
+  await link.fill('https://vimeo.com/12345');
+  await expect(ana.getByTestId('yt-bad')).toHaveCount(0);
+  await ana.getByTestId('yt-open').click();
+  await expect(ana.getByTestId('yt-bad')).toBeVisible();
+});

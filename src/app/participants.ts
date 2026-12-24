@@ -80,6 +80,8 @@ export interface RemoteState {
   midi: { device: string; sending: boolean; receiving: boolean; sound?: InstrumentSound };
   /** their page asks for a shared file it misses (older versions wait for someone to send it) */
   asks?: boolean;
+  /** shared files (their ids) that are there and do not open: their browser cannot play that sound, or read that score */
+  cannotOpen?: string[];
   away: boolean;
 }
 

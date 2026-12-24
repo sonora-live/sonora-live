@@ -96,6 +96,10 @@ class FakeChannel {
     private reliable: boolean,
   ) {}
 
+  // (who sends a file waits here for room: it does not come)
+  addEventListener(): void {}
+  removeEventListener(): void {}
+
   send(data: unknown): void {
     if (this.readyState !== 'open') throw new DOMException('not open', 'InvalidStateError');
     this.sent.push(data);

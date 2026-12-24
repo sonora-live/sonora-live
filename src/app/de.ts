@@ -558,9 +558,9 @@ export const DE: Record<string, string> = {
   "Microphone blocked. Allow it from the icon in {browser}'s address bar: it starts at once.":
     'Mikrofon blockiert. Erlaube es über das Symbol in der Adressleiste von {browser}: Es startet sofort.',
   'This device does not let {browser} use the camera. Allow it in its settings, under Privacy & security → Camera, then come back here.':
-    'Dieses Gerät lässt {browser} die Kamera nicht benutzen. Erlaube es in seinen Einstellungen unter Datenschutz und Sicherheit → Kamera und komm dann hierher zurück.',
+    'Das Gerät lässt {browser} nicht an die Kamera. Erlaube es in seinen Einstellungen: Datenschutz und Sicherheit → Kamera. Dann komm hierher zurück.',
   'This device does not let {browser} use the microphone. Allow it in its settings, under Privacy & security → Microphone, then come back here.':
-    'Dieses Gerät lässt {browser} das Mikrofon nicht benutzen. Erlaube es in seinen Einstellungen unter Datenschutz und Sicherheit → Mikrofon und komm dann hierher zurück.',
+    'Das Gerät lässt {browser} nicht ans Mikrofon. Erlaube es in seinen Einstellungen: Datenschutz und Sicherheit → Mikrofon. Dann komm hierher zurück.',
   'Try again': 'Nochmal versuchen',
   'Start again': 'Neu starten',
   'Send the link (or the code) to the other person.': 'Schick den Link (oder den Code) an die andere Person.',
@@ -986,6 +986,19 @@ export const DE: Record<string, string> = {
     'Mit der Computertastatur spielen: Die Buchstaben der mittleren Reihe sind die weißen Tasten, die darüber die schwarzen, die ersten beiden der unteren Reihe wechseln die Oktave, und die Leertaste ist das Pedal',
   'Lower keys': 'Tiefere Tasten',
   'Higher keys': 'Höhere Tasten',
+  'The screen could not be shared': 'Der Bildschirm konnte nicht geteilt werden',
+  'Try another window or tab. On a Mac, the browser needs the permission for it in the system settings.':
+    'Versuche ein anderes Fenster oder einen anderen Tab. Auf einem Mac braucht der Browser dafür die Erlaubnis in den Systemeinstellungen.',
+  'This device has no Bluetooth, or {browser} may not use it. A USB cable works as well.':
+    'Dieses Gerät hat kein Bluetooth, oder {browser} darf es nicht benutzen. Ein USB-Kabel geht genauso.',
+  'Not heard by {names}: it does not play on their device. An MP3 of up to 15 minutes plays everywhere.':
+    'Nicht zu hören für {names}: Die Datei lässt sich auf dem Gerät dort nicht abspielen. Eine MP3 bis 15 Minuten läuft überall.',
+  'Not seen by {names}: it does not open on their device.':
+    'Nicht zu sehen für {names}: Die Datei lässt sich auf dem Gerät dort nicht öffnen.',
+  'This is not the link of one YouTube video. Open the video there, then Share → Copy.':
+    'Das ist nicht der Link zu einem YouTube-Video. Öffne das Video dort, dann Teilen → Kopieren.',
+  'Not usable like this: the address starts with turn: or turns:, and has a username and a credential.':
+    'So nicht nutzbar: Die Adresse beginnt mit turn: oder turns:, dazu gehören Benutzername und Passwort.',
   'This track is too long': 'Diese Spur ist zu lang',
   'It plays from memory: on this device, a track can be up to {n} minutes.':
     'Sie wird aus dem Arbeitsspeicher abgespielt: Auf diesem Gerät darf eine Spur bis zu {n} Minuten lang sein.',

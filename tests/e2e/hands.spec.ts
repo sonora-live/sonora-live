@@ -763,6 +763,44 @@ test('the keyboard comes up on an Android phone, one writes several lines: the m
   await expect(p.locator('.chat-list .msg').first()).toBeInViewport({ ratio: 1 });
 });
 
+test('a recording is on its way in the chat, and one scrolls up slowly meanwhile: one gets there', async ({
+  browser,
+}) => {
+  const ctx = await browser.newContext({ permissions: media(), viewport: { width: 1000, height: 640 } });
+  const p = await ctx.newPage();
+  await p.goto(`/${Q}`);
+  await enter(p);
+  for (let i = 1; i <= 20; i++) {
+    await p.locator('.composer textarea').fill(`Bar ${i}, once more, slowly`);
+    await p.locator('.composer textarea').press('Enter');
+  }
+  const above = await p.evaluate(async () => {
+    type Chat = { add(m: object): void; updateFile(id: string, f: object): void };
+    const { chat } = (window as unknown as { sonora: { chat: Chat } }).sonora;
+    const file = {
+      id: 'take',
+      name: 'take.wav',
+      size: 3e7,
+      mime: 'audio/wav',
+      url: null,
+      progress: 0,
+      state: 'moving',
+    };
+    chat.add({ id: 'm1', kind: 'file', ts: Date.now(), from: 'leo', name: 'Leo', role: 'player', mine: false, file });
+    const list = document.querySelector('.chat-list')!;
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    await wait(300);
+    for (let i = 1; i <= 10; i++) {
+      list.scrollTop -= 40;
+      await wait(100);
+      chat.updateFile('take', { progress: i / 100 });
+      await wait(100);
+    }
+    return list.scrollHeight - list.clientHeight - list.scrollTop;
+  });
+  expect(above).toBeGreaterThan(300);
+});
+
 test('a large photo comes in the chat, its size known before all of it is here: it is seen, and what is said of it', async ({
   browser,
 }) => {

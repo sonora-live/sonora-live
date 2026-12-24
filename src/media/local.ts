@@ -92,6 +92,8 @@ const ONE_CAPTURE = isMobile || browser === 'safari';
 
 /** a microphone something else had is tried again after this long */
 const AGAIN_MS = 1500;
+/** a click that began as the page came to the front is over after this long */
+const PRESSED_MS = 500;
 /** back on the page, an audio engine that was interrupted has this long to run again */
 const BACK_MS = 2000;
 /** a microphone silenced by the system for this long is said to be (phones silence it for moments) */
@@ -611,11 +613,11 @@ export class LocalMedia {
     if (engine.ctx || waits || (want && (want.voices || want.own || want.level))) engine.ensure();
   }
 
-  /** Mute, or not. Unmuted without a microphone (it was lost), it is asked for again. */
-  setMicOn(on: boolean): void {
+  /** Mute, or not. Unmuted without a microphone (it was lost), it is asked for again: over once that is answered. */
+  async setMicOn(on: boolean): Promise<void> {
     this.micOn.value = on;
     this.applyMute();
-    if (on && this.mic.peek().is === 'lost') void this.retryMicrophone();
+    if (on && this.mic.peek().is === 'lost') await this.retryMicrophone();
   }
 
   /**
@@ -703,11 +705,14 @@ export class LocalMedia {
       setTimeout(() => void this.settle(), BACK_MS);
     };
     document.addEventListener('visibilitychange', again);
-    // back from the system's settings, whose window may not have hidden this page
-    window.addEventListener('focus', () => {
-      this.retryLost('mic', ['system']);
-      this.retryLost('cam', ['system']);
-    });
+    // Back from the system's settings, whose window may not have hidden this page. Not at once: the click that brings the
+    // page to the front may be on the red button, which then turns on what is off, not off what is being opened.
+    window.addEventListener('focus', () =>
+      setTimeout(() => {
+        this.retryLost('mic', ['system']);
+        this.retryLost('cam', ['system']);
+      }, PRESSED_MS),
+    );
     navigator.mediaDevices?.addEventListener?.('devicechange', () => {
       again();
       void this.lookForOurs();
@@ -869,7 +874,7 @@ export class LocalMedia {
    * audio engine instead: the echo canceller then knows it, and on speakers it does not go out a second time
    * through the microphone.
    */
-  async shareScreen(): Promise<boolean> {
+  async shareScreen(): Promise<'shared' | 'cancelled' | 'failed'> {
     const era = this.era;
     try {
       const s = await navigator.mediaDevices.getDisplayMedia({
@@ -889,7 +894,7 @@ export class LocalMedia {
       if (era !== this.era) {
         // the lesson was left while the browser was asking which screen
         for (const x of s.getTracks()) x.stop();
-        return false;
+        return 'cancelled';
       }
       const t = s.getVideoTracks()[0];
       t.contentHint = 'detail';
@@ -897,9 +902,11 @@ export class LocalMedia {
       const a = s.getAudioTracks()[0] ?? null;
       if (a) a.contentHint = 'music';
       this.setScreenAudio(a);
-      return true;
-    } catch {
-      return false;
+      return 'shared';
+    } catch (e) {
+      // (closing the browser's list of screens is "not allowed" too, unless it is the system that does not)
+      const why = problemOf(e);
+      return era !== this.era || why === 'denied' ? 'cancelled' : 'failed';
     }
   }
 

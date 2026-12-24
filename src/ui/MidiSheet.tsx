@@ -161,6 +161,7 @@ function IosHelp() {
 export function MidiSheet() {
   const hub = session.midi;
   const d = hub.devices;
+  const ble = d.ble.value;
   const status = d.status.value;
   const list = d.instruments.value;
   const current = d.current.value;
@@ -277,8 +278,8 @@ export function MidiSheet() {
           </div>
           <div class="code-actions">
             {d.bluetooth && (
-              <button class="btn" onClick={() => void d.connectBluetooth()} disabled={d.bleBusy.value}>
-                {d.bleBusy.value ? <span class="spinner" /> : <Bluetooth />} {t('Connect a Bluetooth instrument')}
+              <button class="btn" onClick={() => void d.connectBluetooth()} disabled={ble.is === 'choosing'}>
+                {ble.is === 'choosing' ? <span class="spinner" /> : <Bluetooth />} {t('Connect a Bluetooth instrument')}
               </button>
             )}
             {d.webMidi && (
@@ -287,14 +288,18 @@ export function MidiSheet() {
               </button>
             )}
           </div>
-          {d.bleFailed.value && (
+          {(ble.is === 'refused' || ble.is === 'absent') && (
             <div class="hint hint-warn" role="alert" data-testid="ble-failed">
               <TriangleAlert />
               <span>
-                {t(
-                  '{name} did not connect. It can be connected to one device at a time: disconnect it from the other one, or turn it off and on, then try again.',
-                  { name: d.bleFailed.value },
-                )}
+                {ble.is === 'refused'
+                  ? t(
+                      '{name} did not connect. It can be connected to one device at a time: disconnect it from the other one, or turn it off and on, then try again.',
+                      { name: ble.name },
+                    )
+                  : t('This device has no Bluetooth, or {browser} may not use it. A USB cable works as well.', {
+                      browser: browserName(),
+                    })}
               </span>
             </div>
           )}

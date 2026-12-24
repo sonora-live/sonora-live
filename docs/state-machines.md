@@ -71,15 +71,18 @@ top. Nothing below knows what is above it: it calls the hooks it was given.
 
 The transport itself (track, metronome, video, page of the score) is one small value that everybody has a copy of, the
 newest version winning: [`SharedState`](../src/app/shared-state.ts). It never is "loading" or "asked for".
+Two people press at the same moment (Play, or the next page at the last bar): what the other has just pressed is
+remembered for a moment (`otherPressed()`), so that a button that changed under the finger does not undo it.
 
 ## MIDI
 
-| State                                       | Values                                         | Who changes it, and what to know                                                           |
-| ------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| [`MidiStatus`](../src/midi/devices.ts)      | `idle` `asking` `ready` `denied` `unsupported` | `MidiDevices.request()`: the browser's permission.                                         |
-| [`InstrumentState`](../src/midi/devices.ts) | `none` `waiting` `port` `bluetooth`            | `MidiDevices.use()`. `waiting`: chosen, and switched off or unplugged.                     |
-| [`BleLinkState`](../src/midi/ble.ts)        | `connecting` `ready` `lost` `closing` `closed` | `BleMidiDevice`. After a drop, whatever was held is released before anything else is sent. |
-| [`SamplesState`](../src/midi/samples.ts)    | `idle` `loading` `stuck` `done`                | `SampleLoader`: the piano's samples.                                                       |
+| State                                       | Values                                         | Who changes it, and what to know                                                                                                                                                                                                 |
+| ------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`MidiStatus`](../src/midi/devices.ts)      | `idle` `asking` `ready` `denied` `unsupported` | `MidiDevices.request()`: the browser's permission.                                                                                                                                                                               |
+| [`InstrumentState`](../src/midi/devices.ts) | `none` `waiting` `port` `bluetooth`            | `MidiDevices.use()`. `waiting`: chosen, and switched off or unplugged.                                                                                                                                                           |
+| [`ChooserState`](../src/midi/devices.ts)    | `idle` `choosing` `refused` `absent`           | `MidiDevices.connectBluetooth()`: what became of the button. A chooser that was closed is no failure (`idle`); one that never came because there is no Bluetooth has the same name in the browser, and is told apart (`absent`). |
+| [`BleLinkState`](../src/midi/ble.ts)        | `connecting` `ready` `lost` `closing` `closed` | `BleMidiDevice`. After a drop, whatever was held is released before anything else is sent.                                                                                                                                       |
+| [`SamplesState`](../src/midi/samples.ts)    | `idle` `loading` `stuck` `done`                | `SampleLoader`: the piano's samples.                                                                                                                                                                                             |
 
 Which notes sound is a set, not a machine: `NoteState` in [`wire.ts`](../src/midi/wire.ts), once for what someone tells
 us and once for what sounds here ([`playback.ts`](../src/midi/playback.ts) says why they are two).

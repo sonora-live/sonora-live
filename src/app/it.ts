@@ -986,6 +986,18 @@ export const IT: Record<string, string> = {
     'Suona con la tastiera del computer: le lettere della fila centrale sono i tasti bianchi, quelle sopra i neri, le prime due della fila in basso cambiano ottava e Spazio è il pedale',
   'Lower keys': 'Tasti più gravi',
   'Higher keys': 'Tasti più acuti',
+  'The screen could not be shared': 'Impossibile condividere lo schermo',
+  'Try another window or tab. On a Mac, the browser needs the permission for it in the system settings.':
+    'Prova con un’altra finestra o scheda. Su un Mac, al browser serve il permesso nelle impostazioni di sistema.',
+  'This device has no Bluetooth, or {browser} may not use it. A USB cable works as well.':
+    'Questo dispositivo non ha il Bluetooth, o {browser} non può usarlo. Va bene anche un cavo USB.',
+  'Not heard by {names}: it does not play on their device. An MP3 of up to 15 minutes plays everywhere.':
+    'Non la sente {names}: non si riproduce sul suo dispositivo. Un MP3 fino a 15 minuti si riproduce ovunque.',
+  'Not seen by {names}: it does not open on their device.': 'Non lo vede {names}: non si apre sul suo dispositivo.',
+  'This is not the link of one YouTube video. Open the video there, then Share → Copy.':
+    'Questo non è il link di un video YouTube. Apri lì il video, poi Condividi → Copia.',
+  'Not usable like this: the address starts with turn: or turns:, and has a username and a credential.':
+    'Così non si può usare: l’indirizzo inizia con turn: o turns:, e ha un nome utente e una credenziale.',
   'This track is too long': 'Questa traccia è troppo lunga',
   'It plays from memory: on this device, a track can be up to {n} minutes.':
     'Viene riprodotta dalla memoria: su questo dispositivo una traccia può durare fino a {n} minuti.',

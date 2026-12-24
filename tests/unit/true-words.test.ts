@@ -112,3 +112,45 @@ it('a sheet sent to two students, one of whom loses the connection meanwhile: th
   expect(chat.find((m) => m.kind === 'file')?.file?.state).toBe('done');
   expect(chat.filter((m) => m.kind === 'system').map((m) => m.text)).toContain('“etude.pdf” did not reach Cid.');
 });
+
+it('the teacher leaves while a slow student still gets a sheet: the next lesson’s chat does not begin with that', async () => {
+  const { app, ana } = await lesson();
+  ana.do((s) => s.setPolicy({ locked: true, limit: 3 }));
+  await pass(500);
+  const cid = await app.enter('Cid', ana.code);
+  await app.until(() => app.whole());
+  type Links = { links(): { id: string; file: { bufferedAmount: number } }[] };
+  const { parts } = ana.session as unknown as { parts: Links };
+  ana.do((s) => {
+    // (what was given to their channel does not get away)
+    parts.links().find((l) => l.id === cid.session.selfId)!.file.bufferedAmount = 300_000;
+    s.sendFile(new File([new Uint8Array(900_000)], 'etude.pdf', { type: 'application/pdf' }));
+  });
+  await pass(3000);
+  ana.do((s) => s.leave());
+  await pass(3000);
+  expect(ana.session.chat.messages.peek().map((m) => m.text ?? m.file?.name)).toEqual([]);
+});
+
+for (const how of ['refused', 'busy', 'blocked'] as const)
+  it(`a parent who watches presses Unmute, and there is no microphone (${how}): why is said`, async () => {
+    const app = new App();
+    const ana = await app.enter('Ana');
+    const mum = await app.observer('Mum', ana.code);
+    await app.until(() => ana.sees('Observer') && mum.sees('Ana'));
+    await pass(3000);
+    mum.tab.mics = [{ deviceId: 'default', label: 'audio', [how]: true }];
+    mum.page.run(() => mum.tab.open.forEach((t) => t.end()));
+    await pass(5000);
+    const before = mum.toasts.length;
+    const { turnMicrophone } = await mum.page.run(() => import('../../src/ui/devices.ts'));
+    mum.do(() => void turnMicrophone(true));
+    await pass(5000);
+    const said = () => [...new Set(mum.toasts.slice(before))].filter((x) => x !== 'Ana joined');
+    expect(said()).toHaveLength(1);
+    expect(said()[0]).toMatch({ refused: /blocked/, busy: /used by another app/, blocked: /does not let/ }[how]);
+    // muting says nothing
+    mum.do(() => void turnMicrophone(false));
+    await pass(5000);
+    expect(said()).toHaveLength(1);
+  });

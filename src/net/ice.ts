@@ -83,6 +83,10 @@ export function usable(urls: string[], username?: string, credential?: string): 
   return ok.some((u) => /^turns?:/i.test(u)) ? { urls: ok, username, credential } : { urls: ok };
 }
 
+/** The relay someone typed in the settings (null: none, or not as the browser takes it). */
+export const ownRelay = (r: { urls: string; username: string; credential: string }): RTCIceServer | null =>
+  usable(splitUrls(r.urls), r.username || undefined, r.credential || undefined);
+
 export interface IceServers {
   servers: RTCIceServer[];
   /** relays with a small allowance, for whoever the others are of no use to: only offered then (src/net/peer.ts) */
@@ -105,8 +109,7 @@ export async function iceServers(user?: TurnConfig | null, b: BuiltInTurn = buil
   // (Firefox before version 119 takes no other relays once a connection is made)
   const later = fixed && 'setConfiguration' in (globalThis.RTCPeerConnection?.prototype ?? {});
   if (reserve && !later) servers.push(...(await reserve()));
-  if (user && user.urls.trim())
-    add(usable(splitUrls(user.urls), user.username || undefined, user.credential || undefined));
+  if (user) add(ownRelay(user));
   return later && reserve ? { servers, reserve } : { servers };
 }
 

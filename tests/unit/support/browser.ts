@@ -165,7 +165,7 @@ export class Tab {
     { deviceId: 'default', label: 'audio' },
   ];
   /** the cameras, the first one unless another is asked for; `facing`: which side of a phone (it says so) */
-  cams: { deviceId: string; label: string; busy?: boolean; facing?: 'user' | 'environment' }[] = [
+  cams: { deviceId: string; label: string; busy?: boolean; blocked?: boolean; facing?: 'user' | 'environment' }[] = [
     { deviceId: 'camera', label: 'video' },
   ];
   /** how often the page asked for a camera */
@@ -239,6 +239,7 @@ export class Tab {
     const side = (want.facingMode as { ideal?: string } | undefined)?.ideal;
     const cam = this.cams.find((c) => (id ? c.deviceId === id : c.facing === side)) ?? (id ? undefined : this.cams[0]);
     if (!cam) throw new DOMException('no such camera', id ? 'OverconstrainedError' : 'NotFoundError');
+    if (cam.blocked) throw new DOMException('Permission denied by system', 'NotAllowedError');
     if (this.cameraTaken || cam.busy) throw new DOMException('Could not start video source', 'NotReadableError');
     return new Track('video', cam.label, { deviceId: cam.deviceId, facingMode: cam.facing }, this);
   }

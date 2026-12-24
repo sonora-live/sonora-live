@@ -185,3 +185,90 @@ test('alone at the end, with writing on the score: leaving asks first, and offer
   await p.getByTestId('confirm-leave').click();
   await expect(p.getByText('You left the lesson')).toBeVisible();
 });
+
+test('a score with writing on every page is saved: the lesson goes on meanwhile, and a second press does not save it twice', async ({
+  browser,
+}) => {
+  const { PDFDocument } = await import('pdf-lib');
+  const doc = await PDFDocument.create();
+  for (let i = 0; i < 6; i++) doc.addPage([595, 842]).drawText(`Page ${i + 1}`, { x: 50, y: 700 });
+  const buffer = Buffer.from(await doc.save());
+  const p = await alone(browser);
+  await p.getByTestId('btn-music').click();
+  await p.getByTestId('chip-score').click();
+  const chooser = p.waitForEvent('filechooser');
+  await p.getByTestId('score-open').click();
+  await (await chooser).setFiles({ name: 'Suite.pdf', mimeType: 'application/pdf', buffer });
+  await expect(p.getByTestId('score-page')).toHaveText('1 of 6');
+  await p.evaluate(() => {
+    type Ink = { value: object[] };
+    const { score } = (window as unknown as { sonora: { score: { ink: Ink } } }).sonora;
+    const pts: number[] = [];
+    for (let i = 0; i <= 200; i++) pts.push(0.1 + (0.8 * i) / 200, 0.5 + 0.35 * Math.sin(i / 5));
+    const stroke = { by: 'me', color: '#e5484d', pts };
+    score.ink.value = [0, 1, 2, 3, 4, 5].flatMap((page) => [
+      { ...stroke, id: `p${page}`, page, tool: 'pen', width: 0.003 },
+      { ...stroke, id: `m${page}`, page, tool: 'marker', width: 0.02 },
+    ]);
+  });
+  let downloads = 0;
+  p.on('download', () => downloads++);
+  const saved = p.waitForEvent('download');
+  // (how long the metronome and the notes would have waited)
+  const stood = p.evaluate(async () => {
+    const button = document.querySelector<HTMLButtonElement>('[data-testid=score-save]')!;
+    const { score } = (window as unknown as { sonora: { score: { saving: { value: boolean } } } }).sonora;
+    button.click();
+    button.click();
+    let longest = 0;
+    let last = performance.now();
+    let grey = false;
+    await new Promise<void>((done) => {
+      const each = setInterval(() => {
+        const now = performance.now();
+        longest = Math.max(longest, now - last);
+        last = now;
+        grey ||= button.disabled;
+        if (score.saving.value) return;
+        clearInterval(each);
+        done();
+      }, 10);
+    });
+    return { longest, grey };
+  });
+  const out = readFileSync((await (await saved).path())!);
+  const { longest, grey } = await stood;
+  expect(grey).toBe(true);
+  expect(longest).toBeLessThan(400);
+  await p.waitForTimeout(1000);
+  expect(downloads).toBe(1);
+  // it is all there: opened here, the third page has the red line and the highlighter's pink
+  await p.evaluate(
+    (bytes) => {
+      type S = { sonora: { score: { load(f: File): boolean } } };
+      (window as unknown as S).sonora.score.load(new File([new Uint8Array(bytes)], 'Saved.pdf'));
+    },
+    [...out],
+  );
+  await expect(p.locator('.score')).toContainText('Saved.pdf');
+  await expect(p.getByTestId('score-page')).toHaveText('1 of 6');
+  await p.getByRole('button', { name: 'Next page' }).click();
+  await p.getByRole('button', { name: 'Next page' }).click();
+  await expect(p.getByTestId('score-page')).toHaveText('3 of 6');
+  const colors = () =>
+    p.evaluate(() => {
+      const c = document.querySelector<HTMLCanvasElement>('.score-page-box canvas')!;
+      if (!c.width) return { red: false, pink: false };
+      const { data } = c.getContext('2d')!.getImageData(0, 0, c.width, c.height);
+      const near = (i: number, [r, g, b]: number[]) =>
+        Math.abs(data[i] - r) + Math.abs(data[i + 1] - g) + Math.abs(data[i + 2] - b) < 30;
+      let [red, pink] = [0, 0];
+      for (let i = 0; i < data.length; i += 4) {
+        if (near(i, [229, 72, 77])) red++;
+        // (a third of that colour on white)
+        if (near(i, [247, 196, 198])) pink++;
+      }
+      return { red: red > 200, pink: pink > 2000 };
+    });
+  await expect.poll(colors, { timeout: 15_000 }).toEqual({ red: true, pink: true });
+});

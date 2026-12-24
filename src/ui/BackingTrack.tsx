@@ -15,6 +15,7 @@ import {
   Repeat,
   SkipBack,
   Trash,
+  TriangleAlert,
   Upload,
   X,
 } from 'lucide-preact';
@@ -24,6 +25,8 @@ import { t } from '../app/i18n.ts';
 import { clockOf, MIN_LOOP_S, stepRate } from '../media/backing-core.ts';
 import { trackOpen } from './state.ts';
 import { HeldNote } from './Host.tsx';
+import { CannotOpen } from './CannotOpen.tsx';
+import { TooLong, tooLongText } from '../app/backing.ts';
 import { Recent } from './Library.tsx';
 import { InTimeWith } from './Nudge.tsx';
 import { SeekBar } from './SeekBar.tsx';
@@ -49,6 +52,8 @@ export function BackingPlayer() {
   const pick = () => file.current?.click();
   const pct = (x: number) => (dur > 0 ? `${(Math.max(0, Math.min(dur, x)) / dur) * 100}%` : '0%');
   const headphones = session.listening.value === 'headphones';
+  const failed = b.failed.value;
+  const opening = active && !dur && !failed;
 
   return (
     <section class="track" aria-label={t('Backing track')} data-testid="backing-track">
@@ -71,7 +76,11 @@ export function BackingPlayer() {
         <FileMusic class="track-ico" />
         <div class="track-name" title={tr?.name}>
           {tr ? (
-            tr.name
+            opening ? (
+              t('Opening {name}…', { name: tr.name })
+            ) : (
+              tr.name
+            )
           ) : incoming ? (
             t('Receiving {file} · {pct}%', { file: incoming.name, pct: Math.round(incoming.progress * 100) })
           ) : s.id ? (
@@ -123,6 +132,18 @@ export function BackingPlayer() {
         </button>
       </div>
       {!videoOn && <VideoControls />}
+      {/* (whoever chose it is told, and it is taken away: this is for the others) */}
+      {active && failed && tr && (
+        <p class="held-note" role="alert" data-testid="track-failed">
+          <TriangleAlert size={14} />
+          <span>
+            {failed instanceof TooLong
+              ? `${t('This track is too long')}. ${tooLongText()}`
+              : t('This browser cannot play {file}', { file: tr.name })}
+          </span>
+        </p>
+      )}
+      <CannotOpen id={s.id} what="track" />
 
       {active && (
         <>
@@ -138,7 +159,7 @@ export function BackingPlayer() {
             </button>
             <button
               class="icon-btn play"
-              onClick={() => (s.playing ? b.pause() : b.play())}
+              onClick={() => b.toggle()}
               disabled={!can || !!b.failed.value || (!s.playing && !dur)}
               aria-label={s.playing ? t('Pause') : t('Play')}
               data-testid="track-play"
@@ -212,7 +233,7 @@ export function BackingPlayer() {
               <Repeat size={15} class={loop ? 'on' : ''} />
               <button
                 class="btn btn-xs"
-                disabled={!can}
+                disabled={!can || dur - pos < MIN_LOOP_S}
                 onClick={() => b.setLoop({ a: pos, b: loop && loop.b > pos + MIN_LOOP_S ? loop.b : dur })}
                 title={t('The passage starts here')}
               >
@@ -220,7 +241,7 @@ export function BackingPlayer() {
               </button>
               <button
                 class="btn btn-xs"
-                disabled={!can}
+                disabled={!can || pos < MIN_LOOP_S}
                 onClick={() => b.setLoop({ a: loop && loop.a < pos - MIN_LOOP_S ? loop.a : 0, b: pos })}
                 title={t('The passage ends here')}
               >

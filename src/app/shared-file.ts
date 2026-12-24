@@ -77,6 +77,11 @@ export class SharedFile<D> {
     return s.at === 'arriving' ? { name: s.name, progress: s.progress, from: s.from } : null;
   });
   /** it could not be opened: why (null: nothing of the kind) */
+  /** the file that is here and does not open (its id): the others are told */
+  readonly unopened = computed(() => {
+    const s = this.state.value;
+    return s.at === 'failed' ? s.file.id : null;
+  });
   readonly failed = computed(() => {
     const s = this.state.value;
     return s.at === 'failed' ? s.why : null;

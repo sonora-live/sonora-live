@@ -11,6 +11,14 @@ export function focusOn(what: string): void {
     document.querySelector<HTMLElement>(`[data-opens="${what}"]`)?.focus();
 }
 
+/** To the button a menu hangs from, when the focus is in the menu, which is closing. `byKeys`: only when the keys brought
+ * it there. */
+export function leaveMenu(byKeys: boolean): void {
+  const here = document.activeElement;
+  if (!here?.closest('.menu') || (byKeys && !here.matches(':focus-visible'))) return;
+  document.querySelector<HTMLElement>('.controls [aria-expanded="true"], .timer-chip[aria-expanded="true"]')?.focus();
+}
+
 /**
  * Where Tab must be led, among `n` things one can Tab to; null: the browser's own step stays inside. `at` is where
  * the focus is: 0 to n - 1, or a half between two of them (on a text that takes no Tab, or before or after them

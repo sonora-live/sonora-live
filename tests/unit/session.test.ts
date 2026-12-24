@@ -809,7 +809,7 @@ describe('anything, in any order, with the whole app', () => {
           },
         ],
         ['writes', (v) => v.do((s) => s.sendChat(`from ${v.name} at ${Date.now()}`))],
-        ['mutes', (v) => v.do((s) => s.media.setMicOn(!s.media.micOn.peek()))],
+        ['mutes', (v) => v.do((s) => void s.media.setMicOn(!s.media.micOn.peek()))],
       ];
       for (let i = 0; i < 8; i++) {
         const [what, happens] = things[upTo(things.length)];

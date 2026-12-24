@@ -18,7 +18,16 @@ import { panel, showPanel, type PanelTab } from './state.ts';
 export function SideHead({ extra }: { extra?: ComponentChildren }) {
   const tab = panel.value;
   const unread = session.chat.unread.value;
-  const go = (to: PanelTab) => () => showPanel(to);
+  const go = (to: PanelTab) => () => {
+    const byKeys = document.activeElement?.matches(':focus-visible');
+    showPanel(to);
+    // (each panel has these tabs of its own: the one pressed is gone, and the focus with it)
+    if (byKeys)
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body)
+          document.querySelector<HTMLElement>(`[data-testid=tab-${to}]`)?.focus();
+      });
+  };
   return (
     <header class="chat-head">
       <div class="side-tabs" role="tablist">

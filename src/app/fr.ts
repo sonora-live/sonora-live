@@ -999,6 +999,19 @@ export const FR: Record<string, string> = spaced({
     'Jouer avec le clavier de l’ordinateur : les lettres de la rangée du milieu sont les touches blanches, celles au-dessus les noires, les deux premières de la rangée du bas changent d’octave et Espace est la pédale',
   'Lower keys': 'Touches plus graves',
   'Higher keys': 'Touches plus aiguës',
+  'The screen could not be shared': 'L’écran n’a pas pu être partagé',
+  'Try another window or tab. On a Mac, the browser needs the permission for it in the system settings.':
+    'Essayez une autre fenêtre ou un autre onglet. Sur un Mac, le navigateur a besoin de l’autorisation dans les réglages du système.',
+  'This device has no Bluetooth, or {browser} may not use it. A USB cable works as well.':
+    'Cet appareil n’a pas de Bluetooth, ou {browser} n’a pas le droit de l’utiliser. Un câble USB fonctionne aussi.',
+  'Not heard by {names}: it does not play on their device. An MP3 of up to 15 minutes plays everywhere.':
+    '{names} n’entend pas la piste : elle ne se lit pas sur cet appareil. Un MP3 de 15 minutes au plus se lit partout.',
+  'Not seen by {names}: it does not open on their device.':
+    '{names} ne voit pas la partition : elle ne s’ouvre pas sur cet appareil.',
+  'This is not the link of one YouTube video. Open the video there, then Share → Copy.':
+    'Ce n’est pas le lien d’une vidéo YouTube. Ouvrez la vidéo sur YouTube, puis Partager → Copier.',
+  'Not usable like this: the address starts with turn: or turns:, and has a username and a credential.':
+    'Inutilisable ainsi : l’adresse commence par turn: ou turns:, avec un nom d’utilisateur et un mot de passe.',
   'This track is too long': 'Cette piste est trop longue',
   'It plays from memory: on this device, a track can be up to {n} minutes.':
     'Elle est lue depuis la mémoire : sur cet appareil, une piste peut durer jusqu’à {n} minutes.',

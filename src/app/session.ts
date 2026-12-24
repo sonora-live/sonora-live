@@ -1506,6 +1506,7 @@ export class Session {
         sound: settings.peek().midi.sound,
       },
       asks: true,
+      cannotOpen: [this.backing.unopened.peek(), this.score.unopened.peek()].filter((id) => id !== null),
       away: document.hidden,
     };
     return { t: 'state', info: { ...this.self.peek(), since: this.since }, state };
@@ -1631,6 +1632,8 @@ export class Session {
         void this.midi.sending.value;
         void this.midi.playOn.value;
         void this.self.value;
+        void this.backing.unopened.value;
+        void this.score.unopened.value;
         this.room.setSelf({ ...this.self.peek(), since: this.since });
         this.broadcastState();
       }),
@@ -2303,8 +2306,9 @@ export class Session {
       (progress) => this.chat.updateFile(head.id, { progress }),
       (arrived, missed) => {
         this.chat.updateFile(head.id, { state: arrived ? 'done' : 'failed' });
-        // (nobody: it says so itself)
-        if (arrived && missed.length)
+        // (nobody: it says so itself; and not in the chat of the next lesson)
+        const here = this.chat.messages.peek().some((m) => m.id === head.id);
+        if (arrived && missed.length && here)
           this.chat.system(
             t('“{file}” did not reach {names}.', { file: head.name, names: missed.map((i) => names[i]).join(', ') }),
           );

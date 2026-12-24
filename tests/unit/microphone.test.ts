@@ -175,6 +175,26 @@ describe('a microphone that was lost', () => {
     expect(media.audioProblem.peek()).toBeNull();
   });
 
+  it('blocked in Windows’ settings, and one comes back with a click on the red buttons: both are on', async () => {
+    const { ana, media, tab } = await alone(
+      { camOff: false },
+      { mics: [{ ...LAPTOP, blocked: true }], cams: [{ deviceId: 'camera', label: 'video', blocked: true }] },
+    );
+    expect([media.audioProblem.peek(), media.videoProblem.peek()]).toEqual(['system', 'system']);
+    delete tab.mics[0].blocked;
+    delete tab.cams[0].blocked;
+    const { turnCamera } = await ana.page.run(() => import('../../src/ui/devices.ts'));
+    // (the click that brings the window to the front is one on the page as well)
+    ana.page.run(() => window.dispatchEvent(new Event('focus')));
+    await pass(80);
+    ana.do(() => media.setMicOn(!media.micLive.peek()));
+    ana.do(() => turnCamera(!media.camOn.peek()));
+    await pass(2000);
+    expect(media.micLive.peek()).toBe(true);
+    expect(media.camOn.peek()).toBe(true);
+    expect(ana.settings.peek().camOff).toBe(false);
+  });
+
   it('is not asked for again and again', async () => {
     const { ana, tab } = await alone();
     const [track] = tab.open;

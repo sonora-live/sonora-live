@@ -131,14 +131,7 @@ export function Lobby() {
   /** `seen`: the lobby was there to be looked at (not passed through after a reload) */
   const enter = async (seen = true) => {
     // a code typed above the button is the room meant, "Use" pressed or not
-    if (typed.peek().trim()) {
-      if (!typedCode.peek())
-        return void toast({
-          kind: 'warn',
-          title: t('This room code is not complete, or has a letter that no code uses. Check it, or empty the field.'),
-        });
-      join();
-    }
+    if (typed.peek().trim() && !join()) return;
     if (seen) cameraTroubleSeen();
     setBusy(true);
     // whoever opens a new room waits for the others: the moment to offer a notification when they arrive
@@ -147,12 +140,20 @@ export function Lobby() {
     await session.enter();
   };
 
-  const join = () => {
-    const c = typedCode.value;
-    if (!c) return;
+  /** The room typed is the one meant from now on (false: it is none). */
+  const join = (): boolean => {
+    const c = typedCode.peek();
+    if (!c) {
+      toast({
+        kind: 'warn',
+        title: t('This room code is not complete, or has a letter that no code uses. Check it, or empty the field.'),
+      });
+      return false;
+    }
     session.useCode(c);
     joinOther.value = false;
     typed.value = '';
+    return true;
   };
 
   const name = s.name.trim();
@@ -447,10 +448,10 @@ export function Lobby() {
                   enterKeyHint="go"
                   onInput={(e) => (typed.value = (e.currentTarget as HTMLInputElement).value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') join();
+                    if (e.key === 'Enter' && typed.peek().trim()) join();
                   }}
                 />
-                <button class="btn" disabled={!typedCode.value} onClick={join}>
+                <button class="btn" disabled={!typed.value.trim()} onClick={() => void join()}>
                   {t('Use')}
                 </button>
               </div>
