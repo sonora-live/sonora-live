@@ -40,7 +40,7 @@ import { toast } from './notify.ts';
 import { settings, update } from './settings.ts';
 import { t } from './i18n.ts';
 import type { Metronome } from './metronome.ts';
-import { aloneHere, arriving, leaving, SharedState, type Stamp } from './shared-state.ts';
+import { aloneHere, arriving, leaving, MAX_LEAD_MS, SharedState, type Stamp } from './shared-state.ts';
 import { shortName } from './files.ts';
 import { SharedFile, type FileHost, type FileMeta, type HeldFile } from './shared-file.ts';
 
@@ -133,7 +133,7 @@ export class BackingTrack {
   /** `metronome`: the one everyone sees, for the count-in */
   constructor(
     private host: BackingHost,
-    private metronome: () => Pick<Metronome, 'shared' | 'barAfter'>,
+    private metronome: () => Pick<Metronome, 'shared' | 'barAfter' | 'follows' | 'leaveOut'>,
   ) {
     this.state = new SharedState<Transport>(host, {
       name: 'bt',
@@ -179,7 +179,7 @@ export class BackingTrack {
 
   /** Load a file from this device and share it with everyone. */
   async load(file: File): Promise<void> {
-    if (!this.canControl) return;
+    if (!this.canControl) return this.state.sayHeld();
     if (file.size > MAX_TRACK_BYTES) {
       toast({ kind: 'warn', title: t('File too large'), body: t('Backing tracks can be up to 100 MB.') });
       return;
@@ -233,11 +233,17 @@ export class BackingTrack {
       ? { beats: Math.max(1, Math.min(12, beats)), bpm: clampBpm(bpm) }
       : null;
     const bar = countIn ? (countIn.beats * 60000) / countIn.bpm : 0;
-    const first = this.firstMoment() + bar;
-    const anchor = countIn ? (this.metronome().barAfter(first) ?? first) : first;
     // whoever presses Play is about to sing or play along: the others hear the track in time with them (or with whom
     // they chose by hand)
-    this.change({ playing: true, pos: from, anchor, ref: this.leader(), countIn });
+    const ref = this.leader();
+    let anchor = this.firstMoment() + bar;
+    if (countIn) {
+      this.metronome().follows(ref);
+      const one = this.metronome().barAfter(anchor);
+      // (twelve very slow beats: not further ahead than a message can say)
+      if (one !== null && one < performance.now() + MAX_LEAD_MS) anchor = one;
+    }
+    this.change({ playing: true, pos: from, anchor, ref, countIn });
   }
 
   /** When a start given now begins: in time for everyone, and for this side's own ears (headphones that play late would
@@ -468,7 +474,7 @@ export class BackingTrack {
   }
 
   private closed(): void {
-    this.clicks?.cancel();
+    this.noCountIn();
     this.planned = '';
     this.position.value = 0;
     this.sounding.value = false;
@@ -509,7 +515,7 @@ export class BackingTrack {
 
     if (!s.playing || target.ended) {
       p.stop();
-      this.clicks?.cancel();
+      this.noCountIn();
       this.planned = '';
       this.sounding.value = false;
       this.position.value = target.pos;
@@ -548,10 +554,14 @@ export class BackingTrack {
     p.play(at, localTarget(tl, at, delay).pos, s.rate, s.semis, s.loop);
     this.planned = this.state.which;
     this.sounding.value = true;
+    this.noCountIn();
+    // (whoever comes in the middle of the piece has nothing to count in)
+    if (s.countIn && localTarget(tl, now, delay).wait > 0) this.countIn(s.countIn, at);
+  }
+
+  private noCountIn(): void {
     this.clicks?.cancel();
-    // (whoever comes in the middle of the piece has nothing to count in; and a metronome that runs counts already)
-    if (s.countIn && localTarget(tl, now, delay).wait > 0 && !this.metronome().shared.peek().running)
-      this.countIn(s.countIn, at);
+    this.metronome().leaveOut();
   }
 
   /** The count-in's clicks, heard here before the track starts at `at` (those still ahead). */
@@ -563,6 +573,7 @@ export class BackingTrack {
     const v = settings.peek().metronome.volume;
     this.clicks.setVolume(v * v);
     const beat = 60000 / c.bpm;
+    this.metronome().leaveOut(at - c.beats * beat, at);
     const now = performance.now();
     for (let k = c.beats; k >= 1; k--) {
       const when = at - k * beat;

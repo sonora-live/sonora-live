@@ -33,7 +33,7 @@ const fmt = (ms: number) => {
 export function LessonTimer() {
   const cfg = settings.value.timer;
   const start = session.startedAt.value;
-  const [now, setNow] = useState(Date.now());
+  const [, again] = useState(0);
   const open = menu.value === 'timer';
   // its seconds, and its chimes: five minutes before the end, and at the end (once each). By the clock: a timer set for
   // the end of the lesson stands still while a laptop sleeps
@@ -42,7 +42,7 @@ export function LessonTimer() {
     let was = Date.now();
     const id = setInterval(() => {
       const is = Date.now();
-      setNow(is);
+      again(is);
       const due = chimeDue(start, cfg.minutes, was, is);
       was = is;
       if (!due) return;
@@ -60,8 +60,7 @@ export function LessonTimer() {
     return () => clearInterval(id);
   }, [cfg.on, cfg.minutes, start]);
   if (!cfg.on || !start) return null;
-  // (the clock was last looked at when nobody was here yet)
-  const elapsed = Math.max(0, now - start);
+  const elapsed = Math.max(0, Date.now() - start);
   const left = cfg.minutes ? cfg.minutes * 60_000 - elapsed : null;
   const state = left === null ? '' : left <= 0 ? 'over' : left <= 5 * 60_000 ? 'soon' : '';
   return (

@@ -154,3 +154,16 @@ for (const how of ['refused', 'busy', 'blocked'] as const)
     await pass(5000);
     expect(said()).toHaveLength(1);
   });
+
+it('the background that could not be blurred is spoken of once, and not again in another language', async () => {
+  const { ana, toAna } = await lesson();
+  ana.do(() => (ana.settings.value = { ...ana.settings.peek(), blur: true }));
+  ana.do((s) => (s.media.blur.value = 'failed'));
+  await pass(1000);
+  const said = () => toAna.filter((x) => /blur/i.test(x) || /arrière-plan/.test(x));
+  expect(said()).toHaveLength(1);
+  await pass(20 * 60_000);
+  ana.do(() => (ana.settings.value = { ...ana.settings.peek(), language: 'fr' }));
+  await pass(5000);
+  expect(said()).toHaveLength(1);
+});

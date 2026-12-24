@@ -292,7 +292,7 @@ function MetronomePanel() {
             inputMode="numeric"
             min={MIN_BPM}
             max={MAX_BPM}
-            value={draft ?? String(s.bpm)}
+            value={(can ? draft : null) ?? String(s.bpm)}
             disabled={!can}
             aria-label={t('Tempo, beats per minute')}
             onInput={(e) => setDraft((e.currentTarget as HTMLInputElement).value)}

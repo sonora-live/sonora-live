@@ -489,6 +489,7 @@ export class PeerLink {
 
   /** Send `track` on `slot` (null: nothing), without renegotiation. */
   async setTrack(slot: Slot, track: MediaStreamTrack | null): Promise<void> {
+    if (this.local[slot] === track) return;
     this.local[slot] = track;
     const t = this.tx[slot];
     if (!t) return; // answerer before the first offer: adopted then

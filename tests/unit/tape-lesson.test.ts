@@ -70,3 +70,27 @@ it('Ben has no instrument and plays the keys on his screen, which sound on Clara
   expect(sounds).toEqual(['Ben 67']);
   expect(taped).toEqual(['Ben 67']);
 });
+
+it('alone, a tab is shared with its sound, and then the whole screen: the second sound is in the recording too', async () => {
+  const app = new App();
+  audioGlobals();
+  const ana = await app.enter('Clara', '', { echo: 'off' }, { AudioContext: FakeContext });
+  const { effect } = await ana.page.run(() => import('@preact/signals'));
+  let taken: unknown = null;
+  // (what a recording does with it: src/app/take.ts)
+  ana.do((s) => {
+    const { host } = s.recorder as unknown as { host: { screenSound(): unknown } };
+    effect(() => void (taken = host.screenSound()));
+  });
+  for (const all of [false, true]) {
+    ana.tab.sharesAll = all;
+    ana.do((s) => void s.media.shareScreen());
+    await pass(3000);
+    // (a tab's comes through the engine, with everything that is heard here)
+    expect(!!ana.session.media.screenAudio.peek()).toBe(true);
+    expect(!!taken).toBe(all);
+    ana.do((s) => s.media.stopExtra());
+    await pass(3000);
+    expect(taken).toBe(null);
+  }
+});

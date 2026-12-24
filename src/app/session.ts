@@ -1,7 +1,7 @@
 // The lesson: one room, the direct connections to everyone in it, this side's camera, microphone and instrument,
 // and the chat. The UI reads its signals and calls its methods; everything below it is framework-free.
 
-import { computed, effect, signal, type ReadonlySignal } from '@preact/signals';
+import { computed, effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
 import { AUDIO_QUALITY, VIDEO_QUALITY, type SoundMode } from '../media/constraints.ts';
 import { chosenSpeaker, LocalMedia } from '../media/local.ts';
 import { engine } from '../media/engine.ts';
@@ -240,6 +240,7 @@ export class Session {
     },
     note: (text) => this.chat.system(text),
     mayControl: (id) => this.mayControl(id),
+    holder: () => this.hostName.peek(),
   };
   /** the backing track everyone plays in time (src/app/backing.ts) */
   readonly backing = new BackingTrack(this.toolHost, () => this.metronome);
@@ -263,7 +264,10 @@ export class Session {
       return x.is === 'off' ? null : { track: x.track, kind: x.is };
     },
     mic: () => (this.media.micOn.value ? (this.media.sentAudio.value ?? this.media.audio.value) : null),
-    screenSound: () => (this.media.screenThroughEngine ? null : this.media.screenAudio.value),
+    screenSound: () => {
+      const sound = this.media.screenAudio.value;
+      return this.media.screenThroughEngine ? null : sound;
+    },
     oneSided: () => this.meter.oneSided.value,
     context: () => engine.ensure(),
     localSources: () => (engine.trackBus ? [engine.trackBus] : []),
@@ -1855,14 +1859,17 @@ export class Session {
         const blurring = this.media.blur.value;
         if ((blurring !== 'slow' && blurring !== 'failed') || !settings.peek().blur) return;
         if (blurring === 'slow') update({ blur: false });
-        toast({
-          kind: 'warn',
-          title: t('Your background is not blurred'),
-          body:
-            blurring === 'slow'
-              ? t('This device could not keep up, and the lesson comes first.')
-              : t('The blur could not start: check the connection, or try an up-to-date Chrome, Edge or Firefox.'),
-        });
+        // (said once: not again when another language is chosen)
+        untracked(() =>
+          toast({
+            kind: 'warn',
+            title: t('Your background is not blurred'),
+            body:
+              blurring === 'slow'
+                ? t('This device could not keep up, and the lesson comes first.')
+                : t('The blur could not start: check the connection, or try an up-to-date Chrome, Edge or Firefox.'),
+          }),
+        );
       }),
     );
     // what the others play sounds as they chose it (a grand, an electric piano, an organ, strings)
@@ -2213,13 +2220,15 @@ export class Session {
     const out = engine.out;
     if (!ctx || !out) throw new NoSound('no audio context');
     const micId = this.media.audio.peek()?.getSettings().deviceId || settings.peek().micId || undefined;
+    // (of what it is measured on: headphones may be plugged in before it is over)
+    const key = this.deviceKey();
     const r = await this.media.apart(() => runSoundCheck(ctx, out, micId));
     let extraMs: number | null = null;
     if (r.heard && r.roundTripMs !== null) {
       const st = (this.media.audio.peek()?.getSettings() ?? {}) as MediaTrackSettings & { latency?: number };
       const said = engine.outputLatencyMs + (st.latency ?? 0.01) * 1000;
       extraMs = Math.max(0, Math.round(r.roundTripMs - said));
-      update({ calibration: { ...settings.peek().calibration, [this.deviceKey()]: extraMs } });
+      update({ calibration: { ...settings.peek().calibration, [key]: extraMs } });
     }
     if (mode === 'detect' && !r.unsure) this.setListening(r.heard ? 'speakers' : 'headphones');
     else if (mode === 'headphones' && r.heard) this.setListening('headphones');

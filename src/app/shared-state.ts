@@ -25,6 +25,8 @@
 
 import { signal, type Signal } from '@preact/signals';
 import { timelinePos, type Timeline } from '../media/backing-core.ts';
+import { t } from './i18n.ts';
+import { toast } from './notify.ts';
 import type { PeerView } from './participants.ts';
 
 /** What the shared tools need of the lesson (the session in the app). */
@@ -39,6 +41,8 @@ export interface ToolHost {
   note(text: string): void;
   /** `id` may change the shared tools (not when the host holds them) */
   mayControl(id: string): boolean;
+  /** the name of who holds them */
+  holder?(): string | null;
 }
 
 export interface Stamp {
@@ -84,6 +88,14 @@ export class SharedState<T extends object> {
   }
 
   /** May this side change it (musicians; only the host while they hold the controls)? */
+  /** The host took the controls while one was choosing a file: nothing happens with it, and this is why. */
+  sayHeld(): void {
+    toast({
+      kind: 'info',
+      title: t('{name} holds the shared controls', { name: this.host.holder?.() ?? t('The host') }),
+    });
+  }
+
   get canControl(): boolean {
     return !this.host.observer() && this.host.mayControl(this.host.selfId());
   }
@@ -201,7 +213,7 @@ export function aloneHere(here: Timeline, there: { playing: boolean; pos: number
 }
 
 /** A start may be this far ahead: the longest count-in there is (12 beats at 20 a minute), and its lead. */
-const MAX_LEAD_MS = 12 * 3000 + 2000;
+export const MAX_LEAD_MS = 12 * 3000 + 2000;
 
 /** A timeline as a message says it: where it is as the message leaves, or how long until it starts. */
 export function leaving(tl: Timeline): { pos: number; lead: number } {

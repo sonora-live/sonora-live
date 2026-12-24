@@ -146,7 +146,10 @@ export class Score {
 
   /** Open a PDF or a picture from this device, for everyone. */
   load(f: globalThis.File): boolean {
-    if (!this.canControl) return false;
+    if (!this.canControl) {
+      this.state.sayHeld();
+      return false;
+    }
     if (f.size > MAX_SCORE_BYTES) {
       toast({ kind: 'warn', title: t('File too large'), body: t('Scores can be up to 60 MB.') });
       return false;

@@ -28,6 +28,8 @@ const LEAD_MS = 200;
 const LEAD_LATE_MS = 60;
 /** clicks are scheduled this far ahead of what the audio thread has made already */
 const LOOKAHEAD_MS = 160;
+/** two clicks closer to each other than this are the same beat */
+const SAME_MS = 30;
 const TICK_MS = 25;
 
 interface Metro extends MetronomeSetup {
@@ -77,6 +79,8 @@ export class Metronome {
   /** who was chosen by hand on this side, for whenever this side starts it ('' or itself: whoever starts it) */
   readonly chosen = signal('');
   private readonly reports = new Reports();
+  /** the bar that the track counts in, on this side (this side's clock) */
+  private counted = { from: 0, to: 0 };
 
   constructor(private host: ToolHost) {
     this.state = new SharedState<Metro>(host, {
@@ -151,8 +155,27 @@ export class Metronome {
   setReference(id: string): void {
     if (!this.canControl) return;
     this.chosen.value = id;
+    this.follows(id);
+  }
+
+  /** In time with them from now on, if it runs. (A track that starts on one of its bars is in time with whoever plays
+   * along: in time with somebody else, each side would hear the two apart by the way between them.) */
+  follows(id: string): void {
     const s = this.shared.peek();
     if (s.running && s.ref !== id) this.change({ ref: id });
+  }
+
+  /** The track counts in here, between these moments, with clicks of its own that are exactly in time with it: ours are
+   * silent meanwhile, or there would be two rows. (Nothing given: no more.) */
+  leaveOut(from = 0, to = 0): void {
+    const was = this.counted;
+    if (was.from === from && was.to === to) return;
+    this.counted = { from, to };
+    if (this.timer && Math.max(was.to, to) > performance.now()) this.again();
+  }
+
+  private isCounted(at: number): boolean {
+    return at > this.counted.from - SAME_MS && at < this.counted.to - SAME_MS;
   }
 
   /** While it runs: the first moment from `at` on (this side's clock) at which one of its bars begins. */
@@ -265,13 +288,8 @@ export class Metronome {
       before.beats !== next.beats ||
       before.accent !== next.accent ||
       before.ref !== next.ref
-    ) {
-      this.voice?.cancel();
-      for (const f of this.flashes.splice(0)) clearTimeout(f);
-      // (what the audio thread has made is on its way to the ears: a click in it is heard, and not given again)
-      this.from = this.voice && engine.ctx ? soonest(engine.ctx) : 0;
-      this.lastIndex = -Infinity;
-    }
+    )
+      this.again();
     if (next.running && !this.timer) {
       engine.ensure();
       this.timer = setInterval(() => this.tick(), TICK_MS);
@@ -281,6 +299,14 @@ export class Metronome {
       this.timer = null;
       this.lit.value = null;
     }
+  }
+
+  private again(): void {
+    this.voice?.cancel();
+    for (const f of this.flashes.splice(0)) clearTimeout(f);
+    // (what the audio thread has made is on its way to the ears: a click in it is heard, and not given again)
+    this.from = this.voice && engine.ctx ? soonest(engine.ctx) : 0;
+    this.lastIndex = -Infinity;
   }
 
   private ensureVoice(): ClickVoice | null {
@@ -315,7 +341,7 @@ export class Metronome {
       // already scheduled
       if (c.index <= this.lastIndex) continue;
       this.lastIndex = c.index;
-      if (awake) voice.play(c.kind, ctxTimeAt(ctx, c.at));
+      if (awake && !this.isCounted(c.at)) voice.play(c.kind, ctxTimeAt(ctx, c.at));
       if (c.kind !== 'sub') {
         this.flashes.push(
           setTimeout(() => (this.lit.value = { beat: c.beat, kind: c.kind, at: c.at }), Math.max(0, c.at - now)),
@@ -336,9 +362,8 @@ export class Metronome {
   heardBetween(fromEpoch: number, toEpoch: number): { at: number; kind: ClickKind }[] {
     const s = this.shared.peek();
     const o = performance.timeOrigin;
-    return clicksBetween(timeline(s), s, fromEpoch - o, toEpoch - o, this.delay.peek()).map((c) => ({
-      at: c.at + o,
-      kind: c.kind,
-    }));
+    return clicksBetween(timeline(s), s, fromEpoch - o, toEpoch - o, this.delay.peek())
+      .filter((c) => !this.isCounted(c.at))
+      .map((c) => ({ at: c.at + o, kind: c.kind }));
   }
 }

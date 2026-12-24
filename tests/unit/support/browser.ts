@@ -182,6 +182,8 @@ export class Tab {
   lettingGoMs = 0;
   closedAt = -Infinity;
   userAgent = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0.0.0';
+  /** the whole screen is shared, whose sound the browser goes on playing itself (a tab otherwise, and it does not) */
+  sharesAll = false;
   /** its AudioContext, for a test that needs one (audio.ts) */
   AudioContext: typeof FakeContext | undefined;
   /** cookies are blocked for the site: a page may keep nothing, nor speak with its other tabs (Firefox) */
@@ -270,11 +272,10 @@ export class Tab {
         }
         return new Stream(given);
       },
-      // (a tab with its sound, which the browser no longer plays itself)
       getDisplayMedia: async () =>
         new Stream([
           new Track('video', 'screen', {}, tab),
-          new Track('audio', 'screen', { suppressLocalAudioPlayback: true } as MediaTrackSettings, tab),
+          new Track('audio', 'screen', { suppressLocalAudioPlayback: !tab.sharesAll } as MediaTrackSettings, tab),
         ]),
     });
     this.media = media;

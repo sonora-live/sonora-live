@@ -146,6 +146,65 @@ test('the graphics start again (their driver, a laptop that woke up): the page i
   }
 });
 
+test('the pen and the eraser stop with the button, also when its release was never heard of (a menu took it)', async ({
+  browser,
+}) => {
+  const p = await alone(browser);
+  await open(p);
+  const strokes = () =>
+    p.evaluate(() =>
+      (window as unknown as { sonora: { score: { ink: { value: object[] } } } }).sonora.score.ink.value.map((x) =>
+        JSON.stringify(x),
+      ),
+    );
+  const page = p.getByTestId('score-ink');
+  const box = (await page.boundingBox())!;
+  // (while `gone`: the button is up, and nobody was told)
+  await page.evaluate((el) =>
+    window.addEventListener(
+      'pointermove',
+      (e) => {
+        if (!e.isTrusted || !(window as unknown as { gone?: boolean }).gone) return;
+        e.stopImmediatePropagation();
+        const { clientX, clientY, pointerId, pointerType } = e;
+        const at = { clientX, clientY, pointerId, pointerType, bubbles: true, button: -1, buttons: 0 };
+        el.dispatchEvent(new PointerEvent('pointermove', at));
+      },
+      { capture: true },
+    ),
+  );
+  const hand = (gone: boolean) => p.evaluate((gone) => void Object.assign(window, { gone }), gone);
+  await p.getByTestId('ink-pen').click();
+  for (const y of [60, 90, 120]) {
+    await p.mouse.move(box.x + 60, box.y + y);
+    await p.mouse.down();
+    await p.mouse.move(box.x + 160, box.y + y, { steps: 8 });
+    await p.mouse.up();
+  }
+  await expect.poll(async () => (await strokes()).length).toBe(3);
+  // drawn, and the button let go in the menu: the mouse goes on over the page
+  await p.mouse.move(box.x + 60, box.y + 150);
+  await p.mouse.down();
+  await p.mouse.move(box.x + 100, box.y + 150, { steps: 4 });
+  await hand(true);
+  await p.mouse.move(box.x + 300, box.y + 200, { steps: 20 });
+  await expect.poll(async () => (await strokes()).length).toBe(4);
+  const was = await strokes();
+  await p.mouse.move(box.x + 60, box.y + 240, { steps: 20 });
+  expect(await strokes()).toEqual(was);
+  await p.mouse.up();
+  await hand(false);
+  // wiping one of them, the same
+  await p.getByTestId('ink-eraser').click();
+  await p.mouse.move(box.x + 110, box.y + 40);
+  await p.mouse.down();
+  await p.mouse.move(box.x + 110, box.y + 75, { steps: 4 });
+  await hand(true);
+  await p.mouse.move(box.x + 110, box.y + 200, { steps: 20 });
+  await p.mouse.up();
+  await expect.poll(async () => (await strokes()).length).toBe(3);
+});
+
 test('the internet is gone when a scan is opened: the page says so, and is there at the next try', async ({
   browser,
 }) => {

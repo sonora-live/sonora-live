@@ -102,7 +102,15 @@ export function PianoKeys({ onClose }: { onClose: () => void }) {
   };
   const stop = (note: number) => hub.fromScreen([0x80, note, 64]);
   const pointers = useMemo(() => new KeyPointers(play, stop), []);
-  useEffect(() => () => pointers.allUp(), []);
+  useEffect(() => {
+    // (another window has the release: Alt and Tab with the button down)
+    const up = () => pointers.allUp();
+    window.addEventListener('blur', up);
+    return () => {
+      window.removeEventListener('blur', up);
+      up();
+    };
+  }, []);
 
   // computer keyboard
   useEffect(() => {

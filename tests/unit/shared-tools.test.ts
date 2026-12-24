@@ -61,6 +61,7 @@ vi.mock('../../src/media/clicks.ts', () => ({
     }
     cancel() {
       this.waiting = 0;
+      this.log = this.log.filter((c) => c.at <= performance.now());
     }
     setVolume() {}
     dispose() {}
@@ -1072,32 +1073,68 @@ describe('in time', () => {
     expect(s.backing.shared.value.countIn).toEqual({ bpm: 72, beats: 3 });
   });
 
-  it('with the metronome running already, its next bar is the count-in: one row of clicks, and the track starts on a “one”', async () => {
-    for (const first of ['teacher', 'student'])
-      for (const apart of [0, 130, 700, 1500]) {
-        metronome({ countIn: true, bpm: 100, beats: 4 });
-        const l = new Lesson();
-        const both = [l.join('teacher'), l.join('student')];
-        void l.people.get(first)!.backing.load(track());
-        await wait(1000);
-        h.voices.length = 0;
-        l.people.get('teacher')!.metronome.start();
-        await wait(2400 + apart);
-        both[1].backing.play();
-        await wait(6000);
-        for (const p of both) {
-          // (each bar from the metronome's own start, 2.4 s long: how far from one the track began)
-          const m = p.metronome.shared.peek();
-          const bars = (p.backing.shared.peek().anchor - m.anchor) / 2400;
-          expect(Math.abs(bars - Math.round(bars)) * 2400, `${p.id}, ${apart} ms later`).toBeLessThan(2);
-          expect(trackAt(p)).toBeGreaterThan(0);
+  /** The clicks that `p` hears, of the metronome and of the count-in: when, from the moment their track starts. */
+  const clicksOf = (p: Person, from: number, to: number) => {
+    const { doc } = (p.backing as unknown as { files: { doc: { peek(): { current: { at: number } } } } }).files;
+    const start = doc.peek().current.at;
+    const own = [p.metronome, p.backing].flatMap((x) => Object.values(x as object));
+    return h.voices
+      .filter((v) => own.includes(v))
+      .flatMap((v) => v.log.map(({ kind, at }) => ({ kind, at: Math.round(at - start) + 0 })))
+      .filter((c) => c.at > from && c.at < to)
+      .sort((a, b) => a.at - b.at);
+  };
+
+  // (each side heard the two apart by the way between them, once somebody else had started the metronome)
+  it('with the metronome running already, its next bar is the count-in: one row of clicks, and the track starts on a “one”, for everybody’s ears', async () => {
+    for (const starts of ['teacher', 'student'])
+      for (const plays of ['teacher', 'student'])
+        for (const apart of [0, 130, 700, 1500]) {
+          metronome({ countIn: true, bpm: 100, beats: 4 });
+          const l = new Lesson();
+          const both = [l.join('teacher'), l.join('student')];
+          void both[0].backing.load(track());
+          await wait(1000);
+          l.people.get(starts)!.metronome.start();
+          await wait(3000 + apart);
+          l.people.get(plays)!.backing.play();
+          await wait(7000);
+          for (const p of both) {
+            const what = `${starts}’s metronome, ${plays} presses Play ${apart} ms later, ${p.id} listens`;
+            const heard = clicksOf(p, -2450, 2450);
+            expect(
+              heard.map((c) => c.at),
+              what,
+            ).toEqual([-2400, -1800, -1200, -600, 0, 600, 1200, 1800, 2400]);
+            expect(
+              heard.filter((c) => c.kind === 'bar').map((c) => c.at),
+              what,
+            ).toEqual([-2400, 0, 2400]);
+          }
+          for (const p of both) l.leave(p.id);
         }
-        const clicks = h.voices.map((v) => v.log.map((c) => c.at).sort((a, b) => a - b));
-        expect(clicks.filter((c) => c.length)).toHaveLength(2);
-        for (const c of clicks)
-          for (let i = 1; i < c.length; i++) expect(Math.abs(c[i] - c[i - 1] - 600)).toBeLessThan(2);
-        for (const p of both) l.leave(p.id);
-      }
+  });
+
+  it('the metronome is stopped, or started, during the count-in: that goes on, in one row', async () => {
+    for (const running of [true, false]) {
+      metronome({ countIn: true, bpm: 60, beats: 4 });
+      const l = new Lesson();
+      const [t, s] = [l.join('teacher'), l.join('student')];
+      void t.backing.load(track());
+      await wait(1000);
+      if (running) t.metronome.start();
+      await wait(4600);
+      s.backing.play();
+      await wait(1300);
+      t.metronome.toggle();
+      await wait(9000);
+      for (const p of [t, s])
+        expect(
+          clicksOf(p, -4050, -50).map((c) => c.at),
+          `${p.id}, the metronome ${running ? 'stopped' : 'started'}`,
+        ).toEqual([-4000, -3000, -2000, -1000]);
+      for (const p of [t, s]) l.leave(p.id);
+    }
   });
 
   it('Pause during the count-in stops its clicks', async () => {

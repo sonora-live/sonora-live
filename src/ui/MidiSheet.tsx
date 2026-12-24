@@ -1,4 +1,4 @@
-import { useEffect } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { SOUNDS, type InstrumentSound } from '../midi/synth.ts';
 import {
   Bluetooth,
@@ -175,7 +175,15 @@ export function MidiSheet() {
   const total = piano.total.value;
   const target = hub.target;
   const supported = d.webMidi || d.bluetooth;
-  const recent = performance.now() - hub.lastLocal.value < 1500;
+  // (drawn again when that is over: alone in the room, nothing else would)
+  const [, again] = useState(0);
+  const quiet = hub.lastLocal.value + 1500 - performance.now();
+  const recent = quiet > 0;
+  useEffect(() => {
+    if (!recent) return;
+    const id = setTimeout(() => again((n) => n + 1), quiet + 50);
+    return () => clearTimeout(id);
+  }, [hub.lastLocal.value, recent]);
 
   // tapping MIDI is the intent: ask for access straight away
   useEffect(() => {

@@ -54,8 +54,13 @@ export function useFilesDropped(take: ((files: File[]) => void) | null): void {
       const files = filesOf(e.dataTransfer!);
       if (files.length) take(files);
     };
-    const start = () => (ours = true);
     const end = () => (ours = false);
+    const start = () => {
+      ours = true;
+      // (what was dragged may have left the page, and its end is told to nobody: while something is dragged, the mouse
+      // is not told to move)
+      window.addEventListener('pointermove', end, { once: true });
+    };
     window.addEventListener('dragstart', start);
     window.addEventListener('dragend', end);
     window.addEventListener('dragover', over);
@@ -65,6 +70,7 @@ export function useFilesDropped(take: ((files: File[]) => void) | null): void {
       dragging.value = false;
       window.removeEventListener('dragstart', start);
       window.removeEventListener('dragend', end);
+      window.removeEventListener('pointermove', end);
       window.removeEventListener('dragover', over);
       window.removeEventListener('dragleave', out);
       window.removeEventListener('drop', drop);

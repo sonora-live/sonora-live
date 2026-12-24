@@ -440,6 +440,8 @@ export function ScoreView() {
 
   const move = (e: PointerEvent) => {
     if (hand.now.peek().at === 'idle') return;
+    // lifted already (a menu took the release: Control and a click on a Mac): nothing draws, or wipes, by itself
+    if (!e.buttons) return up(e);
     // every point the pen passed (a fast stroke stays smooth)
     const passed = e.getCoalescedEvents?.() ?? [];
     hand.move(e.pointerId, points(passed.length ? passed : [e]), sheet());
