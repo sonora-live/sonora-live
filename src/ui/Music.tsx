@@ -374,6 +374,7 @@ function MetronomePanel() {
         </label>
         <InTimeWith
           refId={ref}
+          chosen={m.chosen.value}
           active={s.running}
           delay={m.delay.value}
           disabled={!can}

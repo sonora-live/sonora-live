@@ -161,6 +161,8 @@ export class StretchPlayer {
       // already
     }
     void this.node.dropBuffers();
-    spare ??= { ctx: this.ctx, node: this.node };
+    // (one is enough; any other is given back: the browser keeps a worklet for as long as its port is open)
+    if (spare) this.node.port.close();
+    else spare = { ctx: this.ctx, node: this.node };
   }
 }

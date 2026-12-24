@@ -524,6 +524,42 @@ describe('the track and the score reach everyone', () => {
     expect(t.backing.shared.value.ref).toBe('teacher');
   });
 
+  it('is in time with whoever presses Play; the student a teacher chose stays chosen, for each Play of the teacher', async () => {
+    const [t, s] = [w.join('teacher'), w.join('student')];
+    await share(t);
+    for (const [tool, start, stop] of [
+      ['backing', 'play', 'pause'],
+      ['metronome', 'start', 'stop'],
+    ] as const) {
+      const press = async (p: Person, what: string) => {
+        (p[tool] as unknown as Record<string, () => void>)[what]();
+        await wait(500);
+        return s[tool].shared.value.ref;
+      };
+      expect(await press(t, start)).toBe('teacher');
+      t[tool].setReference('student');
+      await wait(500);
+      expect(s[tool].shared.value.ref).toBe('student');
+      await press(t, stop);
+      expect(await press(t, start)).toBe('student');
+      await press(t, stop);
+      // the student starts it: about to play
+      expect(await press(s, start)).toBe('student');
+      await press(s, stop);
+      // chosen before it runs, too
+      t[tool].setReference('teacher');
+      expect(await press(t, start)).toBe('teacher');
+      await press(t, stop);
+      t[tool].setReference('student');
+      expect(await press(t, start)).toBe('student');
+      await press(t, stop);
+    }
+    w.leave('student');
+    await wait(60_000);
+    t.backing.play();
+    expect(t.backing.shared.value.ref).toBe('teacher');
+  });
+
   it('a removal missed during a dropout is learnt after it', async () => {
     const t = w.join('teacher');
     const s = w.join('student');
@@ -1609,6 +1645,29 @@ describe('the score', () => {
       }
     },
   );
+
+  it('Undo while the next one is still on its way here, and written on over there: that can be had back as well', async () => {
+    const { t, s } = await opened();
+    t.score.add(stroke('k', 'teacher'));
+    t.score.close();
+    const undo = h.toasts.at(-1)!.action!;
+    await wait(500);
+    w.fileMs = 20_000;
+    s.score.load(pdf('next'));
+    await wait(1000);
+    s.score.add(stroke('hers', 'student'));
+    await wait(1000);
+    undo.run();
+    await wait(1000);
+    const there = (p: Person) => [p.score.file.value?.name, ...p.score.ink.value.map((k) => k.id)];
+    for (const p of [t, s]) expect(there(p)).toEqual(['etude.pdf', 'k']);
+    w.fileMs = 200;
+    h.toasts.at(-1)!.action!.run();
+    await wait(100);
+    // (asked for once the student's side has said that it has it)
+    await w.sayAgain();
+    for (const p of [t, s]) expect(there(p)).toEqual(['next.pdf', 'hers']);
+  });
 
   it('taken back, it comes to a page of an older version too, which kept nothing and cannot ask', async () => {
     const { t, s } = await opened();

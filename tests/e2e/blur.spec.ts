@@ -1,5 +1,6 @@
 // The blurred background as it is sent, in browsers whose canvas has filters and in those whose has none (Safari). The
-// segmentation is a stand-in that sees nobody: the whole picture is background. (The real one: lesson.spec.ts.)
+// segmentation is a stand-in that sees nobody: the whole picture is background. (The real one: lesson.spec.ts, and the
+// last one here.)
 
 import { expect, test } from '@playwright/test';
 import { closeAll, media } from './media.ts';
@@ -74,3 +75,43 @@ for (const filters of [true, false])
     // it is the room, not an empty picture (Firefox's fake camera shows one plain colour: no edge is left of it)
     expect(Math.abs(sent.light - room.light)).toBeLessThan(25);
   });
+
+test('the camera turned off and on, and the graphics lost for a moment: the real segmentation is started once, and once again', async ({
+  browser,
+}) => {
+  const ctx = await browser.newContext({ permissions: media() });
+  await ctx.addInitScript(() => {
+    localStorage.setItem('sonora.settings.v1', JSON.stringify({ name: 'Clara', blur: true }));
+    // (each segmentation keeps its graphics; those only asked for to see whether there are any are given back at once)
+    const w = window as unknown as { graphics: Set<WebGL2RenderingContext> };
+    w.graphics = new Set();
+    const { getContext } = HTMLCanvasElement.prototype;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...a: [string]) {
+      const g = getContext.apply(this, a);
+      if (a[0] === 'webgl2' && g) w.graphics.add(g as WebGL2RenderingContext);
+      return g;
+    } as typeof getContext;
+  });
+  const p = await ctx.newPage();
+  await p.goto(`/${Q}`);
+  await enter(p);
+  type W = {
+    graphics: Set<WebGL2RenderingContext>;
+    sonora: { media: { blur: { value: string }; setCamOn(on: boolean): Promise<void> } };
+  };
+  const blur = () => p.evaluate(() => (window as unknown as W).sonora.media.blur.value);
+  const working = () =>
+    p.evaluate(() => [...(window as unknown as W).graphics].filter((g) => !g.isContextLost()).length);
+  await expect.poll(blur, { timeout: 30_000 }).not.toBe('starting');
+  test.skip((await blur()) !== 'on', 'no graphics here, or too slow');
+  for (let i = 0; i < 5; i++) {
+    for (const on of [false, true]) await p.evaluate((on) => (window as unknown as W).sonora.media.setCamOn(on), on);
+    await expect.poll(blur).toBe('on');
+  }
+  expect(await working()).toBe(1);
+  await p.evaluate(() => {
+    for (const g of (window as unknown as W).graphics) g.getExtension('WEBGL_lose_context')?.loseContext();
+  });
+  await expect.poll(working, { timeout: 30_000 }).toBe(1);
+  expect(await blur()).toBe('on');
+});

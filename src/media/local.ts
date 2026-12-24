@@ -1051,6 +1051,8 @@ export class LocalMedia {
     if (mic) this.close(mic);
     this.video.peek()?.stop();
     this.mic.value = { is: 'off' };
+    // (lost in this lesson says nothing of the next)
+    this.lastTry = false;
     this.cam.value = { is: 'off' };
     this.sentAudio.value = null;
     this.echo.value = false;

@@ -251,7 +251,8 @@ export function BackingPlayer() {
             </label>
             <InTimeWith
               refId={ref}
-              active={active}
+              chosen={b.chosen.value}
+              active={active && s.playing}
               delay={b.delay.value}
               disabled={!can}
               kind="track"

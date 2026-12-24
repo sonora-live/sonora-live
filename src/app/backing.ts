@@ -35,7 +35,7 @@ import {
   type Timeline,
 } from '../media/backing-core.ts';
 import { newId } from './chat.ts';
-import { oneWay, SoundDelay, wayFrom } from './sync.ts';
+import { oneWay, SoundDelay, startsWith, wayFrom } from './sync.ts';
 import { toast } from './notify.ts';
 import { settings, update } from './settings.ts';
 import { t } from './i18n.ts';
@@ -124,6 +124,8 @@ export class BackingTrack {
   /** a track that came from someone, and is not open yet: whose it is */
   private from: { id: string; name: string } | null = null;
   private readonly later = new SoundDelay();
+  /** who was chosen by hand on this side, for whenever this side starts it ('' or itself: whoever starts it) */
+  readonly chosen = signal('');
 
   /** `tempo`: the metronome everyone sees, for the count-in */
   constructor(
@@ -190,7 +192,7 @@ export class BackingTrack {
       id,
       owner: this.host.selfId(),
       anchor: performance.now(),
-      ref: this.defaultRef(),
+      ref: this.host.selfId(),
     });
     this.files.share();
   }
@@ -214,9 +216,9 @@ export class BackingTrack {
       ? { beats: Math.max(1, Math.min(12, beats)), bpm: clampBpm(bpm) }
       : null;
     const bar = countIn ? (countIn.beats * 60000) / countIn.bpm : 0;
-    // whoever presses Play is about to sing or play along: the others hear the track in time with them (the
-    // selector stays to change it by hand)
-    this.change({ playing: true, pos: from, anchor: this.firstMoment() + bar, ref: this.host.selfId(), countIn });
+    // whoever presses Play is about to sing or play along: the others hear the track in time with them (or with whom
+    // they chose by hand)
+    this.change({ playing: true, pos: from, anchor: this.firstMoment() + bar, ref: this.leader(), countIn });
   }
 
   /** When a start given now begins: in time for everyone, and for this side's own ears (headphones that play late would
@@ -256,9 +258,15 @@ export class BackingTrack {
     this.change({ ...this.here(), loop: cleanLoop(loop, this.duration.peek()) });
   }
 
-  /** Who plays or sings along (the others hear the track in time with them). */
+  /** Who plays or sings along (the others hear the track in time with them): now, and whenever this side starts it. */
   setReference(id: string): void {
-    this.change({ ...this.here(), ref: id });
+    if (!this.canControl) return;
+    this.chosen.value = id;
+    if (this.shared.peek().playing) this.change({ ...this.here(), ref: id });
+  }
+
+  private leader(): string {
+    return startsWith(this.chosen.peek(), this.host.peers(), this.host.selfId());
   }
 
   /** This side's volume (not shared). */
@@ -280,16 +288,6 @@ export class BackingTrack {
     if (!this.shared.peek().id) return;
     // a count-in belongs to the Play that asked for it: what stops or moves the track ends it
     if (this.state.change({ countIn: null, ...patch })) this.reconcile();
-  }
-
-  /** Who plays along until someone presses Play (who then does): someone else (a teacher loads the track their
-   * student sings to). */
-  private defaultRef(): string {
-    const self = this.host.selfId();
-    const other = this.host
-      .peers()
-      .find((p) => p.link === 'connected' && p.info.role === 'player' && !p.info.of && p.id !== self);
-    return other?.id ?? self;
   }
 
   // =========================================================================================== messages

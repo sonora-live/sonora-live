@@ -133,9 +133,14 @@ for (let seed = from; seed < from + sequences; seed++)
       [
         'pick mic',
         (v) => {
+          // (as pickMicrophone() in src/ui/devices.ts: one that cannot be had is not remembered)
           const id = one(['', 'default', 'usb']);
+          const before = v.settings.peek().micId;
           set(v, { micId: id });
-          void v.do((s) => s.media.setMicrophone(id));
+          void v.do(async (s) => {
+            const why = await s.media.setMicrophone(id);
+            if (why && s.media.audio.peek() && v.settings.peek().micId === id) set(v, { micId: before });
+          });
         },
       ],
       [

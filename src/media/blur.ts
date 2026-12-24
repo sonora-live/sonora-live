@@ -91,6 +91,44 @@ function canDraw3d(): boolean {
 /** no frame for this long: not a slow device, but one that slept (a laptop closed for a moment) */
 const SLEPT_MS = 10_000;
 
+/** so many masks in a row that failed: that one will not make any more */
+const FAILURES = 10;
+/** no graphics to start another one on: tried again after this long */
+const AGAIN_MS = 5000;
+
+/** What finds the person in a picture. */
+interface Cutter {
+  seg: Segmenter;
+  /** Its graphics are gone (a laptop that slept, a phone that was in another app, a driver that started again): all it
+   * gives from then on is empty masks, the person blurred with the room. */
+  lost(): boolean;
+}
+
+/**
+ * Those that are over, for the next picture. The library cannot be got rid of: it hangs listeners on the page that keep
+ * all of it (about 40 MB) for as long as the page is open, also once it is closed, and the camera is started anew for
+ * every lesson, turn of a tablet and choice of a camera. This way there are never more than were needed at once: two.
+ */
+const spare: Cutter[] = [];
+
+async function cutter(): Promise<Cutter> {
+  for (let c = spare.pop(); c; c = spare.pop()) if (!c.lost()) return c;
+  if (!canDraw3d()) throw new Error('no WebGL');
+  const Seg = await loadLib();
+  const seg = new Seg({ locateFile: (f) => FILES[f] ?? f });
+  seg.setOptions({ modelSelection: 1, selfieMode: false });
+  await seg.initialize();
+  const gl = graphicsOf(seg);
+  return { seg, lost: () => !!gl?.isContextLost() };
+}
+
+/** The library keeps the canvas it works on to itself, one level down, under a name that says nothing. */
+function graphicsOf(seg: Segmenter): WebGLRenderingContext | WebGL2RenderingContext | null {
+  const inside: unknown[] = Object.values(seg).flatMap((x) => (x && typeof x === 'object' ? Object.values(x) : []));
+  const canvas = inside.find((x) => x instanceof HTMLCanvasElement);
+  return canvas ? (canvas.getContext('webgl2') ?? canvas.getContext('webgl')) : null;
+}
+
 /** A camera with its background blurred: `track` is what to send. */
 export class Blurred {
   readonly track: MediaStreamTrack;
@@ -98,8 +136,11 @@ export class Blurred {
   private canvas = document.createElement('canvas');
   private g: CanvasRenderingContext2D;
   private video = document.createElement('video');
-  private seg: Segmenter | null = null;
   private busy = false;
+  /** masks that failed, in a row */
+  private failures = 0;
+  /** the one at work now gave a mask: it can work here */
+  private works = false;
   private nextSeg = 0;
   /** the latest mask (white where the person is) */
   private mask = document.createElement('canvas');
@@ -125,7 +166,10 @@ export class Blurred {
   /** the device cannot keep up: blur gives up (the caller sends the camera as it is) */
   onTooSlow: (() => void) | null = null;
 
-  private constructor(private source: MediaStreamTrack) {
+  private constructor(
+    private source: MediaStreamTrack,
+    private cut: Cutter,
+  ) {
     const st = source.getSettings();
     this.canvas.width = st.width ?? 1280;
     this.canvas.height = st.height ?? 720;
@@ -142,19 +186,8 @@ export class Blurred {
 
   /** Blur `source` (loads the segmentation the first time). */
   static async create(source: MediaStreamTrack): Promise<Blurred> {
-    if (!canDraw3d()) throw new Error('no WebGL');
-    const Seg = await loadLib();
-    const b = new Blurred(source);
-    const seg = new Seg({ locateFile: (f) => FILES[f] ?? f });
-    b.seg = seg;
-    try {
-      seg.setOptions({ modelSelection: 1, selfieMode: false });
-      seg.onResults((r) => b.keepMask(r.segmentationMask));
-      await seg.initialize();
-    } catch (e) {
-      b.stop();
-      throw e;
-    }
+    const b = new Blurred(source, await cutter());
+    b.cut.seg.onResults((r) => b.keepMask(r.segmentationMask));
     await b.video.play().catch(() => {});
     const fps = Math.min(30, source.getSettings().frameRate ?? 30);
     // a worker's timer: the picture keeps going while the tab is in the background
@@ -189,11 +222,33 @@ export class Blurred {
       this.canvas.width = vw;
       this.canvas.height = vh;
     }
-    if (this.mask.width) this.draw(this.video, this.mask);
-    else this.g.drawImage(this.video, 0, 0, this.canvas.width, this.canvas.height);
+    // (before the first mask it is empty: all is background, and nobody sees the room)
+    this.draw(this.video, this.mask);
     this.pushFrame();
     const now = performance.now();
-    if (!this.busy && this.seg && now >= this.nextSeg) void this.segment(now);
+    if (this.busy || now < this.nextSeg) return;
+    if (this.cut.lost() || this.failures >= FAILURES) void this.renew();
+    else void this.segment(now);
+  }
+
+  /** The one at work will not make masks any more: another one. Until it does, all is background. */
+  private async renew(): Promise<void> {
+    // (it never worked: another one would not either)
+    if (!this.works && !this.cut.lost()) return this.onTooSlow?.();
+    this.busy = true;
+    this.mask.getContext('2d')!.clearRect(0, 0, this.mask.width, this.mask.height);
+    try {
+      const next = await cutter();
+      if (this.stopped) return void spare.push(next);
+      this.cut = next;
+      next.seg.onResults((r) => this.keepMask(r.segmentationMask));
+      this.failures = this.segs = 0;
+      this.works = false;
+    } catch {
+      this.nextSeg = performance.now() + AGAIN_MS;
+    } finally {
+      this.busy = false;
+    }
   }
 
   /** Nothing ran for `gap` ms: did the computer sleep, rather than work? Not if it happens again within a minute. */
@@ -207,6 +262,7 @@ export class Blurred {
   private async segment(started: number): Promise<void> {
     this.busy = true;
     const { looks } = this;
+    let failed = false;
     try {
       const iw = 256;
       const ih = Math.round((iw * this.canvas.height) / this.canvas.width) || 144;
@@ -215,11 +271,14 @@ export class Blurred {
         this.modelIn.height = ih;
       }
       this.modelIn.getContext('2d')!.drawImage(this.video, 0, 0, iw, ih);
-      await this.seg!.send({ image: this.modelIn });
+      await this.cut.seg.send({ image: this.modelIn });
     } catch {
       // a frame lost: the next one comes
+      failed = true;
     } finally {
       this.busy = false;
+      this.failures = failed ? this.failures + 1 : 0;
+      if (this.stopped) this.giveBack();
       const now = performance.now();
       const took = now - started;
       // the page was left, or the computer slept, in the middle of it: that says nothing of the device
@@ -244,6 +303,7 @@ export class Blurred {
 
   /** The newest mask, kept (at its own small size) for the frames until the next one. */
   private keepMask(mask: CanvasImageSource): void {
+    this.works = true;
     const m = mask as { width: number; height: number };
     const w = Math.min(320, m.width || 256);
     const h = Math.round((w * (m.height || 144)) / (m.width || 256));
@@ -311,12 +371,21 @@ export class Blurred {
     if (from !== this.small) sg.drawImage(from, 0, 0, sw, sh);
   }
 
+  /** For the next picture. */
+  private giveBack(): void {
+    const { seg } = this.cut;
+    seg.onResults(() => {});
+    if (this.failures) void seg.close().catch(() => {});
+    else spare.push(this.cut);
+  }
+
   stop(): void {
+    if (this.stopped) return;
     this.stopped = true;
     this.stopTicker?.();
     document.removeEventListener('visibilitychange', this.onLook);
-    void this.seg?.close().catch(() => {});
-    this.seg = null;
+    // (one that is making a mask, once it has)
+    if (!this.busy) this.giveBack();
     this.track.stop();
     this.video.srcObject = null;
   }

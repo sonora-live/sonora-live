@@ -37,6 +37,15 @@ export function soundDelayFrom(peers: PeerView[], selfId: string, ref: string): 
   return Math.max(1, ms);
 }
 
+/** Somebody the music can be in time with (someone whose connection is being repaired has not left). */
+export const playsAlong = (p: PeerView): boolean =>
+  (p.link === 'connected' || p.link === 'reconnecting') && p.info.role === 'player' && !p.info.of;
+
+/** Who a tool will be in time with once this side starts it: whoever starts it is about to play, unless they chose
+ * somebody else by hand (a teacher who starts the track their student sings to), for as long as that one is here. */
+export const startsWith = (chosen: string, peers: PeerView[], selfId: string): string =>
+  peers.some((p) => p.id === chosen && playsAlong(p)) ? chosen : selfId;
+
 /** a change smaller than this is the network's wobble (ms) */
 const STEADY_MS = 12;
 

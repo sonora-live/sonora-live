@@ -34,7 +34,8 @@ interface Open {
 /** a score someone wrote on, as it was when it was closed */
 interface Written {
   score: Open;
-  file: HeldFile;
+  /** null: it was still on its way here (the others have it) */
+  file: HeldFile | null;
   ink: Ink[];
 }
 
@@ -174,7 +175,7 @@ export class Score {
     const { id, name, page, owner } = this.shared.peek();
     const ink = this.ink.peek();
     const file = this.file.peek();
-    return file && file.id === id && ink.length ? { score: { id, name, page, owner }, file, ink } : null;
+    return id && ink.length ? { score: { id, name, page, owner }, file: file?.id === id ? file : null, ink } : null;
   }
 
   /** One tap closes it, and takes everyone's writing with it: whoever did it can take it back for a moment. */
@@ -191,7 +192,8 @@ export class Score {
           // (also when another one was opened since. That may be written on too, by now)
           const before = this.written();
           this.resetInk();
-          this.files.give(file);
+          if (file) this.files.give(file);
+          else this.files.want(score.id);
           this.state.change(score);
           this.files.shareBack();
           this.put(ink);

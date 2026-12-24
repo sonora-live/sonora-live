@@ -1144,13 +1144,13 @@ test('a backing track plays on both sides, in time, with shared speed and key', 
         shared: bk.shared.value,
       };
     });
-  // by default the student plays along: the teacher hears it later
-  const leoId = await b.evaluate(() => (window as unknown as W).sonora.selfId);
-  expect((await state(a)).shared?.ref).toBe(leoId);
-
-  // whoever presses Play plays along: she does, so the track is in time with her, for both
+  // whoever presses Play plays along: she does, so the track is in time with her, for both; and the choice shows it before
+  const [claraId, leoId] = await Promise.all(
+    [a, b].map((p) => p.evaluate(() => (window as unknown as W).sonora.selfId)),
+  );
+  const chosen = a.getByTestId('backing-track').locator('select');
+  await expect(chosen).toHaveValue(claraId);
   await a.getByTestId('track-play').click();
-  const claraId = await a.evaluate(() => (window as unknown as W).sonora.selfId);
   await expect.poll(async () => (await state(b)).shared?.ref).toBe(claraId);
   await expect(playerB.locator('select')).toHaveValue(claraId);
   await expect.poll(async () => (await state(a)).sounding).toBe(true);
@@ -1173,6 +1173,16 @@ test('a backing track plays on both sides, in time, with shared speed and key', 
   await playerB.getByTestId('track-play').click();
   await expect.poll(async () => (await state(a)).shared?.playing).toBe(false);
   await expect.poll(async () => (await state(a)).sounding).toBe(false);
+
+  // she starts it for him to play along: chosen before it plays, and it is so when it does
+  await chosen.selectOption(leoId);
+  await a.getByTestId('track-play').click();
+  await expect.poll(async () => (await state(b)).sounding).toBe(true);
+  expect((await state(b)).shared?.ref).toBe(leoId);
+  await expect(chosen).toHaveValue(leoId);
+  await a.getByTestId('track-play').click();
+  await expect.poll(async () => (await state(b)).sounding).toBe(false);
+  await expect(chosen).toHaveValue(leoId);
   // he presses Play: now it is in time with him
   await playerB.getByTestId('track-play').click();
   await expect.poll(async () => (await state(a)).shared?.ref).toBe(leoId);

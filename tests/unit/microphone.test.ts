@@ -189,6 +189,26 @@ describe('a microphone that was lost', () => {
     expect(media.audioProblem.peek()).toBeNull();
   });
 
+  it('lost in one lesson, and for a moment in the lobby of the next: tried again by itself there', async () => {
+    const { ana, tab } = await alone();
+    const take = () => {
+      tab.mics[0] = { ...LAPTOP, busy: true };
+      ana.page.run(() => tab.open.forEach((t) => t.end()));
+    };
+    take();
+    await pass(10_000);
+    ana.do((s) => s.leave());
+    await pass(1000);
+    void ana.do((s) => {
+      const { micId, camId, videoQuality: quality } = ana.settings.peek();
+      return s.media.start({ mode: s.soundMode.peek(), micId, camId, quality, wantVideo: false });
+    });
+    await pass(500);
+    tab.mics[0] = LAPTOP;
+    await pass(3000);
+    expect(names(ana)).toEqual(['Laptop']);
+  });
+
   it('left in the moment before it is tried again: nothing opens', async () => {
     const { ana, tab } = await alone();
     const [track] = tab.open;

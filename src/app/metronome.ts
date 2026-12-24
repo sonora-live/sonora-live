@@ -20,7 +20,7 @@ import {
 } from '../media/metronome-core.ts';
 import { settings, update } from './settings.ts';
 import { arriving, leaving, SharedState, type Stamp, type ToolHost } from './shared-state.ts';
-import { oneWay, SoundDelay, wayFrom } from './sync.ts';
+import { oneWay, SoundDelay, startsWith, wayFrom } from './sync.ts';
 
 /** a start begins this long after it is given, so it begins everywhere together; or, on headphones that play late,
  * this long after the first moment they can */
@@ -74,6 +74,8 @@ export class Metronome {
   private lastIndex = -Infinity;
   private flashes: ReturnType<typeof setTimeout>[] = [];
   private readonly later = new SoundDelay();
+  /** who was chosen by hand on this side, for whenever this side starts it ('' or itself: whoever starts it) */
+  readonly chosen = signal('');
   private readonly reports = new Reports();
 
   constructor(private host: ToolHost) {
@@ -96,12 +98,12 @@ export class Metronome {
 
   // ============================================================================================ commands
 
-  /** Start it: whoever starts it is the one it is in time with. */
+  /** Start it: whoever starts it is the one it is in time with, or whom they chose. */
   start(): void {
     if (this.shared.peek().running) return;
     const ctx = engine.ensure();
     const anchor = Math.max(performance.now() + LEAD_MS, ctx ? soonest(ctx) + LEAD_LATE_MS : 0);
-    this.change({ running: true, beat: 0, anchor, ref: this.host.selfId() });
+    this.change({ running: true, beat: 0, anchor, ref: this.leader() });
   }
 
   stop(): void {
@@ -142,10 +144,16 @@ export class Metronome {
     this.change({ accent });
   }
 
+  /** Who it is in time with: now, and whenever this side starts it. */
   setReference(id: string): void {
+    if (!this.canControl) return;
+    this.chosen.value = id;
     const s = this.shared.peek();
-    if (s.ref === id) return;
-    this.change({ ref: id });
+    if (s.running && s.ref !== id) this.change({ ref: id });
+  }
+
+  private leader(): string {
+    return startsWith(this.chosen.peek(), this.host.peers(), this.host.selfId());
   }
 
   /** This side's volume (not shared). */

@@ -26,20 +26,37 @@ const element = () => ({
   videoHeight: 360,
 });
 
+/** masks with somebody in them */
+let masks = 0;
 /** how often the segmentation was started */
 let started = 0;
+/** every mask fails */
+let failing = false;
+/** the canvases of the segmenters started: their graphics can go (from then on, as the real one: empty masks) */
+class Canvas {
+  static all: Canvas[] = [];
+  lost = false;
+  constructor() {
+    Canvas.all.push(this);
+  }
+  getContext = () => ({ isContextLost: () => this.lost });
+}
 class Segmentation {
   private done: (r: unknown) => void = () => {};
+  private h: { m?: Canvas } = {};
   setOptions() {}
   onResults(f: (r: unknown) => void) {
     this.done = f;
   }
   async initialize() {
     started++;
+    this.h.m = new Canvas();
   }
   async close() {}
   async send() {
+    if (failing) throw new Error('no mask');
     now += maskMs;
+    if (!this.h.m!.lost) masks++;
     this.done({ segmentationMask: { width: 256, height: 144 } });
   }
 }
@@ -50,6 +67,11 @@ beforeEach(() => {
   page.hidden = false;
   draws = ['2d', 'webgl'];
   started = 0;
+  failing = false;
+  masks = 0;
+  Canvas.all = [];
+  vi.resetModules();
+  vi.stubGlobal('HTMLCanvasElement', Canvas);
   vi.stubGlobal('window', { SelfieSegmentation: Segmentation });
   vi.stubGlobal('document', page);
   vi.stubGlobal('MediaStream', class {});
@@ -65,7 +87,7 @@ async function blurred() {
   const { Blurred } = await import('../../src/media/blur.ts');
   const camera = { getSettings: () => ({ width: 640, height: 360, frameRate: 30 }) };
   const b = await Blurred.create(camera as unknown as MediaStreamTrack);
-  const seen = { gaveUp: 0 };
+  const seen = { gaveUp: 0, stop: () => b.stop() };
   b.onTooSlow = () => seen.gaveUp++;
   await frames(300);
   expect(seen.gaveUp).toBe(0);
@@ -108,6 +130,60 @@ describe('the background stays blurred', () => {
       await frames(300);
       expect(seen.gaveUp, first).toBe(0);
     }
+  });
+});
+
+describe('a camera started again and again, all day', () => {
+  it('two segmenters do, for as many starts (the library keeps each for as long as the page is open)', async () => {
+    let last = await blurred();
+    for (let i = 0; i < 50; i++) {
+      // (the new one is there before the old one stops)
+      const next = await blurred();
+      last.stop();
+      last = next;
+    }
+    expect(started).toBe(2);
+    // blur turned off, and on again
+    last.stop();
+    last.stop();
+    await blurred();
+    await blurred();
+    expect(started).toBe(2);
+  });
+
+  it('whose graphics are gone for a while (the laptop slept): the person is seen again by itself, and it is not used again', async () => {
+    const seen = await blurred();
+    Canvas.all[0].lost = true;
+    draws = ['2d'];
+    await frames(60);
+    masks = 0;
+    await frames(300);
+    expect([masks, started]).toEqual([0, 1]);
+    draws = ['2d', 'webgl'];
+    await frames(300);
+    expect(masks).toBeGreaterThan(20);
+    seen.stop();
+    // gone while no camera was on
+    Canvas.all[1].lost = true;
+    masks = 0;
+    await blurred();
+    expect(masks).toBeGreaterThan(20);
+    expect([started, seen.gaveUp]).toEqual([3, 0]);
+  });
+
+  it('whose masks all fail: another one, once; it does not start for ever', async () => {
+    const seen = await blurred();
+    failing = true;
+    await frames(60);
+    expect(started).toBe(2);
+    await frames(60);
+    expect(seen.gaveUp).toBeGreaterThan(0);
+    expect(started).toBe(2);
+    seen.stop();
+    // (nor are they used again)
+    failing = false;
+    await blurred();
+    expect(started).toBe(3);
   });
 });
 

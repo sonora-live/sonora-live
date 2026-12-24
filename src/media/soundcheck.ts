@@ -93,6 +93,8 @@ async function playAndRecord(ctx: AudioContext, out: AudioNode, stream: MediaStr
     sources.push(s);
   }
   await new Promise((r) => setTimeout(r, RECORD_S * 1000));
+  // (with its listener on, the browser keeps it, and the recording with it)
+  proc.onaudioprocess = null;
   for (const n of [...sources, level, mic, merger, proc, sink]) n.disconnect();
   return { played: ref, recorded: rec };
 }

@@ -4,13 +4,14 @@
 
 import { session } from '../app/session.ts';
 import { settings, update } from '../app/settings.ts';
-import { MAX_NUDGE_MS, NUDGE_STEP_MS } from '../app/sync.ts';
+import { MAX_NUDGE_MS, NUDGE_STEP_MS, playsAlong, startsWith } from '../app/sync.ts';
 import { t } from '../app/i18n.ts';
 
-/** Who the metronome or the track is in time with (`refId`), and a choice of everyone who plays; and how much later that is
- * heard here. Nothing when alone. */
+/** Who the metronome or the track is in time with (`refId`) or, while it does not run, will be once it is started here
+ * (`chosen`); a choice of everyone who plays; and how much later that is heard here. Nothing when alone. */
 export function InTimeWith({
   refId,
+  chosen,
   active,
   delay,
   disabled,
@@ -19,7 +20,8 @@ export function InTimeWith({
   onPick,
 }: {
   refId: string;
-  /** (what does not run is in time with nobody: whoever starts it is chosen, and that is what is shown until then) */
+  chosen: string;
+  /** it runs */
   active: boolean;
   delay: number;
   disabled: boolean;
@@ -30,10 +32,7 @@ export function InTimeWith({
   const self = session.selfId;
   const musicians = [
     { id: self, name: t('Me') },
-    // (someone whose connection is being repaired has not left)
-    ...session.peers.value
-      .filter((p) => (p.link === 'connected' || p.link === 'reconnecting') && p.info.role === 'player')
-      .map((p) => ({ id: p.id, name: p.info.name })),
+    ...session.peers.value.filter(playsAlong).map((p) => ({ id: p.id, name: p.info.name })),
   ];
   if (musicians.length < 2) return null;
   const gone = active && !musicians.some((m) => m.id === refId);
@@ -42,8 +41,8 @@ export function InTimeWith({
       <label class={`${kind}-ctl`} title={title}>
         <span class="lbl">{t('In time with')}</span>
         <select
-          value={!active ? self : gone ? '' : refId}
-          disabled={disabled || !active}
+          value={!active ? startsWith(chosen, session.peers.value, self) : gone ? '' : refId}
+          disabled={disabled}
           onChange={(e) => onPick((e.currentTarget as HTMLSelectElement).value)}
         >
           {gone && <option value="">{t('Someone who left')}</option>}
