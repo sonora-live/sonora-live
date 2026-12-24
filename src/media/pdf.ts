@@ -13,6 +13,9 @@ export interface ScoreDoc {
   /** draw page `page` (0-based) `width` CSS pixels wide into `canvas` (false: something else was drawn there since),
    * with `ratio` pixels for each (unless it is given: as sharp as the screen) */
   render(page: number, canvas: HTMLCanvasElement, width: number, ratio?: number): Promise<boolean>;
+  /** let go of what is kept to draw a page again sooner: it is not shown for now, or the graphics were reset (a decoded
+   * scan lives on the graphics card, and is white from then on) */
+  letGo(): void;
   close(): void;
 }
 
@@ -125,6 +128,15 @@ export async function pdfDoc(open: () => Promise<OpenPdf>): Promise<ScoreDoc> {
     aspects.set(i, v.height / v.width);
     return { p, from };
   };
+  const letGo = () => {
+    const was = pdf;
+    pdf = null;
+    recent = [];
+    void was?.then(
+      (o) => o.close(),
+      () => {},
+    );
+  };
   const { numPages } = (await opened()).pages;
   // the first page only: measuring all those of a large book before showing one takes seconds
   await page(0).catch(async (e) => {
@@ -169,12 +181,10 @@ export async function pdfDoc(open: () => Promise<OpenPdf>): Promise<ScoreDoc> {
       canvas.getContext('2d')!.drawImage(off, 0, 0);
       return true;
     },
+    letGo,
     close() {
       closed = true;
-      void pdf?.then(
-        (o) => o.close(),
-        () => {},
-      );
+      letGo();
     },
   };
 }
@@ -196,6 +206,7 @@ async function openImage(blob: Blob): Promise<ScoreDoc> {
       g.drawImage(bmp, 0, 0, canvas.width, canvas.height);
       return true;
     },
+    letGo: () => {},
     close: () => bmp.close(),
   };
 }

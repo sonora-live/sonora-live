@@ -95,6 +95,8 @@ const SLEPT_MS = 10_000;
 const FAILURES = 10;
 /** no graphics to start another one on: tried again after this long */
 const AGAIN_MS = 5000;
+/** another one for one that worked: not more often than this */
+const RENEW_MS = 60_000;
 
 /** What finds the person in a picture. */
 interface Cutter {
@@ -111,9 +113,11 @@ interface Cutter {
  */
 const spare: Cutter[] = [];
 
+class NoGraphics extends Error {}
+
 async function cutter(): Promise<Cutter> {
   for (let c = spare.pop(); c; c = spare.pop()) if (!c.lost()) return c;
-  if (!canDraw3d()) throw new Error('no WebGL');
+  if (!canDraw3d()) throw new NoGraphics('no WebGL');
   const Seg = await loadLib();
   const seg = new Seg({ locateFile: (f) => FILES[f] ?? f });
   seg.setOptions({ modelSelection: 1, selfieMode: false });
@@ -141,6 +145,8 @@ export class Blurred {
   private failures = 0;
   /** the one at work now gave a mask: it can work here */
   private works = false;
+  /** the last time another one was started: when, and what `looks` was */
+  private renewed = { at: -Infinity, looks: -1 };
   private nextSeg = 0;
   /** the latest mask (white where the person is) */
   private mask = document.createElement('canvas');
@@ -227,16 +233,35 @@ export class Blurred {
     this.pushFrame();
     const now = performance.now();
     if (this.busy || now < this.nextSeg) return;
-    if (this.cut.lost() || this.failures >= FAILURES) void this.renew();
-    else void this.segment(now);
+    if (!this.cut.lost() && this.failures < FAILURES) void this.segment(now);
+    // (it never worked: another one would not either)
+    else if (!this.cut.lost() && !this.works) this.onTooSlow?.();
+    else if (this.mayRenew(now)) void this.renew();
+    // all is background until then
+    else if (this.works) this.clearMask();
+  }
+
+  /**
+   * Another one now? Each costs 40 MB for good (see `spare`). Not while nobody looks: a phone takes the graphics away from
+   * a page in the background, and would again and again. One that was lost before it gave a mask: not before the page has
+   * been left and looked at once more.
+   */
+  private mayRenew(now: number): boolean {
+    if (document.hidden) return false;
+    return this.works ? now - this.renewed.at > RENEW_MS : this.looks !== this.renewed.looks;
+  }
+
+  private clearMask(): void {
+    this.mask.getContext('2d')!.clearRect(0, 0, this.mask.width, this.mask.height);
   }
 
   /** The one at work will not make masks any more: another one. Until it does, all is background. */
   private async renew(): Promise<void> {
-    // (it never worked: another one would not either)
-    if (!this.works && !this.cut.lost()) return this.onTooSlow?.();
     this.busy = true;
-    this.mask.getContext('2d')!.clearRect(0, 0, this.mask.width, this.mask.height);
+    this.clearMask();
+    const { looks } = this;
+    // (starting one may hold the page for a moment, as at the beginning: that is not a slow device)
+    this.started = Infinity;
     try {
       const next = await cutter();
       if (this.stopped) return void spare.push(next);
@@ -244,10 +269,14 @@ export class Blurred {
       next.seg.onResults((r) => this.keepMask(r.segmentationMask));
       this.failures = this.segs = 0;
       this.works = false;
-    } catch {
-      this.nextSeg = performance.now() + AGAIN_MS;
+      this.renewed = { at: performance.now(), looks };
+    } catch (e) {
+      if (e instanceof NoGraphics) this.nextSeg = performance.now() + AGAIN_MS;
+      else this.renewed = { at: performance.now(), looks };
     } finally {
       this.busy = false;
+      this.started = performance.now();
+      this.stalls = [];
     }
   }
 
@@ -303,6 +332,8 @@ export class Blurred {
 
   /** The newest mask, kept (at its own small size) for the frames until the next one. */
   private keepMask(mask: CanvasImageSource): void {
+    // (gone in the middle of it: an empty one)
+    if (this.cut.lost()) return;
     this.works = true;
     const m = mask as { width: number; height: number };
     const w = Math.min(320, m.width || 256);

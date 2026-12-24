@@ -15,7 +15,7 @@
 // Who may change it: musicians. Observers hear it and set their own volume.
 
 import { computed, signal } from '@preact/signals';
-import { keep } from '../media/library.ts';
+import { inPage, keep } from '../media/library.ts';
 import { engine } from '../media/engine.ts';
 import { StretchPlayer } from '../media/stretch.ts';
 import { lengthOf, MAX_TRACK_MINUTES } from '../media/track-length.ts';
@@ -180,13 +180,14 @@ export class BackingTrack {
     }
     engine.ensure();
     const load = ++this.loads;
+    const blob = await inPage(file).catch(() => file);
     // before anyone is sent it
-    if (tooLong(await lengthOf(file))) return sayTooLong();
+    if (tooLong(await lengthOf(blob))) return sayTooLong();
     // another one was chosen meanwhile, or the lesson is over
     if (load !== this.loads || !this.canControl) return;
     const id = newId();
     this.loadedHere = id;
-    this.files.give({ id, name: file.name.slice(0, 120), size: file.size, mime: file.type, blob: file });
+    this.files.give({ id, name: file.name.slice(0, 120), size: file.size, mime: file.type, blob });
     this.state.change({
       ...noTrack(),
       id,

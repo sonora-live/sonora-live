@@ -16,6 +16,7 @@
 // an older version, which cannot ask: introduced()).
 
 import { batch, computed, signal } from '@preact/signals';
+import { inPage } from '../media/library.ts';
 import type { PeerView } from './participants.ts';
 import type { ToolHost } from './shared-state.ts';
 
@@ -90,7 +91,8 @@ export class SharedFile<D> {
   private sent = new Map<string, { id: string; at: number; stop: () => void }>();
   /** a file that arrived before the message about it (a small one can) */
   private early: { file: HeldFile; from: string } | null = null;
-  private closed: { file: HeldFile; timer: ReturnType<typeof setTimeout> } | null = null;
+  /** closed a moment ago, by id: each may be wanted back */
+  private closed = new Map<string, { file: HeldFile; timer: ReturnType<typeof setTimeout> }>();
   /** files that were wanted and no longer are: what still arrives of them is not kept */
   private past = new Set<string>();
 
@@ -130,7 +132,7 @@ export class SharedFile<D> {
     if (idOf(this.state.peek()) === id) return;
     // here before the message about it, or closed a moment ago and wanted back
     const early = this.early?.file.id === id ? this.early : null;
-    const back = this.closed?.file.id === id ? this.closed.file : null;
+    const back = id === null ? undefined : this.closed.get(id)?.file;
     batch(() => {
       this.leave();
       if (id === null) return;
@@ -150,15 +152,21 @@ export class SharedFile<D> {
   /** Leaving the lesson: nothing is kept. */
   clear(): void {
     this.leave();
-    this.dropClosed();
+    for (const id of [...this.closed.keys()]) this.dropClosed(id);
     this.coming.clear();
     this.past.clear();
+  }
+
+  private async load(file: HeldFile): Promise<D> {
+    // (the score is annotated for an hour, saved, and sent to who comes later)
+    file.blob = await inPage(file.blob);
+    return this.tool.open(file);
   }
 
   private open(file: HeldFile): void {
     const opening: FileState<D> = { at: 'opening', file };
     this.state.value = opening;
-    this.tool.open(file).then(
+    this.load(file).then(
       (doc) => {
         // replaced or closed meanwhile
         if (this.state.peek() !== opening) return this.tool.free(doc);
@@ -201,8 +209,9 @@ export class SharedFile<D> {
     if (s.at === 'none') return;
     this.past.add(idOf(s)!);
     if ('file' in s) {
-      this.dropClosed();
-      this.closed = { file: s.file, timer: setTimeout(() => this.dropClosed(), CLOSED_KEPT_MS) };
+      const { file } = s;
+      this.dropClosed(file.id);
+      this.closed.set(file.id, { file, timer: setTimeout(() => this.dropClosed(file.id), CLOSED_KEPT_MS) });
     }
     this.state.value = { at: 'none' };
     if (s.at === 'ready') {
@@ -211,9 +220,9 @@ export class SharedFile<D> {
     }
   }
 
-  private dropClosed(): void {
-    if (this.closed) clearTimeout(this.closed.timer);
-    this.closed = null;
+  private dropClosed(id: string): void {
+    clearTimeout(this.closed.get(id)?.timer);
+    this.closed.delete(id);
   }
 
   // =========================================================================================== asking

@@ -8,6 +8,7 @@ import { engine } from '../media/engine.ts';
 import { FileReceiver, FileSender, type FileHead } from './files.ts';
 import { musicSafe } from '../media/mic-plan.ts';
 import { isMobile } from './platform.ts';
+import { inPage } from '../media/library.ts';
 import { Meter, resumeMeters } from '../media/meter.ts';
 import { MidiHub } from '../midi/hub.ts';
 import { MidiTape } from '../midi/tape.ts';
@@ -461,7 +462,7 @@ export class Session {
     },
   );
   /** chat files chosen while nobody was here, for whoever comes first (`had`: our own devices that have them already) */
-  private waitingFiles: { head: FileHead; file: File; had: Set<string> }[] = [];
+  private waitingFiles: { head: FileHead; file: Blob; had: Set<string> }[] = [];
   /** when each connection opened */
   private connectedAt = new WeakMap<PeerLink, number>();
   /** the connections on which the other side has said who they are */
@@ -2273,10 +2274,17 @@ export class Session {
       ...(company ? {} : { lesson: '' }),
     });
     if (links.length) this.sendChatFile(links, head, file);
-    if (!company || !links.length) this.waitingFiles.push({ head, file, had: new Set(links.map((l) => l.id)) });
+    if (company && links.length) return;
+    const waits = { head, file: file as Blob, had: new Set(links.map((l) => l.id)) };
+    this.waitingFiles.push(waits);
+    // (it may be changed or moved on the disk before they come)
+    inPage(file).then(
+      (b) => (waits.file = b),
+      () => {},
+    );
   }
 
-  private sendChatFile(links: PeerLink[], head: FileHead, file: File): void {
+  private sendChatFile(links: PeerLink[], head: FileHead, file: Blob): void {
     this.chat.updateFile(head.id, { state: 'moving', progress: 0 });
     this.filesOut.send(
       links,

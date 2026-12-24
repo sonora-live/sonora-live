@@ -43,6 +43,16 @@ const sameFile = (a: { name: string; size: number; kind: LibKind }, b: typeof a)
 /** the files opened from here: what is in them is what is kept */
 const own = new WeakSet<Blob>();
 
+/** A file as the page has it itself, whatever happens on the disk. What a browser gives when one is picked is only a
+ * reference to it: once it is exported again by a notation program, moved, or on a stick that was pulled out, it cannot
+ * be read any more (Firefox reads the new one, cut to the old size). */
+export async function inPage(blob: Blob): Promise<Blob> {
+  if (!(blob instanceof File)) return blob;
+  const copy = new Blob([await blob.arrayBuffer()], { type: blob.type });
+  if (own.has(blob)) own.add(copy);
+  return copy;
+}
+
 /** Keep a file. One with the name and size of one kept is its new version (an exported score often has both): it takes
  * its place. */
 export async function keep(kind: LibKind, name: string, blob: Blob): Promise<void> {

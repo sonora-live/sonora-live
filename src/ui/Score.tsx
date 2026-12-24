@@ -135,13 +135,19 @@ const drawnAgain = () => {
   if (shown) shown.drawn++;
 };
 
+function flatCanvas(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.addEventListener('contextrestored', () => (flat = null));
+  return c;
+}
+
 /** One picture of the page with its ink (the recording draws it as the large view, many times a second: it is put
  * together again only when something on it changed). */
 export function scoreFrame(): HTMLCanvasElement | null {
   const [page] = shown?.layers ?? [];
   if (!shown || !page.width || !score.doc.peek()) return null;
   if (flat?.of === shown && flat.drawn === shown.drawn) return flat.canvas;
-  const canvas = flat?.canvas ?? document.createElement('canvas');
+  const canvas = flat?.canvas ?? flatCanvas();
   flat = { canvas, of: shown, drawn: shown.drawn };
   const k = Math.min(1, Math.sqrt(FLAT_PIXELS / (page.width * page.height)));
   canvas.width = Math.round(page.width * k);
@@ -179,6 +185,11 @@ function blank(c: HTMLCanvasElement, w: number, h: number) {
   const g = c.getContext('2d')!;
   g.clearRect(0, 0, pw, ph);
   return { g, pw, ph, ratio };
+}
+
+/** The page is white where nothing is printed: is it there at all? */
+function isGone(c: HTMLCanvasElement): boolean {
+  return c.width > 0 && c.getContext('2d')!.getImageData(0, 0, 1, 1).data[3] === 0;
 }
 
 const NONE = new Set<string>();
@@ -382,10 +393,25 @@ export function ScoreView() {
   useLayoutEffect(() => paint.current.stroke(), [live, seen, width, height]);
 
   useEffect(() => {
-    if (pageCanvas.current && inkCanvas.current && liveCanvas.current)
-      shown = { layers: [pageCanvas.current, inkCanvas.current, liveCanvas.current], drawn: 0 };
+    const layers = [pageCanvas.current!, inkCanvas.current!, liveCanvas.current!];
+    shown = { layers, drawn: 0 };
+    // The graphics were reset (their driver started again, the laptop slept): each canvas comes back empty, and says so.
+    // Safari does not say it: there it is looked at when one comes back to the page.
+    const anew = () => {
+      score.doc.peek()?.letGo();
+      setAgain((n) => n + 1);
+    };
+    const redraw = [anew, () => paint.current.ink(), () => paint.current.stroke()];
+    const look = () => {
+      if (!document.hidden && isGone(layers[0])) for (const f of redraw) f();
+    };
+    layers.forEach((c, i) => c.addEventListener('contextrestored', redraw[i]));
+    document.addEventListener('visibilitychange', look);
     return () => {
       shown = null;
+      document.removeEventListener('visibilitychange', look);
+      // hidden here: the memory is for the others' pictures meanwhile
+      score.doc.peek()?.letGo();
     };
   }, []);
 

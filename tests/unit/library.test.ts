@@ -35,6 +35,16 @@ describe('the library', () => {
     expect([...blobs.values()][0]).toBe(was);
   });
 
+  it('nor when it is opened in a lesson, which keeps the bytes itself', async () => {
+    await lib.keep('score', 'Etude.pdf', pdf('bars 1-8'));
+    const [blobs] = [...db.stores].filter(([k]) => k.endsWith('/blobs')).map(([, m]) => m);
+    const [was] = blobs.values();
+    const f = await lib.inPage((await lib.fetchItem(lib.libraryItems.value[0]))!);
+    expect([await f.text(), f.type]).toEqual(['bars 1-8', 'application/pdf']);
+    await lib.keep('score', 'Etude.pdf', f);
+    expect([...blobs.values()][0]).toBe(was);
+  });
+
   it('opens a score though the disk is full, and nothing can be written', async () => {
     await lib.keep('score', 'Etude.pdf', pdf('bars 1-8'));
     db.full = true;

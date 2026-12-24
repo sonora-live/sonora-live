@@ -4,6 +4,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { App, type Visitor } from './support/app.ts';
+import { OnDisk } from './support/on-disk.ts';
 import { pass } from './support/pages.ts';
 
 afterEach(() => App.over());
@@ -317,6 +318,19 @@ describe('the next student', () => {
     const dan = await next(app, 'Dan', ana);
     await pass(20_000);
     expect.soft(dan.chat.join()).not.toMatch(/new piece|March/);
+  });
+
+  it('gets the file the teacher chose for them, though it was exported again on the teacher’s disk since', async () => {
+    const app = new App();
+    const ana = await app.enter('Ana', '', { roomLimit: 4 });
+    const etude = new OnDisk([new Uint8Array(2000)], 'etude.pdf', { type: 'application/pdf' });
+    ana.do((s) => s.sendFile(etude));
+    await pass(60_000);
+    etude.gone = true;
+    const cleo = await next(app, 'Cleo', ana);
+    await pass(20_000);
+    const file = (v: Visitor) => v.session.chat.messages.peek().find((m) => m.file)?.file;
+    expect([file(cleo)?.state, file(ana)?.state]).toEqual(['done', 'done']);
   });
 
   for (const tablet of ['', ', with a tablet of the teacher’s in the room', ', that tablet reloads meanwhile'])

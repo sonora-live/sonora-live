@@ -47,6 +47,7 @@ import LevelWorker from './level.worker.ts?worker';
 import aecWasmUrl from './aec.wasm?url';
 import { browser } from '../app/platform.ts';
 import type { EngineState, MicChain } from './mic-plan.ts';
+import { startsAgain } from './restart.ts';
 
 /** Chrome's frame path for a track (MediaStreamTrackProcessor / MediaStreamTrackGenerator): processing at the
  * microphone's own pace, with no audio context (and its sound card buffers) in between. */
@@ -175,18 +176,8 @@ class AudioEngine {
       this.trackBus = ctx.createGain();
       this.trackBus.connect(this.out);
       this.voices = ctx.createGain();
-      let was = ctx.state;
-      ctx.addEventListener('statechange', () => {
-        this.follow(ctx.state === 'running');
-        // Stopped by something else (a phone call, another app took the sound, its output was unplugged): start again.
-        // Not while Safari says 'interrupted': the call still has the sound, and asking for it then ends the
-        // interruption with everything on the page left silent. It says 'suspended' or 'running' when it is over.
-        if (was !== 'suspended' && ctx.state === 'suspended')
-          setTimeout(() => {
-            if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
-          }, 300);
-        was = ctx.state;
-      });
+      ctx.addEventListener('statechange', () => this.follow(ctx.state === 'running'));
+      startsAgain(ctx);
       this.follow(ctx.state === 'running');
       if (this.sinkId) void this.setSink(this.sinkId);
     }

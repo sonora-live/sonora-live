@@ -48,6 +48,8 @@ async function everyPageHasNotes(p: Page): Promise<void> {
   for (const page of [1, 2, 3]) {
     await expect(p.getByTestId('score-page')).toHaveText(`${page} of 3`);
     await expect.poll(() => dark(p), { message: `page ${page}`, timeout: 15_000 }).toBeGreaterThan(1);
+    // (nor the negative of one)
+    expect(await dark(p), `page ${page}`).toBeLessThan(20);
     if (page < 3) await p.getByRole('button', { name: 'Next page' }).click();
   }
 }
@@ -74,6 +76,48 @@ test('in a browser some years old too, as on an iPad that stays on the system it
   });
   await open(p);
   await everyPageHasNotes(p);
+});
+
+/** How much is on the page, on the ink over it, and on both as a recording shows them (pixels that are not white, nor
+ * see-through). */
+const onThem = (p: Page) =>
+  p.evaluate(() => {
+    const { recorder } = (window as unknown as { sonora: { recorder: { extraPicture(): HTMLCanvasElement } } }).sonora;
+    const [page, ink] = document.querySelectorAll<HTMLCanvasElement>('.score-page-box canvas');
+    return [page, ink, recorder.extraPicture()].map((c) => {
+      if (!c?.width) return 0;
+      const { data } = c.getContext('2d')!.getImageData(0, 0, c.width, c.height);
+      let n = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i + 3] && data[i + 1] < 160) n++;
+      return n;
+    });
+  });
+
+test('the graphics start again (their driver, a laptop that woke up): the page is not empty, nor is the writing gone', async ({
+  browser,
+}) => {
+  const p = await alone(browser);
+  await open(p);
+  await expect.poll(async () => (await onThem(p))[0], { timeout: 15_000 }).toBeGreaterThan(1000);
+  await p.getByTestId('ink-pen').click();
+  const box = (await p.getByTestId('score-ink').boundingBox())!;
+  await p.mouse.move(box.x + 60, box.y + 60);
+  await p.mouse.down();
+  await p.mouse.move(box.x + 200, box.y + 90, { steps: 8 });
+  await p.mouse.up();
+  await expect.poll(async () => (await onThem(p))[1]).toBeGreaterThan(50);
+  const was = await onThem(p);
+  // (Safari says nothing: seen when one is back on the page)
+  for (const told of [true, false]) {
+    await p.evaluate((told) => {
+      for (const c of document.querySelectorAll<HTMLCanvasElement>('.score-page-box canvas')) {
+        c.getContext('2d')!.reset();
+        if (told) c.dispatchEvent(new Event('contextrestored'));
+      }
+      if (!told) document.dispatchEvent(new Event('visibilitychange'));
+    }, told);
+    await expect.poll(() => onThem(p), { message: told ? 'told' : 'not told', timeout: 10_000 }).toEqual(was);
+  }
 });
 
 test('the internet is gone when a scan is opened: the page says so, and is there at the next try', async ({

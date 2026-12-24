@@ -3,6 +3,7 @@
 // by stand-ins.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { OnDisk } from './support/on-disk.ts';
 
 const h = vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
@@ -106,7 +107,10 @@ vi.mock('../../src/media/track-length.ts', () => ({
   MAX_TRACK_MINUTES: 15,
   lengthOf: async (b: Blob) => h.lengths.get((await b.text()).split('|')[0]) ?? null,
 }));
-vi.mock('../../src/media/library.ts', () => ({ keep: async (_: string, name: string) => void h.kept.push(name) }));
+vi.mock('../../src/media/library.ts', async (original) => ({
+  ...(await original<typeof import('../../src/media/library.ts')>()),
+  keep: async (_: string, name: string) => void h.kept.push(name),
+}));
 vi.mock('../../src/media/pdf.ts', () => ({
   isPdf: () => true,
   isImage: () => false,
@@ -391,6 +395,28 @@ describe('the track and the score reach everyone', () => {
     s = w.join('student');
     await wait(1000);
     expect(has(s)).toEqual(both);
+  });
+
+  it('to a student who joins after the files were exported again on the teacher’s disk, or the stick was pulled out', async () => {
+    const t = w.join('teacher');
+    const files = [track(), pdf()].map((f) => new OnDisk([f], f.name, { type: f.type }));
+    void t.backing.load(files[0]);
+    t.score.load(files[1]);
+    await wait(400);
+    for (const f of files) f.gone = true;
+    const s = w.join('student');
+    await wait(1000);
+    expect(has(s)).toEqual(both);
+    expect([s.backing.duration.value, s.score.doc.value?.pages]).toEqual([240, 10]);
+    // and it can still be saved with what was written on it, also after it was closed and had back
+    s.score.add(stroke('k', 'student'));
+    await wait(50);
+    t.score.close();
+    await wait(1000);
+    h.toasts.at(-1)!.action!.run();
+    await wait(1000);
+    expect(t.score.doc.value).not.toBeNull();
+    expect(await t.score.file.value!.blob.text()).toMatch(/^etude/);
   });
 
   it('to a student whose page is a day old and cannot ask, from one of those who have them', async () => {
@@ -1667,6 +1693,31 @@ describe('the score', () => {
     // (asked for once the student's side has said that it has it)
     await w.sayAgain();
     for (const p of [t, s]) expect(there(p)).toEqual(['next.pdf', 'hers']);
+  });
+
+  it('Undo of one that never got here, after the student who has it closed another one too: it still comes', async () => {
+    const { t, s } = await opened();
+    w.fileMs = 20_000;
+    s.score.load(pdf('hers'));
+    await wait(1000);
+    s.score.add(stroke('k', 'student'));
+    await wait(1000);
+    w.fileMs = 200;
+    t.score.load(pdf('other'));
+    const undo = h.toasts.at(-1)!.action!;
+    await wait(1000);
+    expect(s.score.file.value?.name).toBe('other.pdf');
+    s.score.close();
+    await wait(1000);
+    undo.run();
+    await wait(100);
+    await w.sayAgain();
+    await wait(1000);
+    for (const p of [t, s]) {
+      expect(p.score.file.value?.name).toBe('hers.pdf');
+      expect(p.score.doc.value).not.toBeNull();
+      expect(p.score.ink.value.map((k) => k.id)).toEqual(['k']);
+    }
   });
 
   it('taken back, it comes to a page of an older version too, which kept nothing and cannot ask', async () => {

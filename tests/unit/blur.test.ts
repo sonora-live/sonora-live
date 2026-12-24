@@ -10,8 +10,9 @@ vi.mock('../../src/media/ticker.ts', () => ({
 }));
 
 let now = 0;
-/** how long the page is held by one mask, ms */
+/** how long the page is held by one mask, ms; by the first one of a segmenter, longer by this */
 let maskMs = 0;
+let firstMs = 0;
 const page = Object.assign(new EventTarget(), { hidden: false, createElement: () => element() });
 /** what this browser's canvas can be drawn with */
 let draws = ['2d', 'webgl'];
@@ -32,6 +33,8 @@ let masks = 0;
 let started = 0;
 /** every mask fails */
 let failing = false;
+/** the graphics are taken away again with the first mask of each */
+let taken = false;
 /** the canvases of the segmenters started: their graphics can go (from then on, as the real one: empty masks) */
 class Canvas {
   static all: Canvas[] = [];
@@ -44,6 +47,7 @@ class Canvas {
 class Segmentation {
   private done: (r: unknown) => void = () => {};
   private h: { m?: Canvas } = {};
+  private first = true;
   setOptions() {}
   onResults(f: (r: unknown) => void) {
     this.done = f;
@@ -55,7 +59,9 @@ class Segmentation {
   async close() {}
   async send() {
     if (failing) throw new Error('no mask');
-    now += maskMs;
+    now += maskMs + (this.first ? firstMs : 0);
+    this.first = false;
+    if (taken) this.h.m!.lost = true;
     if (!this.h.m!.lost) masks++;
     this.done({ segmentationMask: { width: 256, height: 144 } });
   }
@@ -64,6 +70,8 @@ class Segmentation {
 beforeEach(() => {
   now = 1000;
   maskMs = 10;
+  firstMs = 0;
+  taken = false;
   page.hidden = false;
   draws = ['2d', 'webgl'];
   started = 0;
@@ -169,6 +177,45 @@ describe('a camera started again and again, all day', () => {
     await blurred();
     expect(masks).toBeGreaterThan(20);
     expect([started, seen.gaveUp]).toEqual([3, 0]);
+  });
+
+  it('whose graphics a phone takes away for as long as one looks at another app: not one after another', async () => {
+    const seen = await blurred();
+    look(true);
+    Canvas.all[0].lost = true;
+    taken = true;
+    await frames(3000);
+    expect(started).toBe(1);
+    // back, and they are gone again at once, for whatever reason
+    look(false);
+    await frames(3000);
+    expect(started).toBe(2);
+    // the app looked at again, and all is well
+    taken = false;
+    look(true);
+    look(false);
+    masks = 0;
+    await frames(300);
+    expect(masks).toBeGreaterThan(20);
+    expect([started, seen.gaveUp]).toEqual([3, 0]);
+  });
+
+  it('that work for a moment and are gone again: one a minute at most', async () => {
+    const seen = await blurred();
+    for (let i = 0; i < 180; i++) {
+      Canvas.all.at(-1)!.lost = true;
+      await frames(30);
+    }
+    expect(started).toBeLessThanOrEqual(5);
+    expect(seen.gaveUp).toBe(0);
+  });
+
+  it('on a computer slow to start, whose graphics are gone once: it is given the time it had at the beginning', async () => {
+    firstMs = 2500;
+    const seen = await blurred();
+    Canvas.all[0].lost = true;
+    await frames(600);
+    expect([started, seen.gaveUp]).toEqual([2, 0]);
   });
 
   it('whose masks all fail: another one, once; it does not start for ever', async () => {

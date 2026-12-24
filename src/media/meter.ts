@@ -3,6 +3,7 @@
 // clip while the other is empty, and then the sound is on one side only (src/media/sides.ts).
 
 import { signal } from '@preact/signals';
+import { startsAgain } from './restart.ts';
 import { Sides } from './sides.ts';
 
 let ctx: AudioContext | null = null;
@@ -14,6 +15,7 @@ export function meterContext(): AudioContext | null {
     window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AC) return null;
   ctx = new AC();
+  startsAgain(ctx);
   return ctx;
 }
 

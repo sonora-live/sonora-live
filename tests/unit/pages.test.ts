@@ -183,6 +183,32 @@ describe('the page on the screen', () => {
     expect(told.at(-1)).toBe('close');
   });
 
+  it('after the graphics were reset it is drawn from the file again (a scan kept on the graphics card is white by then)', async () => {
+    const { pdf, draws } = book([[100, 140]]);
+    const told: string[] = [];
+    const doc = await pdfDoc(async () => {
+      told.push('open');
+      return { pages: pdf, lacks: () => undefined, close: () => void told.push('close') };
+    });
+    const c = canvas();
+    const show = async () => {
+      const shown = doc.render(0, c, 300);
+      await later();
+      draws.at(-1)!.end();
+      return shown;
+    };
+    await show();
+    await show();
+    expect(told).toEqual(['open']);
+    doc.letGo();
+    doc.letGo();
+    expect(await show()).toBe(true);
+    expect([...told].sort()).toEqual(['close', 'open', 'open']);
+    doc.close();
+    await later();
+    expect([...told].sort()).toEqual(['close', 'close', 'open', 'open']);
+  });
+
   it('is as sharp as the screen, until that is more than a browser draws', () => {
     expect(pixelRatio(800, 1100, 2, 16e6)).toBe(2);
     expect(pixelRatio(800, 1100, 4, 16e6)).toBe(3);
