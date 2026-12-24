@@ -245,7 +245,7 @@ export class Session {
   /** the backing track everyone plays in time (src/app/backing.ts) */
   readonly backing = new BackingTrack(this.toolHost, () => this.metronome);
   /** the shared metronome (src/app/metronome.ts) */
-  readonly metronome = new Metronome(this.toolHost);
+  readonly metronome = new Metronome(this.toolHost, this.backing);
   /** the shared score with everyone's ink (src/app/score.ts) */
   readonly score = new Score({
     ...this.toolHost,

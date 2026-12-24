@@ -14,13 +14,13 @@
 //
 // Who may change it: musicians. Observers hear it and set their own volume.
 
-import { computed, signal } from '@preact/signals';
+import { computed, signal, type ReadonlySignal } from '@preact/signals';
 import { keep } from '../media/library.ts';
 import { engine } from '../media/engine.ts';
 import { StretchPlayer } from '../media/stretch.ts';
 import { lengthOf, MAX_TRACK_MINUTES } from '../media/track-length.ts';
 import { ClickVoice } from '../media/clicks.ts';
-import { ctxTimeAt } from '../media/clock.ts';
+import { ctxTimeAt, soonest } from '../media/clock.ts';
 import { clampBpm } from '../media/metronome-core.ts';
 import {
   cleanLoop,
@@ -114,6 +114,9 @@ export class BackingTrack {
   readonly sounding = signal(false);
   /** this side hears the track this much after the reference (ms) */
   readonly delay;
+  /** While it plays: who everybody hears it in time with, and how much later here (null: it is not open here). Whatever
+   * else keeps the beat meanwhile goes with it. */
+  readonly lead: ReadonlySignal<{ ref: string; delay: number | null } | null>;
 
   /** which change of the transport the player was last given ('': none) */
   private planned = '';
@@ -133,7 +136,7 @@ export class BackingTrack {
   /** `metronome`: the one everyone sees, for the count-in */
   constructor(
     private host: BackingHost,
-    private metronome: () => Pick<Metronome, 'shared' | 'barAfter' | 'follows' | 'leaveOut'>,
+    private metronome: () => Pick<Metronome, 'shared' | 'barAfter' | 'leaveOut'>,
   ) {
     this.state = new SharedState<Transport>(host, {
       name: 'bt',
@@ -163,6 +166,10 @@ export class BackingTrack {
     });
     this.shared = this.state.now;
     this.delay = this.later.ms;
+    this.lead = computed(() => {
+      const { playing, ref } = this.shared.value;
+      return playing ? { ref, delay: this.files.doc.value ? this.delay.value : null } : null;
+    });
     this.track = this.files.file;
     this.incoming = this.files.incoming;
     this.failed = this.files.failed;
@@ -235,15 +242,11 @@ export class BackingTrack {
     const bar = countIn ? (countIn.beats * 60000) / countIn.bpm : 0;
     // whoever presses Play is about to sing or play along: the others hear the track in time with them (or with whom
     // they chose by hand)
-    const ref = this.leader();
-    let anchor = this.firstMoment() + bar;
-    if (countIn) {
-      this.metronome().follows(ref);
-      const one = this.metronome().barAfter(anchor);
-      // (twelve very slow beats: not further ahead than a message can say)
-      if (one !== null && one < performance.now() + MAX_LEAD_MS) anchor = one;
-    }
-    this.change({ playing: true, pos: from, anchor, ref, countIn });
+    const first = this.firstMoment() + bar;
+    const one = countIn && this.metronome().barAfter(first);
+    // (twelve very slow beats: not further ahead than a message can say)
+    const anchor = one && one < performance.now() + MAX_LEAD_MS ? one : first;
+    this.change({ playing: true, pos: from, anchor, ref: this.leader(), countIn });
   }
 
   /** When a start given now begins: in time for everyone, and for this side's own ears (headphones that play late would
@@ -574,10 +577,11 @@ export class BackingTrack {
     this.clicks.setVolume(v * v);
     const beat = 60000 / c.bpm;
     this.metronome().leaveOut(at - c.beats * beat, at);
-    const now = performance.now();
+    // (what the audio thread has made is on its way to the ears, and not given again)
+    const from = soonest(ctx);
     for (let k = c.beats; k >= 1; k--) {
       const when = at - k * beat;
-      if (when < now) continue;
+      if (when < from) continue;
       this.clicks.play(k === c.beats ? 'bar' : 'beat', ctxTimeAt(ctx, when));
     }
   }

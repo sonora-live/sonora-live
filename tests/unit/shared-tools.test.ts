@@ -244,15 +244,16 @@ class Lesson {
       this.later(id, p, () => on && p[kind].receiving(id, meta));
       return stop;
     };
+    const backing = new BackingTrack({ ...host, sendFile: sendFile('backing') }, () => me.metronome);
     const me: Person = {
       id,
       role,
       of,
       chat,
-      backing: new BackingTrack({ ...host, sendFile: sendFile('backing') }, () => me.metronome),
+      backing,
       score: new Score({ ...host, sendFile: sendFile('score') }),
       video: new SharedVideo(host),
-      metronome: new Metronome(host),
+      metronome: new Metronome(host, backing),
     };
     this.people.set(id, me);
     for (const p of this.others(id)) this.connected(id, p.id);
@@ -1113,6 +1114,85 @@ describe('in time', () => {
           }
           for (const p of both) l.leave(p.id);
         }
+  });
+
+  /** How far `p` hears the metronome's clicks of the last two seconds from the beats of the track, which began on one of
+   * them (ms, the farthest). */
+  const besideTheTrack = (p: Person, beat = 600) => {
+    const { doc } = (p.backing as unknown as { files: { doc: { peek(): { positionAt(t: number): number } } } }).files;
+    const own = Object.values(p.metronome);
+    const late = h.voices
+      .filter((v) => own.includes(v))
+      .flatMap((v) => v.log.filter((c) => c.at > performance.now() - 2000 && c.at <= performance.now()))
+      .map((c) => {
+        const at = doc.peek().positionAt(c.at) * 1000;
+        return Math.round(at - Math.round(at / beat) * beat) + 0;
+      });
+    expect(late.length).toBeGreaterThan(2);
+    return late.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a));
+  };
+
+  // (the metronome had its own answer to “in time with whom”, and kept it)
+  it('another one is chosen under “In time with”, of the track or of the metronome: both go with them, for everybody’s ears', async () => {
+    for (const starts of ['teacher', 'student'])
+      for (const tool of ['backing', 'metronome'] as const)
+        for (const by of ['teacher', 'student']) {
+          metronome({ countIn: true, bpm: 100, beats: 4 });
+          const l = new Lesson();
+          const both = [l.join('teacher'), l.join('student')];
+          void both[0].backing.load(track());
+          await wait(1000);
+          l.people.get(starts)!.metronome.start();
+          await wait(3000);
+          both[0].backing.play();
+          await wait(9000);
+          const ears = () => both.map((p) => besideTheTrack(p));
+          expect(ears()).toEqual([0, 0]);
+          for (const who of ['student', 'teacher', 'student']) {
+            l.people.get(by)![tool].setReference(who);
+            await wait(6000);
+            const what = `${starts}’s metronome; ${by} chooses the ${who} under the ${tool}`;
+            for (const ms of ears()) expect(Math.abs(ms), what).toBeLessThan(3);
+            expect(
+              both.flatMap((p) => [p.backing.lead.peek()?.ref, p.metronome.ref.peek()]),
+              what,
+            ).toEqual([who, who, who, who]);
+          }
+          for (const p of both) l.leave(p.id);
+        }
+  });
+
+  it('“Ready? Go!”: both press Play at once, with the metronome of one of them running, or just stopped by the other', async () => {
+    for (const starts of ['teacher', 'student'])
+      for (const apart of [0, 5, 20, 60]) {
+        metronome({ countIn: true, bpm: 100, beats: 4 });
+        const l = new Lesson();
+        l.way = 25;
+        const both = [l.join('teacher'), l.join('student')];
+        void both[0].backing.load(track());
+        await wait(1000);
+        l.people.get(starts)!.metronome.start();
+        await wait(3000);
+        both[0].backing.toggle();
+        await wait(apart);
+        both[1].backing.toggle();
+        await wait(9000);
+        for (const p of both)
+          expect(Math.abs(besideTheTrack(p)), `${starts}’s metronome, ${apart} ms apart`).toBeLessThan(3);
+        // Play by one, and the metronome stopped by the other in the same moment: both are as meant
+        for (const [one, other] of [both, [...both].reverse()]) {
+          one.backing.pause();
+          one.metronome.start();
+          await wait(3000);
+          one.backing.play();
+          await wait(apart);
+          other.metronome.stop();
+          await wait(9000);
+          for (const p of both)
+            expect([p.backing.shared.peek().playing, p.metronome.shared.peek().running]).toEqual([true, false]);
+        }
+        for (const p of both) l.leave(p.id);
+      }
   });
 
   it('the metronome is stopped, or started, during the count-in: that goes on, in one row', async () => {

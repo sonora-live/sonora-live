@@ -75,6 +75,8 @@ The transport itself (track, metronome, video, page of the score) is one small v
 newest version winning: [`SharedState`](../src/app/shared-state.ts). It never is "loading" or "asked for".
 Two people press at the same moment (Play, or the next page at the last bar): what the other has just pressed is
 remembered for a moment, press by press (`pressedAsWell()`), so that a button that changed under the finger does not undo it.
+Who the music is in time with has one answer: while a track plays, the metronome's is the track's (`lead` in
+[`backing.ts`](../src/app/backing.ts), `ref` in [`metronome.ts`](../src/app/metronome.ts)), derived and never copied.
 
 ## MIDI
 

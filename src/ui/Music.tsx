@@ -254,7 +254,7 @@ function MetronomePanel() {
   const vol = settings.value.metronome.volume;
   const taps = useRef<number[]>([]);
   const [draft, setDraft] = useState<string | null>(null);
-  const ref = s.ref || self;
+  const ref = m.ref.value || self;
   const tap = () => {
     const now = performance.now();
     taps.current = [...taps.current, now].slice(-6);
