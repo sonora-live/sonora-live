@@ -82,6 +82,11 @@ export class SharedFile<D> {
     const s = this.state.value;
     return s.at === 'failed' ? s.file.id : null;
   });
+  /** the file that is still on its way here, or being opened (its id): the others are told */
+  readonly awaited = computed(() => {
+    const s = this.state.value;
+    return s.at === 'wanted' || s.at === 'arriving' || s.at === 'opening' ? idOf(s) : null;
+  });
   /** it could not be opened: why (null: nothing of the kind) */
   readonly failed = computed(() => {
     const s = this.state.value;

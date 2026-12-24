@@ -60,20 +60,27 @@ export interface OpenMic {
 }
 
 /**
+ * The system gives nothing of what is open: a call or another app has it, a key mutes it, or an iPhone stops the camera
+ * of a page nobody looks at. `away`: at once, while the page is out of sight: the others are shown that it is off.
+ * `here`: it has lasted, with the page in view: said on this screen as well.
+ */
+export type Silence = 'no' | 'away' | 'here';
+
+/**
  * `was`: what is in use until the new one opens (its track may be stopped already: other processing needs that).
- * `silent`: the system has silenced it, for longer than a moment. `again`: tried once more by itself, very soon. `gone`:
+ * `again`: tried once more by itself, very soon. `gone`:
  * the one chosen is not plugged in (`why` is then what is wrong with the one in its place).
  */
 export type MicState =
   | { is: 'off' }
   | { is: 'opening'; was: OpenMic | null }
-  | { is: 'open'; mic: OpenMic; silent: boolean }
+  | { is: 'open'; mic: OpenMic; silent: Silence }
   | { is: 'lost'; why: MediaProblem; gone: boolean; again: boolean };
 
 export type CamState =
   | { is: 'off' }
   | { is: 'opening'; was: MediaStreamTrack | null }
-  | { is: 'open'; track: MediaStreamTrack }
+  | { is: 'open'; track: MediaStreamTrack; silent: Silence }
   | { is: 'lost'; why: MediaProblem };
 
 /** The second picture this side sends. */
@@ -162,8 +169,11 @@ export class LocalMedia {
     const m = this.mic.value;
     return m.is === 'lost' && !m.again ? m.why : null;
   });
-  /** it is open, and the system gives nothing of it */
-  readonly micSilent = computed(() => this.mic.value.is === 'open' && this.mic.value.silent);
+  /** it is open, and the system gives nothing of it: said on this screen */
+  readonly micSilent = computed(() => this.mic.value.is === 'open' && this.mic.value.silent === 'here');
+  /** the same, and also while nobody looks at this page: what the others are shown */
+  readonly micHeld = computed(() => this.mic.value.is === 'open' && this.mic.value.silent !== 'no');
+  readonly camHeld = computed(() => this.cam.value.is === 'open' && this.cam.value.silent !== 'no');
 
   /** the camera itself (what is sent may have its background blurred: sentVideo) */
   readonly video = computed<MediaStreamTrack | null>(() => {
@@ -237,7 +247,7 @@ export class LocalMedia {
   /** the microphone is not tried again by itself after this attempt: it was already, or someone asked and waits for
    * the answer */
   private lastTry = false;
-  private silenceTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly silenceTimers: { mic?: ReturnType<typeof setTimeout>; cam?: ReturnType<typeof setTimeout> } = {};
   /** who listens to the microphone beside the lesson (the tuner), and the copy each has now */
   private readonly listeners = new Map<(track: MediaStreamTrack | null) => void, MediaStreamTrack | null>();
   private busy = Promise.resolve();
@@ -372,7 +382,7 @@ export class LocalMedia {
       // Other processing: close the microphone first. While it is open, a browser may hand the new request the
       // same capture, with the old processing (no echo cancelling), and phones capture once at a time. One that the
       // system has silenced would be handed out silent again, too.
-      if (cur && (other || (now.is === 'open' && now.silent))) this.close(cur);
+      if (cur && (other || (now.is === 'open' && now.silent !== 'no'))) this.close(cur);
       return this.open(cur);
     });
   }
@@ -390,8 +400,8 @@ export class LocalMedia {
     if ('why' in next && was?.track.readyState === 'live') {
       this.micId = was.id;
       this.lastTry = false;
-      this.mic.value = { is: 'open', mic: was, silent: false };
-      this.lookSilent();
+      this.mic.value = { is: 'open', mic: was, silent: 'no' };
+      this.lookSilent('mic');
       // (someone may have begun to listen meanwhile: the tuner)
       this.handOut();
       return next.why;
@@ -462,10 +472,10 @@ export class LocalMedia {
       if (this.flapping('mic')) this.setMic({ why: 'busy', gone: false }, true);
       else void this.settle();
     });
-    for (const e of ['mute', 'unmute']) m.track.addEventListener(e, () => this.lookSilent());
+    for (const e of ['mute', 'unmute']) m.track.addEventListener(e, () => this.lookSilent('mic'));
     this.takeBack();
-    this.mic.value = { is: 'open', mic: m, silent: false };
-    this.lookSilent();
+    this.mic.value = { is: 'open', mic: m, silent: 'no' };
+    this.lookSilent('mic');
     this.handOut();
     this.emitAudio();
     if (old && old !== m) old.track.stop();
@@ -487,24 +497,22 @@ export class LocalMedia {
     await this.setMicrophone(this.micId);
   }
 
-  /** Has the system silenced the microphone (a call, another app, a mute key)? The browser knows (`muted`); it is said
-   * once it has lasted, with the page in view: phones do it for moments, and whenever the page is not. */
-  private lookSilent(): void {
-    if (this.silenceTimer) clearTimeout(this.silenceTimer);
-    this.silenceTimer = null;
-    const now = this.mic.peek();
+  /** Does the system give nothing of the microphone, or of the camera (`Silence`)? The browser knows (`muted`). With the
+   * page in view it is so once it has lasted: phones do it for moments. */
+  private lookSilent(what: 'mic' | 'cam'): void {
+    clearTimeout(this.silenceTimers[what]);
+    const now = this[what].peek();
     if (now.is !== 'open') return;
-    if (!now.mic.track.muted) {
-      if (now.silent) this.mic.value = { ...now, silent: false };
-      return;
-    }
-    if (now.silent || document.hidden) return;
-    this.silenceTimer = setTimeout(() => {
-      this.silenceTimer = null;
-      const still = this.mic.peek();
-      if (still.is === 'open' && still.mic === now.mic && still.mic.track.muted && !document.hidden)
-        this.mic.value = { ...still, silent: true };
-    }, SILENT_MS);
+    const track = 'mic' in now ? now.mic.track : now.track;
+    const is = (silent: Silence) => {
+      const [mic, cam] = [this.mic.peek(), this.cam.peek()];
+      if (what === 'mic' && mic.is === 'open' && mic.silent !== silent) this.mic.value = { ...mic, silent };
+      if (what === 'cam' && cam.is === 'open' && cam.silent !== silent) this.cam.value = { ...cam, silent };
+    };
+    if (!track.muted) is('no');
+    else if (now.silent === 'here') return;
+    else if (document.hidden) is('away');
+    else this.silenceTimers[what] = setTimeout(() => track.muted && !document.hidden && is('here'), SILENT_MS);
   }
 
   /**
@@ -691,7 +699,8 @@ export class LocalMedia {
   private watchDevices(): void {
     if (typeof navigator === 'undefined' || typeof document === 'undefined') return;
     const again = () => {
-      this.lookSilent();
+      this.lookSilent('mic');
+      this.lookSilent('cam');
       if (document.hidden) return;
       this.retryLost('mic', ['none', 'busy', 'system', 'other']);
       this.retryLost('cam', ['none', 'busy', 'system', 'other']);
@@ -789,7 +798,9 @@ export class LocalMedia {
       if (this.flapping('cam')) this.setCam('busy');
       else void this.reopenCamera();
     });
-    this.cam.value = { is: 'open', track: c };
+    for (const e of ['mute', 'unmute']) c.addEventListener(e, () => this.lookSilent('cam'));
+    this.cam.value = { is: 'open', track: c, silent: 'no' };
+    this.lookSilent('cam');
     const { deviceId, facingMode } = c.getSettings();
     this.lastCamId = deviceId;
     // the front one or the back one, as the camera says (it may have been chosen by its name)

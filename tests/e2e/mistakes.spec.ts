@@ -65,6 +65,27 @@ test('waiting alone: the wrong file is taken out again; what waits is not lost b
   await expect(chat.getByRole('button', { name: 'Do not send it' })).toHaveCount(0);
 });
 
+test('the teacher writes what to practise and leaves first: Leave says that the chat goes with it, before it is gone', async ({
+  browser,
+}) => {
+  const a = await person(browser, 'Clara', 'teacher');
+  await enter(a);
+  const b = await person(browser, 'Leo', 'student', await codeOf(a));
+  await enter(b);
+  await connected(a, 1);
+  await a.getByPlaceholder('Message').fill('For next week: bars 12 to 30');
+  await a.keyboard.press('Enter');
+  await expect(b.locator('.chat-list')).toContainText('bars 12 to 30');
+  await a.getByTestId('btn-leave').click();
+  await expect(a.getByTestId('confirm-leave')).not.toContainText('The chat and its files');
+  await a.getByTestId('confirm-leave').click();
+  await expect(b.getByTestId('waiting')).toBeVisible();
+  await b.getByTestId('btn-leave').click();
+  await expect(b.getByTestId('confirm-leave')).toContainText('The chat and its files are gone once you leave');
+  await b.getByTestId('confirm-leave').click();
+  await expect(b.getByTestId('room')).toHaveCount(0);
+});
+
 test('the wrong picture, which one’s own tablet has already: it can still be stopped', async ({ browser }) => {
   const a = await person(browser, 'Clara', 'teacher');
   await enter(a);

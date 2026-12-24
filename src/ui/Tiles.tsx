@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { AudioWaveform, Copy, MicOff, MonitorUp, Piano, QrCode, Share2, Smartphone, SwitchCamera } from 'lucide-preact';
+import {
+  AudioWaveform,
+  Copy,
+  MicOff,
+  MonitorUp,
+  Piano,
+  QrCode,
+  Share2,
+  Smartphone,
+  SwitchCamera,
+  VolumeX,
+} from 'lucide-preact';
 import { session, roleLabel, watching, type PeerView } from '../app/session.ts';
 import { isMobile } from '../app/platform.ts';
 import { prettyCode } from '../net/code.ts';
@@ -121,6 +132,12 @@ export function PeerTile({
         </span>
         {!extra && !phone && r && !r.mic && <MicOff class="muted-ico" aria-label={t('Microphone off')} />}
       </div>
+      {!extra && !phone && r?.deaf && peer.link === 'connected' && (
+        <p class="tile-note" role="status" data-testid="deaf">
+          <VolumeX size={14} />
+          <span>{t('{name} does not hear you yet: their browser waits for a tap.', { name: peer.info.name })}</span>
+        </p>
+      )}
       {!extra && peer.link === 'reconnecting' && (
         <div class="tile-overlay">
           <span class="spinner" /> {t('Reconnecting…')}

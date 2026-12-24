@@ -1008,6 +1008,11 @@ export const DE: Record<string, string> = {
     'Nicht zu hören für {names}: Die Datei lässt sich auf dem Gerät dort nicht öffnen. Eine MP3 bis 15 Minuten läuft überall.',
   'Not heard by {names} yet: a part of the app could not be downloaded there. It is tried again by itself.':
     'Noch nicht zu hören für {names}: Ein Teil der App konnte dort nicht geladen werden. Es wird automatisch neu versucht.',
+  'Not seen by {names}: YouTube does not play the video there.':
+    'Nicht zu sehen für {names}: YouTube spielt das Video dort nicht ab.',
+  'Still on its way to {names}.': 'Noch unterwegs zu {names}.',
+  '{name} does not hear you yet: their browser waits for a tap.':
+    '{name} hört dich noch nicht: Der Browser dort wartet auf ein Tippen.',
   'Not seen by {names}: it does not open on their device.':
     'Nicht zu sehen für {names}: Die Datei lässt sich auf dem Gerät dort nicht öffnen.',
   'This is not the link of one YouTube video. Open the video there, then Share → Copy.':
@@ -1073,6 +1078,7 @@ export const DE: Record<string, string> = {
   'The lesson timer started again': 'Der Unterrichts-Timer läuft wieder von vorn',
   'Leave them outside': 'Draußen lassen',
   '{name} stays outside': '{name} bleibt draußen',
+  'The chat and its files are gone once you leave.': 'Der Chat und seine Dateien sind weg, sobald du gehst.',
   'What waits in the chat for whoever comes is not sent any more.':
     'Was im Chat auf die nächste Person wartet, wird nicht mehr gesendet.',
   'Do not send it': 'Nicht senden',

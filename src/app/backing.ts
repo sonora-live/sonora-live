@@ -111,6 +111,7 @@ export class BackingTrack {
   /** this browser cannot play the file */
   readonly failed;
   readonly unopened;
+  readonly awaited;
   /** or for want of the player, which could not be downloaded */
   readonly unloaded;
   /** how long it is (seconds; 0 until it is decoded) */
@@ -180,6 +181,7 @@ export class BackingTrack {
     this.track = this.files.file;
     this.incoming = this.files.incoming;
     this.failed = this.files.failed;
+    this.awaited = this.files.awaited;
     const missing = computed(() => this.files.failed.value instanceof NotLoaded);
     this.unopened = computed(() => (missing.value ? null : this.files.unopened.value));
     this.unloaded = computed(() => (missing.value ? this.files.unopened.value : null));

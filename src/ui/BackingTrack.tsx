@@ -155,7 +155,7 @@ export function BackingPlayer() {
           </span>
         </p>
       )}
-      <CannotOpen id={s.id} what="track" />
+      <CannotOpen id={s.id} what="track" here={!!tr && !opening && !failed} />
 
       {active && (
         <>

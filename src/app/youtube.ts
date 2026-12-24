@@ -9,7 +9,7 @@
 // (the others are told), and nobody misses the beginning. The others are sent where the timeline is once, as far ahead
 // as their player needs to get going, and wait there when that was too far.
 
-import { signal } from '@preact/signals';
+import { computed, signal } from '@preact/signals';
 import { localTarget, timelinePos, type Timeline } from '../media/backing-core.ts';
 import { oneWay, SoundDelay } from './sync.ts';
 import { aloneHere, arriving, leaving, SharedState, type Stamp, type ToolHost } from './shared-state.ts';
@@ -162,6 +162,9 @@ export class SharedVideo {
   private askedAt = 0;
   /** the video of the one the others are in time with is loading, until then */
   private refLoads = 0;
+
+  /** the video that YouTube does not play here (its id): the others are told */
+  readonly unplayed = computed(() => (this.player.value.is === 'failed' ? this.shared.value.id : null));
 
   constructor(private host: ToolHost) {
     this.state = new SharedState<Video>(host, {

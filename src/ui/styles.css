@@ -1412,6 +1412,29 @@ a {
   padding: 16px;
 }
 
+/* (above the name) */
+.tile-note {
+  position: absolute;
+  left: 12px;
+  bottom: 54px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(420px, calc(100% - 24px));
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: rgba(12, 11, 15, 0.8);
+  color: var(--gold-2);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.tile-note svg {
+  flex: none;
+}
+
 .tile-overlay {
   position: absolute;
   inset: 0;

@@ -632,7 +632,7 @@ test('on a phone held sideways, a music tool open: who knocks, and that one is n
   // a call takes the microphone
   await a.evaluate(() => {
     const { media } = (window as any).sonora;
-    media.mic.value = { ...media.mic.value, silent: true };
+    media.mic.value = { ...media.mic.value, silent: 'here' };
   });
   await a.getByTestId('mic-trouble').getByRole('button', { name: 'Try again' }).click({ timeout: 20_000 });
   await expect(a.getByTestId('mic-trouble')).toHaveCount(0);

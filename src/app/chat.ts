@@ -91,6 +91,10 @@ export class Chat {
   readonly unread = signal(0);
   /** something here has reached nobody yet: it was written, or chosen, for whoever comes first */
   readonly waits = computed(() => this.messages.value.some(isWaiting));
+  /** the others left something here (more than applause): it goes with this tab */
+  readonly received = computed(() =>
+    this.messages.value.some((m) => !m.mine && m.kind !== 'system' && !REACTIONS.includes(m.text ?? '')),
+  );
   readonly typing = signal<{ id: string; name: string; until: number }[]>([]);
   /** the panel is visible (no unread counting then) */
   visible = false;

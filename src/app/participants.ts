@@ -84,6 +84,10 @@ export interface RemoteState {
   cannotOpen?: string[];
   /** those that wait for a part of the app that could not be downloaded there */
   cannotYet?: string[];
+  /** those still on their way there, or being opened */
+  awaits?: string[];
+  /** their browser wants a tap before it plays any sound: they hear nobody */
+  deaf?: boolean;
 }
 
 /** ms that somebody measured; undefined: it is no number, or no delay anybody has */
@@ -100,6 +104,8 @@ export function validState(x: unknown): RemoteState | null {
     hearExtra: delay(s.hearExtra),
     cannotOpen: Array.isArray(s.cannotOpen) ? s.cannotOpen.slice(0, 8) : undefined,
     cannotYet: Array.isArray(s.cannotYet) ? s.cannotYet.slice(0, 8) : undefined,
+    awaits: Array.isArray(s.awaits) ? s.awaits.slice(0, 8) : undefined,
+    deaf: s.deaf === true,
     midi: {
       ...midi,
       device: typeof midi.device === 'string' ? midi.device.slice(0, 80) : '',

@@ -144,6 +144,17 @@ test('a video that may not be played here says why, and the recording says that 
   await expect(p.getByTestId('rec-no-video')).toBeVisible();
 });
 
+test('the video plays for the teacher and not at the student’s: the teacher is told, under it', async ({ browser }) => {
+  const teacher = await watching(browser);
+  const student = await inRoom(browser, 150, `#${await codeOf(teacher)}`);
+  await connected(teacher, 1);
+  await expect(student.getByTestId('youtube')).toContainText('Its owner lets this video be played on YouTube only');
+  await openTool(teacher, 'track');
+  await expect(teacher.getByTestId('video-cannot')).toContainText('YouTube does not play the video there');
+  await student.context().close();
+  await expect(teacher.getByTestId('video-cannot')).toHaveCount(0, { timeout: 40_000 });
+});
+
 test('YouTube out of reach for a moment: it says so, and Try again plays the video', async ({ browser }) => {
   const p = await watching(browser);
   const made = () => p.evaluate(() => (window as unknown as W).made);

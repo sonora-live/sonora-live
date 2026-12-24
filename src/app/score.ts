@@ -65,6 +65,7 @@ export class Score {
   readonly doc;
   readonly failed;
   readonly unopened;
+  readonly awaited;
   /** it could not be opened because it wants a password (as pdf.js says) */
   readonly locked: ReadonlySignal<boolean>;
   /** finished ink, in drawing order */
@@ -126,6 +127,7 @@ export class Score {
     this.doc = this.files.doc;
     this.failed = this.files.failed;
     this.unopened = this.files.unopened;
+    this.awaited = this.files.awaited;
     this.locked = computed(() => this.files.failed.value?.name === 'PasswordException');
     this.incoming = this.files.incoming;
   }

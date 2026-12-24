@@ -840,7 +840,9 @@ function ControlBar() {
                     {recording
                       ? t('Camera and microphone turn off, and your recording is saved.')
                       : t('Camera and microphone turn off.')}{' '}
-                    {session.chat.waits.value && t('What waits in the chat for whoever comes is not sent any more.')}
+                    {session.chat.waits.value &&
+                      `${t('What waits in the chat for whoever comes is not sent any more.')} `}
+                    {session.chat.received.value && t('The chat and its files are gone once you leave.')}
                   </small>
                 </span>
               </button>

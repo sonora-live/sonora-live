@@ -9,6 +9,7 @@ import { session } from '../app/session.ts';
 import { loadYouTube, YT_RATES, type WhyNot, type YtPlayer } from '../app/youtube.ts';
 import { clockOf } from '../media/backing-core.ts';
 import { t } from '../app/i18n.ts';
+import { CannotOpen } from './CannotOpen.tsx';
 import { SeekBar } from './SeekBar.tsx';
 
 const video = session.video;
@@ -197,6 +198,7 @@ export function VideoControls() {
       >
         {hidden ? <Eye size={16} /> : <X size={16} />}
       </button>
+      <CannotOpen id={s.id} what="video" />
       {/* on speakers only: the microphone hears the video and cannot take it out */}
       {session.listening.value === 'speakers' && (
         <small class="yt-note">

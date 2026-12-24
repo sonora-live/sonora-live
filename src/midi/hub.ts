@@ -56,7 +56,8 @@ export class MidiHub {
   /** the test's notes still to come */
   private test: ReturnType<typeof setTimeout>[] = [];
   private raf = 0;
-  private place = computed<SoundsOn>(() => {
+  /** where the others' notes sound now */
+  readonly playsOn = computed<SoundsOn>(() => {
     const p = this.playOn.value;
     return p === 'off' || p === 'piano' ? p : this.devices.hasOutput.value ? 'instrument' : 'piano';
   });
@@ -78,10 +79,10 @@ export class MidiHub {
       this.echo.reset();
     };
     // the setting (here, or changed by someone else), an instrument plugged in or gone: the old place falls silent
-    let was = this.place.peek();
+    let was = this.playsOn.peek();
     let on = this.output.peek();
     this.unwatch = effect(() => {
-      const now = this.place.value;
+      const now = this.playsOn.value;
       const output = this.output.value;
       const moved = now !== was;
       const other = now === 'instrument' && output !== on;
@@ -134,7 +135,7 @@ export class MidiHub {
 
   /** Where the others' notes sound right now. */
   get target(): SoundsOn {
-    return this.place.value;
+    return this.playsOn.value;
   }
 
   private bump(): void {
@@ -176,7 +177,7 @@ export class MidiHub {
         if ((m[0] & 0xf0) === 0x90 && m[2] > 0) this.lastRemote.value = performance.now();
         this.bump();
         this.route(m, id);
-        this.onPlayed(m, id, this.place.peek());
+        this.onPlayed(m, id, this.playsOn.peek());
       });
       this.remote.set(id, p);
     }
@@ -189,7 +190,7 @@ export class MidiHub {
   }
 
   private route(m: MidiBytes, id: string): void {
-    const place = this.place.peek();
+    const place = this.playsOn.peek();
     if (place === 'piano') {
       this.piano.midi(m, id);
     } else if (place === 'instrument') {

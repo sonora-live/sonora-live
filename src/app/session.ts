@@ -919,9 +919,9 @@ export class Session {
     this.markInLesson(true);
   }
 
-  /** Leaving would lose something that is nowhere else: writing on the score, or what waits in the chat for whoever
-   * comes. */
-  readonly onlyHere = computed(() => this.score.unsaved.value || this.chat.waits.value);
+  /** Leaving would lose something: writing on the score, what waits in the chat for whoever comes, or what the others
+   * left in it (the homework, when the teacher was the first to go). */
+  readonly onlyHere = computed(() => this.score.unsaved.value || this.chat.waits.value || this.chat.received.value);
 
   /** A broker is reachable (true), or none is within `ms` (false). */
   private relayReady(ms: number): Promise<boolean> {
@@ -1575,9 +1575,10 @@ export class Session {
     const m = this.media;
     const d = this.midi.devices;
     const extra = m.extra.peek().is;
+    const ids = (...of: ReadonlySignal<string | null>[]) => of.map((x) => x.peek()).filter((id) => id !== null);
     const state: RemoteState = {
-      mic: m.micOn.peek() && !!m.audio.peek() && !m.micSilent.peek(),
-      cam: m.camOn.peek() && !!m.video.peek() && this.films.peek(),
+      mic: m.micOn.peek() && !!m.audio.peek() && !m.micHeld.peek(),
+      cam: m.camOn.peek() && !!m.video.peek() && !m.camHeld.peek() && this.films.peek(),
       extra: extra === 'off' ? null : extra,
       screenSound: !!m.screenAudio.peek(),
       sound: m.mode.peek(),
@@ -1596,14 +1597,23 @@ export class Session {
       midi: {
         device: d.connected.peek() ? d.currentName.peek() : '',
         sending: d.connected.peek() && this.midi.sending.peek(),
-        receiving: this.midi.playOn.peek() !== 'off',
+        receiving: this.soundsMidi(),
         sound: settings.peek().midi.sound,
       },
       asks: true,
-      cannotOpen: [this.backing.unopened.peek(), this.score.unopened.peek()].filter((id) => id !== null),
-      cannotYet: [this.backing.unloaded.peek()].filter((id) => id !== null),
+      cannotOpen: ids(this.backing.unopened, this.score.unopened, this.video.unplayed),
+      cannotYet: ids(this.backing.unloaded),
+      awaits: ids(this.backing.awaited, this.score.awaited),
+      deaf: this.needsTap.peek(),
     };
     return { t: 'state', info: { ...this.self.peek(), since: this.since }, state };
+  }
+
+  /** The others' notes are heard here (on an instrument, or the built-in piano unless its volume is at zero): their
+   * microphones need not carry their piano as well. */
+  private soundsMidi(): boolean {
+    const { playOn, playsOn } = this.midi;
+    return playOn.peek() !== 'off' && !(playsOn.peek() === 'piano' && settings.peek().midi.pianoVolume === 0);
   }
 
   /**
@@ -1627,10 +1637,12 @@ export class Session {
 
   /**
    * Tell everyone what this side shows of itself: soon (a slider moves many times a second: one message for all of
-   * it), and only when it differs from what they were told.
+   * it), and only when it differs from what they were told. At once while nobody looks at the page: a phone that goes to
+   * another app may not get to it later.
    */
   broadcastState(): void {
-    this.stateTimer ??= setTimeout(() => this.tellState(), STATE_SOON_MS);
+    if (document.hidden) untracked(() => this.tellState());
+    else this.stateTimer ??= setTimeout(() => this.tellState(), STATE_SOON_MS);
   }
 
   private tellState(): void {
@@ -1707,7 +1719,8 @@ export class Session {
     // tell the others whenever something they show changes
     effect(() => {
       void this.media.micOn.value;
-      void this.media.micSilent.value;
+      void this.media.micHeld.value;
+      void this.media.camHeld.value;
       void this.media.camOn.value;
       void this.media.extra.value;
       void this.media.screenAudio.value;
@@ -1727,10 +1740,15 @@ export class Session {
       void this.midi.devices.currentName.value;
       void this.midi.sending.value;
       void this.midi.playOn.value;
+      void this.midi.playsOn.value;
       void this.self.value;
       void this.backing.unopened.value;
       void this.backing.unloaded.value;
+      void this.backing.awaited.value;
       void this.score.unopened.value;
+      void this.score.awaited.value;
+      void this.video.unplayed.value;
+      void this.needsTap.value;
       this.room.setSelf({ ...this.self.peek(), since: this.since });
       this.broadcastState();
     });

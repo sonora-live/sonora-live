@@ -1021,6 +1021,11 @@ export const FR: Record<string, string> = spaced({
     '{names} n’entend pas la piste : elle ne s’ouvre pas sur cet appareil. Un MP3 de 15 minutes au plus se lit partout.',
   'Not heard by {names} yet: a part of the app could not be downloaded there. It is tried again by itself.':
     '{names} n’entend pas encore la piste : une partie de l’application n’a pas pu être téléchargée sur cet appareil. Nouvel essai automatique.',
+  'Not seen by {names}: YouTube does not play the video there.':
+    '{names} ne voit pas la vidéo : YouTube ne la lit pas là-bas.',
+  'Still on its way to {names}.': 'Encore en route vers {names}.',
+  '{name} does not hear you yet: their browser waits for a tap.':
+    '{name} ne vous entend pas encore : son navigateur attend qu’on touche l’écran.',
   'Not seen by {names}: it does not open on their device.':
     '{names} ne voit pas la partition : elle ne s’ouvre pas sur cet appareil.',
   'This is not the link of one YouTube video. Open the video there, then Share → Copy.':
@@ -1084,6 +1089,8 @@ export const FR: Record<string, string> = spaced({
   'The lesson timer started again': 'Le minuteur du cours est reparti de zéro',
   'Leave them outside': 'Laisser dehors',
   '{name} stays outside': '{name} reste dehors',
+  'The chat and its files are gone once you leave.':
+    'La discussion et ses fichiers disparaissent dès que vous quittez.',
   'What waits in the chat for whoever comes is not sent any more.':
     'Ce qui attend dans la discussion la prochaine personne ne sera plus envoyé.',
   'Do not send it': 'Ne pas l’envoyer',

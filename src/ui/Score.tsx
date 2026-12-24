@@ -601,7 +601,7 @@ export function ScoreView() {
         </div>
       </div>
       <HeldNote />
-      <CannotOpen id={s.id} what="score" />
+      <CannotOpen id={s.id} what="score" here={!!doc} />
       <div class={`score-scroll tool-${tool.value}`} ref={wrap} onScroll={scrolled}>
         {!doc && (
           <div class="score-wait">
