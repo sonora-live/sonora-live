@@ -115,8 +115,8 @@ export class Recorder {
   private toldLow = false;
   /** room is being made at this moment */
   private making: Promise<boolean> | null = null;
-  /** spare copies that went by themselves, so far */
-  private wentOutdated = 0;
+  /** spare copies that went by themselves, so far, and what they took */
+  private wentOutdated = { n: 0, bytes: 0 };
   /** the recording that was said to be gone last */
   private toldGone = '';
 
@@ -359,7 +359,8 @@ export class Recorder {
     const list = await listRecordings(live);
     const old = outdated(list, Date.now()).filter((k) => !this.resaving.peek().has(k.id));
     for (const k of old) for (const m of k.files) await removeRecording(m.id);
-    this.wentOutdated += old.length;
+    const { n, bytes } = this.wentOutdated;
+    this.wentOutdated = { n: n + old.length, bytes: old.reduce((sum, k) => sum + keptBytes(k), bytes) };
     this.kept.value = list.filter((k) => !old.includes(k));
     // another tab is recording: once it is over (saved, or closed halfway) its recording is seen here
     const mine = this.phase.peek();
@@ -390,13 +391,14 @@ export class Recorder {
     if (left < ROOM_WANTED) {
       const before = this.wentOutdated;
       await this.refresh();
-      gone = this.wentOutdated - before;
+      gone = this.wentOutdated.n - before.n;
+      // (what the browser says may take a while to follow)
+      left += this.wentOutdated.bytes - before.bytes;
       const busy = this.resaving.peek();
       for (const k of removable(this.kept.peek(), Date.now())) {
         if (left >= ROOM_WANTED) break;
         if (busy.has(k.id)) continue;
         await this.remove(k);
-        // (what the browser says may take a while to follow)
         left = Math.max(left + keptBytes(k), full ? 0 : ((await storageLeft()) ?? 0));
         gone++;
       }

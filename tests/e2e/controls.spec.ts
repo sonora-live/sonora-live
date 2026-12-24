@@ -106,6 +106,21 @@ test('beside the open chat, on a small laptop, every button is there', async ({ 
   }
 });
 
+test('on a small laptop, the chat open: the tools and the button that hides them are in one line', async ({
+  browser,
+}) => {
+  for (const language of ['it', 'fr', 'de']) {
+    const p = await inLesson(browser, 'Clara', { width: 901, height: 640, language });
+    await expect(p.getByTestId('chat')).toBeVisible();
+    await p.getByTestId('btn-music').click();
+    const tops = await p
+      .locator('.music-head > button')
+      .evaluateAll((all) => all.map((b) => b.getBoundingClientRect().top + b.getBoundingClientRect().height / 2));
+    expect(Math.max(...tops) - Math.min(...tops), language).toBeLessThan(5);
+    await p.context().close();
+  }
+});
+
 test('on a narrow phone the top bar keeps to one line, also while recording with the timer on', async ({ browser }) => {
   const a = await inLesson(browser, 'Clara', { width: 320, height: 640, touch: true, timer: true });
   const b = await inLesson(browser, 'Leo', { width: 1360 }, await codeOf(a));

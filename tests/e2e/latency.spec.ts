@@ -181,7 +181,20 @@ for (const canceller of ['browser', 'music'] as const) {
       .poll(() => a.evaluate(() => (window as unknown as W).sonora.backing.duration.value), { timeout: 30_000 })
       .toBeGreaterThan(30);
     await a.getByTestId('track-play').click();
-    // time to learn the room
+    // time to learn the room, from the first sound on
+    const waited = await a.evaluate(async () => {
+      const pressed = performance.now();
+      const w = window as unknown as { __sim: { mic: AudioNode } };
+      const ear = w.__sim.mic.context.createAnalyser();
+      w.__sim.mic.connect(ear);
+      const heard = new Float32Array(ear.fftSize);
+      do {
+        await new Promise((r) => setTimeout(r, 20));
+        ear.getFloatTimeDomainData(heard);
+      } while (!heard.some((x) => Math.abs(x) > 0.01));
+      w.__sim.mic.disconnect(ear);
+      return performance.now() - pressed;
+    });
     await a.waitForTimeout(6000);
     const r = await lagBetween(
       a,
@@ -190,7 +203,7 @@ for (const canceller of ['browser', 'music'] as const) {
       'ctx.createMediaStreamSource(new MediaStream([sonora.media.sentAudio.value]))',
     );
     const reduction = 20 * Math.log10(r.rmsA / Math.max(1e-9, r.rmsB));
-    console.log(`track echo removed: ${reduction.toFixed(1)} dB`);
+    console.log(`track echo removed: ${reduction.toFixed(1)} dB (first heard ${Math.round(waited)} ms after Play)`);
     expect(reduction).toBeGreaterThan(15);
     await a.context().close();
     await b.context().close();

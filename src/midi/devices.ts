@@ -44,6 +44,10 @@ export function instrumentKey(name: string): string {
     .trim();
 }
 
+/** The same without the number that Windows puts in front of many names when the cable goes to another socket ("Impulse",
+ * "3- Impulse"). It also tells two keyboards of one model apart, so it is part of the key itself. */
+const inAnySocket = (key: string): string => key.replace(/^port:\d+- ?/, 'port:');
+
 function kindOf(name: string): Instrument['kind'] {
   if (/bluetooth|\bble\b|\bbt\b|bt-midi|widi|md-bt|bridge/i.test(name)) return 'bluetooth';
   if (/loopmidi|\biac\b|virtual|loopback|rtpmidi|network/i.test(name)) return 'virtual';
@@ -177,9 +181,13 @@ export class MidiDevices {
     this.use(key === null ? { kind: 'none' } : this.find(key));
   }
 
-  /** The ports of instrument `key`, or that it is waited for. */
-  private find(key: string): InstrumentState {
+  /** The ports of instrument `wanted`, or that it is waited for. */
+  private find(wanted: string): InstrumentState {
     const { inputs, outputs } = this.ports();
+    const here = new Set([...inputs, ...outputs].map((p) => `port:${instrumentKey(p.name ?? '')}`));
+    // (in another socket than last time, where there is no doubt which one it is)
+    const moved = [...here].filter((k) => inAnySocket(k) === inAnySocket(wanted));
+    const key = !here.has(wanted) && moved.length === 1 ? moved[0] : wanted;
     const match = <T extends MIDIPort>(list: T[]) =>
       list
         .filter((p) => `port:${instrumentKey(p.name ?? '')}` === key)

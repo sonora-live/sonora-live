@@ -118,6 +118,7 @@ test('someone left outside is not asked about again while they keep knocking', a
   await connected(a, 1);
   // she reads the chat on a phone, where it takes the whole screen
   await a.setViewportSize({ width: 390, height: 664 });
+  await expect(chat(a)).toHaveCount(0);
   await openChat(a);
   const c = await person(browser, 'Max', 'student', code);
   await enter(c);

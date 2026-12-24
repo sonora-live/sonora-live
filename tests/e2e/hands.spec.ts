@@ -757,7 +757,7 @@ test('a phone held sideways, with the keyboard out: one sees what one writes, in
   await p.getByTestId('btn-music').tap();
   await p.getByTestId('chip-metronome').tap();
   await p.locator('.bpm-input').tap();
-  for (const left of [200, 170, 150]) {
+  for (const left of [200, 170, 150, 120, 100, 70]) {
     await keyboard(left);
     await whole(p.locator('.bpm-input'), `tempo, ${left}`);
   }
@@ -766,7 +766,7 @@ test('a phone held sideways, with the keyboard out: one sees what one writes, in
   await p.getByTestId('chip-track').tap();
   await p.getByTestId('yt-toggle').tap();
   await p.getByTestId('yt-link').tap();
-  for (const left of [200, 170, 150]) {
+  for (const left of [200, 170, 150, 120, 100, 70]) {
     await keyboard(left);
     await whole(p.getByTestId('yt-link'), `link, ${left}`);
   }
@@ -779,9 +779,110 @@ test('a phone held sideways, with the keyboard out: one sees what one writes, in
     'Can we look at bar 41 together, with the pedal, and slower than last time? '.repeat(3),
   );
   for (const what of [write, p.getByTestId('chat-send')]) await expect(what).toBeInViewport({ ratio: 1 });
+  // (a line at least, where there is room for no more: a browser's tab, with its address bar)
+  for (const left of [120, 100, 70]) {
+    await keyboard(left);
+    for (const what of [write, p.getByTestId('chat-send')])
+      await expect(what, `message, ${left}`).toBeInViewport({ ratio: 1 });
+  }
   // (and the buttons are there again without it)
   await keyboard(null);
   await expect(p.getByTestId('btn-mic')).toBeInViewport();
+});
+
+test('a word written on the score with a phone held sideways, the keyboard out: it is seen', async ({ browser }) => {
+  const p = await withScore(browser, 780, 300);
+  await p.locator('.music .icon-btn').last().tap();
+  await p.getByTestId('ink-text').tap();
+  const page = (await p.locator('.score-scroll').boundingBox())!;
+  await p.touchscreen.tap(page.x + page.width * 0.3, page.y + page.height * 0.7);
+  await p.keyboard.type('slower');
+  for (const left of [120, 100, 70]) {
+    await p.setViewportSize({ width: 780, height: left });
+    await p.waitForTimeout(200);
+    await p.locator('.score-text').scrollIntoViewIfNeeded();
+    await expect(p.locator('.score-text'), `${left}`).toBeInViewport({ ratio: 0.95 });
+  }
+});
+
+test('a tablet is turned upright: the chat that was open beside the teacher does not cover them', async ({
+  browser,
+}) => {
+  const ctx = await browser.newContext({
+    permissions: media(),
+    viewport: { width: 1180, height: 820 },
+    hasTouch: true,
+  });
+  const p = await ctx.newPage();
+  const turn = async (width: number, height: number) => {
+    await p.setViewportSize({ width, height });
+    await p.waitForTimeout(200);
+  };
+  await p.goto(`/${Q}`);
+  await enter(p);
+  const chat = p.getByTestId('chat');
+  await expect(chat).toBeVisible();
+  await turn(820, 1180);
+  await expect(chat).toHaveCount(0);
+  await turn(1180, 820);
+  await expect(chat).toBeVisible();
+  // one writes in it, and turns it to do so
+  await chat.locator('textarea').tap();
+  await turn(820, 1180);
+  await expect(chat).toBeVisible();
+  // turned before one enters: the same; and entered upright, it does not come by itself when the tablet is turned
+  await p.evaluate(() => (window as unknown as { sonora: { leave(): void } }).sonora.leave());
+  await turn(1180, 820);
+  await p.goto('about:blank');
+  await p.goto(`/${Q}`);
+  await expect(p.locator('.join-card .btn-primary')).toBeEnabled();
+  await turn(820, 1180);
+  await enter(p);
+  await expect(p.getByTestId('btn-mic')).toBeVisible();
+  await expect(chat).toHaveCount(0);
+  await p.goto('about:blank');
+  await p.goto(`/${Q}`);
+  await enter(p);
+  await expect(p.getByTestId('btn-mic')).toBeVisible();
+  await turn(1180, 820);
+  await expect(chat).toHaveCount(0);
+});
+
+test('a phone is turned with the chat open: the last messages, and the next ones, are in sight; what one was writing too', async ({
+  browser,
+}) => {
+  const ctx = await browser.newContext({ permissions: media(), viewport: { width: 390, height: 664 } });
+  const p = await ctx.newPage();
+  await p.goto(`/${Q}`);
+  await enter(p);
+  const q = await person(browser, 'Leo', 'student', await codeOf(p));
+  await enter(q);
+  await connected(p, 1);
+  await p.getByTestId('btn-chat').click();
+  const write = p.locator('.composer textarea');
+  for (let i = 1; i <= 14; i++) {
+    await write.fill(`Bar ${i}: once more, slowly, with the pedal, and listen to the left hand while you play`);
+    await write.press('Enter');
+  }
+  const last = p.locator('.chat-list .msg').last();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await write.fill('Shall I play it with the pedal, as we did last week, or without it and a little slower this time?');
+  const cut = () => write.evaluate((el) => el.scrollHeight - el.clientHeight);
+  const say = (text: string) =>
+    q.evaluate((s) => (window as unknown as { sonora: { sendChat(s: string): void } }).sonora.sendChat(s), text);
+  for (const [i, [width, height]] of [
+    [740, 340],
+    [390, 664],
+    [850, 400],
+  ].entries()) {
+    await p.setViewportSize({ width, height });
+    await p.waitForTimeout(300);
+    await expect(last, `${width} px`).toBeInViewport({ ratio: 1 });
+    await say(`Can you hear me? ${i}`);
+    await expect(last).toContainText(`Can you hear me? ${i}`);
+    await expect(last, `${width} px`).toBeInViewport({ ratio: 1 });
+    expect(await cut(), `${width} px`).toBeLessThanOrEqual(1);
+  }
 });
 
 test('the camera of a phone held upright is turned off in the lesson: one’s own box is not left tall and empty', async ({

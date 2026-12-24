@@ -51,11 +51,3 @@ export function GitHubIcon({ size = 18 }: { size?: number }) {
 export function RoleIcon({ role, size = 20 }: { role: Role; size?: number }) {
   return role === 'observer' ? <Eye size={size} /> : <Music4 size={size} />;
 }
-
-export function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return '?';
-  const a = [...parts[0]][0] ?? '';
-  const b = parts.length > 1 ? ([...parts[parts.length - 1]][0] ?? '') : '';
-  return (a + b).toUpperCase();
-}

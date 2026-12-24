@@ -5,7 +5,8 @@ import { isMobile } from '../app/platform.ts';
 import { prettyCode } from '../net/code.ts';
 import { LevelBars, Qr, SignalBars, VideoView } from './common.tsx';
 import { sheet } from './state.ts';
-import { initials, RoleIcon } from './icons.tsx';
+import { initials } from '../media/initials.ts';
+import { RoleIcon } from './icons.tsx';
 import { canShare, copyLink, roomLink, shareLink } from './share.ts';
 import { t } from '../app/i18n.ts';
 

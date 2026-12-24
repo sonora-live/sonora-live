@@ -45,6 +45,7 @@ import {
   menu,
   openSettings,
   panel,
+  panelAtStart,
   sheet,
   showPanel,
   soundFrom,
@@ -102,7 +103,10 @@ export function Room() {
   const withScore = (scoreShown.value || videoShown.value) && !denied && rp !== 'joining';
 
   useLayoutEffect(() => closeSheetOfOthers(peers.map((p) => p.id)), [peers]);
-  useEffect(() => closeAll, []);
+  useLayoutEffect(() => {
+    panelAtStart();
+    return closeAll;
+  }, []);
   useShortcuts();
   useCameraTrouble();
   const inside = !denied && rp === 'in';

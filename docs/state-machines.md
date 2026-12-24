@@ -87,9 +87,11 @@ us and once for what sounds here ([`playback.ts`](../src/midi/playback.ts) says 
 ## The screen
 
 What is open is three values in [`src/ui/state.ts`](../src/ui/state.ts): `sheet`, `menu` and `panel`, each null or the
-one thing that is open. `closeAll()` when the lesson is left. The tools of the music strip are each `null` (shown while in
-use, by itself), `true` or `false` (opened or closed by hand): [`Music.tsx`](../src/ui/Music.tsx), `shown`. The page of a
-score is as wide as it comes, whole, or as made by hand: [`score-size-core.ts`](../src/ui/score-size-core.ts).
+one thing that is open. `closeAll()` when the lesson is left. The panel is derived from what was asked for (`asked`): a tab
+or null by hand (writing in the chat counts), or `beside`, the chat that is open from the start and away while the screen
+is too narrow to have it beside the lesson. The tools of the music strip are each `null` (shown while in use, by itself),
+`true` or `false` (opened or closed by hand): [`Music.tsx`](../src/ui/Music.tsx), `shown`. The page of a score is as wide
+as it comes, whole, or as made by hand: [`score-size-core.ts`](../src/ui/score-size-core.ts).
 
 `writing` is the note one writes on the score, or null. On a small screen what lies around the score makes room for it, and
 the styles follow this value, not the text field: the field is gone as soon as another button is pressed, and what came

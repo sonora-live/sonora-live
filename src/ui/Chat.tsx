@@ -13,7 +13,7 @@ import { clock, lang, t, tn } from '../app/i18n.ts';
 import { size } from './common.tsx';
 import { emojiData, pickerWords } from './emoji.ts';
 import { isWords } from './drop.ts';
-import { draft, takesWriting } from './state.ts';
+import { draft, keepPanel, takesWriting } from './state.ts';
 
 /** quick reactions: they float over the video for everyone */
 const REACTIONS = ['👏', '👍', '❤️', '🎵', '😂', '🔥', '🙌', '🤔'];
@@ -161,13 +161,16 @@ function Message({ m, first }: { m: ChatMessage; first: boolean }) {
   );
 }
 
+const sizeOf = (el: HTMLElement) => `${el.clientWidth}×${el.clientHeight}`;
+
 /** The messages, kept at the last one unless one scrolled up to read (`stick`). */
 function Messages({ stick }: { stick: { current: boolean } }) {
   const chat = session.chat;
   const messages = chat.messages.value;
   const list = useRef<HTMLDivElement>(null);
-  /** where it was scrolled to last */
+  /** where it was scrolled to last, and its size then */
   const at = useRef(0);
+  const size = useRef('');
   const toEnd = () => {
     const el = list.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
@@ -179,8 +182,13 @@ function Messages({ stick }: { stick: { current: boolean } }) {
   }, [messages.length, messages.at(-1)?.id]);
   // a phone's keyboard comes up, one writes several lines: less room, and the last ones, which one answers, stay in sight
   useEffect(() => {
-    const seen = new ResizeObserver(toEnd);
-    seen.observe(list.current!);
+    const el = list.current!;
+    // (told once more, sometimes, after the panel is gone)
+    const seen = new ResizeObserver(() => {
+      size.current = sizeOf(el);
+      toEnd();
+    });
+    seen.observe(el);
     return () => seen.disconnect();
   }, []);
   return (
@@ -189,11 +197,14 @@ function Messages({ stick }: { stick: { current: boolean } }) {
       ref={list}
       onScroll={(e) => {
         const el = e.currentTarget as HTMLDivElement;
-        // (only who has moved up has scrolled up: this may be told after the list became lower, and then it is far from
-        // its end because of that)
+        // Only who has moved up has scrolled up. This may be told after the list became lower, and then it is far from
+        // its end because of that; or wider (the phone is turned), and then the browser itself has moved it up, to keep
+        // the same lines in sight.
+        const now = sizeOf(el);
         if (el.scrollHeight - el.scrollTop - el.clientHeight < 60) stick.current = true;
-        else if (el.scrollTop < at.current) stick.current = false;
+        else if (el.scrollTop < at.current && now === size.current) stick.current = false;
         at.current = el.scrollTop;
+        size.current = now;
       }}
       // a picture has its height only once loaded: it pushed itself, and what followed, out of sight
       onLoadCapture={toEnd}
@@ -250,8 +261,19 @@ function Composer({ files, onSend }: { files: (fl: FileList | null | undefined) 
     el.style.height = `${Math.min(140, el.scrollHeight)}px`;
   };
 
-  // as high as what was left there
-  useLayoutEffect(autosize, []);
+  // as high as what was left there, and as what is being written when the phone is turned and its lines get longer
+  useLayoutEffect(() => {
+    autosize();
+    const el = ta.current!;
+    let width = el.clientWidth;
+    const seen = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      autosize();
+    });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
   // opened to write: the letters go in here, and are not taken for shortcuts (M would mute). Not where that brings up a
   // keyboard over half the screen
   useEffect(() => {
@@ -325,6 +347,7 @@ function Composer({ files, onSend }: { files: (fl: FileList | null | undefined) 
             autosize();
             session.typing();
           }}
+          onFocus={keepPanel}
           onKeyDown={(e) => {
             // (the key that opened the chat, held a little long)
             if (!e.repeat) pressed.current = true;

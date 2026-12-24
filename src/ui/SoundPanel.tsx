@@ -11,7 +11,7 @@ import { session, watching, type PeerView, type TheirSettings } from '../app/ses
 import { instrumentAgain, settings, update, updateMidi, type EchoSetting, type SoundSetting } from '../app/settings.ts';
 import type { PlayOn } from '../midi/hub.ts';
 import { focusOn } from './focus.ts';
-import { initials } from './icons.tsx';
+import { initials } from '../media/initials.ts';
 import { panel, showPanel, type PanelTab } from './state.ts';
 
 /** The panel's header: the two tabs, and close. */
@@ -376,9 +376,12 @@ function useLongPressTips(root: { current: HTMLElement | null }) {
       const target = (e.target as HTMLElement).closest('[data-tip]') as HTMLElement | null;
       if (!target || e.pointerType === 'mouse') return;
       const r = target.getBoundingClientRect();
+      // (where the page is: an iPhone counts from the part of it one sees, enlarged with two fingers)
+      const page = document.documentElement.getBoundingClientRect();
+      const [left, top, bottom] = [r.left - page.left, r.top - page.top, r.bottom - page.top];
       // under the label, or above it in the lower half of the screen
-      const y = r.top < innerHeight / 2 ? { top: `${r.bottom + 6}px` } : { bottom: `${innerHeight - r.top + 6}px` };
-      const at = { left: `${Math.max(8, r.left)}px`, ...y };
+      const y = top < page.height / 2 ? { top: `${bottom + 6}px` } : { bottom: `${page.height - top + 6}px` };
+      const at = { left: `${Math.max(8, left)}px`, ...y };
       timer = setTimeout(() => setTip({ text: target.dataset.tip ?? '', at }), 450);
     };
     const cancel = () => {

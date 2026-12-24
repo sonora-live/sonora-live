@@ -2,6 +2,7 @@
 // as the lesson is, with names. Driven by a worker's timer: a page in the background has its own timers slowed to
 // once a second, a worker's are not, so the recording keeps its frame rate when the tab is hidden.
 
+import { firstSign } from './initials.ts';
 import { canvasTrack, workerTicker } from './ticker.ts';
 
 export interface CompSource {
@@ -207,7 +208,7 @@ export class Compositor {
     g.font = `600 ${Math.round(rad)}px "Instrument Sans", system-ui, sans-serif`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(([...s.label.trim()][0] ?? '?').toUpperCase(), r.x + r.w / 2, r.y + r.h / 2 + 1);
+    g.fillText(firstSign(s.label) || '?', r.x + r.w / 2, r.y + r.h / 2 + 1);
     g.restore();
   }
 

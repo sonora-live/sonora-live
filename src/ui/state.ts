@@ -4,9 +4,12 @@
 //           about, and closes when they leave.
 //   menu    null ⇄ one of the menus: the bar's, the question before leaving among them, and the lesson timer's. A
 //           sheet that opens closes it.
-//   panel   null ⇄ 'chat' ⇄ 'sound': the side panel, and its tab. The chat is on screen in 'chat' only.
+//   panel   null ⇄ 'chat' ⇄ 'sound': the side panel, and its tab. The chat is on screen in 'chat' only. Derived from what
+//           was asked for (`asked`): the same, by hand; or 'beside', the chat that is open from the start where the
+//           settings say so and there is room for it beside the lesson. That one is away while the screen is too narrow
+//           (a tablet turned upright), where it would cover the lesson.
 //
-// Leaving the lesson closes all of it (closeAll); the panel comes back as it was kept in the settings.
+// Leaving the lesson closes all of it (closeAll).
 
 import { computed, effect, signal, type ReadonlySignal } from '@preact/signals';
 import { settings, update, updateMidi } from '../app/settings.ts';
@@ -46,14 +49,26 @@ effect(() => {
 });
 
 export type PanelTab = 'chat' | 'sound';
-const wide = typeof window !== 'undefined' && window.matchMedia('(min-width: 901px)').matches;
-const kept = (): PanelTab | null => (wide && settings.peek().chatOpen ? 'chat' : null);
-export const panel = signal<PanelTab | null>(kept());
+/** there is room for the panel beside the lesson */
+const wideScreen = screenIs('(min-width: 901px)');
+const asked = signal<PanelTab | 'beside' | null>(null);
+export const panel = computed<PanelTab | null>(() => {
+  if (asked.value !== 'beside') return asked.value;
+  return wideScreen.value ? 'chat' : null;
+});
 
+/** A lesson begins. */
+export function panelAtStart(): void {
+  asked.value = wideScreen.peek() && settings.peek().chatOpen ? 'beside' : null;
+}
 /** Open the panel at a tab, or close it (null); open or not is kept for the next lesson. */
 export function showPanel(tab: PanelTab | null): void {
-  panel.value = tab;
+  asked.value = tab;
   update({ chatOpen: tab !== null });
+}
+/** One writes in it: it stays, also when the tablet is turned and it covers the lesson. */
+export function keepPanel(): void {
+  asked.value = panel.peek();
 }
 /** the chat is being opened by whoever wants to write in it now */
 let toWrite = false;
@@ -76,7 +91,7 @@ export const draft = signal('');
 export function closeAll(): void {
   sheet.value = null;
   menu.value = null;
-  panel.value = kept();
+  asked.value = null;
   draft.value = '';
 }
 

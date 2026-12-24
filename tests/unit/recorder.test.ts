@@ -1001,6 +1001,25 @@ describe('room on the device', () => {
     await wait(500);
   });
 
+  it('a copy that was one too many goes, and that is room enough: the other spare copies stay', async () => {
+    const { rec } = await tab();
+    for (let i = 0; i < 3; i++) await recorded(rec);
+    const [oldest, ...others] = [...folders().keys()];
+    await rec.start();
+    await wait(3000);
+    for (const [id, bytes] of [[oldest, 2e9], ...others.map((id) => [id, 1.2e9])] as [string, number][]) {
+      const f = folders().get(id).m.get('meta.json');
+      f.blob = new Blob([JSON.stringify({ ...JSON.parse(await f.blob.text()), bytes })]);
+    }
+    vi.setSystemTime(Date.now() + 40 * 60_000);
+    h.full = () => folders().has(oldest);
+    await wait(3000);
+    expect(rec.state.value).toBe('recording');
+    expect(others.map((id) => folders().has(id))).toEqual([true, true]);
+    void rec.stop();
+    await wait(500);
+  });
+
   it('spare copies go after two weeks, interrupted recordings stay', async () => {
     const { rec } = await tab();
     await recorded(rec);

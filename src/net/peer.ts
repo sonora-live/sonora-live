@@ -793,8 +793,12 @@ export class PeerLink {
           out.audioInKbps = Math.round((d.bytes * 8) / d.dt / 1000);
           const total = d.lost + d.recv;
           out.audioLossPct = total > 0 ? Math.max(0, (d.lost / total) * 100) : 0;
-          if (d.jbe > 0) out.bufferMs = Math.round((d.jbd / d.jbe) * 1000);
         }
+        // (nothing came since the last look, a Wi-Fi gone for three seconds: the wait is what it was, not none, or the
+        // clicks and the notes that follow it would jump, and jump back. At the first look: of all that came)
+        const heard = d ?? { jbd: Number(v.jitterBufferDelay ?? 0), jbe: Number(v.jitterBufferEmittedCount ?? 0) };
+        if (heard.jbe > 0) this.bufferMs = Math.round((heard.jbd / heard.jbe) * 1000);
+        out.bufferMs = this.bufferMs;
       } else if (v.type === 'outbound-rtp' && v.kind === 'audio') {
         const d = delta('aout', { bytes: Number(v.bytesSent ?? 0), pk: Number(v.packetsSent ?? 0) });
         if (d) {
@@ -839,6 +843,9 @@ export class PeerLink {
     }
     return out;
   }
+
+  /** how long their sound last waited in the jitter buffer (ms; 0: nothing has come yet) */
+  private bufferMs = 0;
 
   private guardLatency(rtt: number): void {
     if (this.guard.sample(rtt, performance.now(), this.videoAsked)) void this.applyParams();

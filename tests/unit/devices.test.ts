@@ -89,6 +89,35 @@ describe('an instrument on a cable', () => {
     expect(told).toEqual(['FP-30X disconnected', 'FP-30X connected']);
   });
 
+  it('in another socket of a Windows laptop, which then calls it "3- Impulse": it goes on; of two such, none is taken', async () => {
+    const pc = computer();
+    pc.plug('Impulse');
+    const { hub, d, told } = lesson();
+    await d.request();
+    d.select('port:impulse');
+    pc.unplug('Impulse');
+    pc.plug('3- Impulse');
+    pc.play('3- Impulse', [0x90, 62, 90]);
+    expect(hub.local.held(0)).toEqual([62]);
+    // (the list marks it, and the next lesson knows it by this name)
+    expect(d.current.value).toBe('port:3- impulse');
+    expect(d.instruments.value.map((i) => i.key)).toEqual(['port:3- impulse']);
+    expect(told).toHaveLength(2);
+    // back in the first socket
+    pc.unplug('3- Impulse');
+    pc.plug('Impulse');
+    expect(d.current.value).toBe('port:impulse');
+    // two of one model: which is meant is for the musician to say
+    pc.unplug('Impulse');
+    pc.plug('2- Impulse');
+    d.select(null);
+    pc.plug('4- Impulse');
+    d.select('port:impulse');
+    expect(d.selected.value.kind).toBe('waiting');
+    pc.plug('Impulse');
+    expect(d.current.value).toBe('port:impulse');
+  });
+
   it('only what is played on it can no longer arrive: nothing stays held, and it no longer counts as playing', async () => {
     const pc = computer();
     pc.plug('FP-30X');

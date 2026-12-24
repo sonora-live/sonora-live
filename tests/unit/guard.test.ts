@@ -49,6 +49,9 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
   // what the browser measures: the way in use, the round trip on it, and the one the sound last reported
   let [way, rtt, answers, reported] = ['wifi', 20, 0, 20];
   let asked: number[] = [];
+  /** seconds of their sound that came so far */
+  let sound = 0;
+  let coming = true;
   class Connection {
     signalingState = 'stable';
     connectionState = 'connected';
@@ -72,6 +75,7 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
     close() {}
     async getStats() {
       answers++;
+      if (coming) sound += 1;
       return new Map<string, object>([
         ['t', { id: 't', type: 'transport', selectedCandidatePairId: way }],
         ['c', { id: 'c', type: 'local-candidate', candidateType: way === 'relay' ? 'relay' : 'host' }],
@@ -83,6 +87,16 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
             localCandidateId: 'c',
             currentRoundTripTime: rtt / 1000,
             responsesReceived: answers,
+          },
+        ],
+        [
+          'a',
+          {
+            id: 'a',
+            type: 'inbound-rtp',
+            kind: 'audio',
+            jitterBufferDelay: sound * 48_000 * 0.07,
+            jitterBufferEmittedCount: sound * 48_000,
           },
         ],
         // (the sound's own report is late: the first after the change is still about the way before)
@@ -142,6 +156,19 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
     rtt = 80;
     await wait(60);
     expect(asked.at(-1)).toBe(RELAY_VIDEO_BPS);
+    link.close();
+  });
+
+  it('their Wi-Fi is gone for three seconds: what plays in time with their sound does not jump, and jump back', async () => {
+    const { link } = connected();
+    const buffer = async () => (await link.stats())!.bufferMs;
+    // (from the first look on)
+    expect(await buffer()).toBe(70);
+    for (const there of [true, false, false, true, true]) {
+      coming = there;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await buffer()).toBe(70);
+    }
     link.close();
   });
 
