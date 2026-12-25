@@ -1124,10 +1124,11 @@ test('a word being written in Japanese: Enter and Escape are for the word, in th
 }) => {
   const p = await person(browser, 'Clara', 'teacher');
   await enter(p);
-  /** the key as it comes while the list of words is open */
+  /** the key as it comes while the list of words is open (from Safari only its number says so) */
   const press = (on: Locator, name: string) =>
     on.evaluate((el, key) => {
-      el.dispatchEvent(new KeyboardEvent('keydown', { key, isComposing: true, bubbles: true, cancelable: true }));
+      for (const word of [{ isComposing: true }, { keyCode: 229 }])
+        el.dispatchEvent(new KeyboardEvent('keydown', { key, ...word, bubbles: true, cancelable: true }));
     }, name);
   const box = p.getByRole('textbox', { name: 'Message' });
   await box.fill('もういちど');

@@ -177,7 +177,8 @@ test('the wrong track removed: Undo is not in the way of loading the right one, 
   await a.keyboard.press('Tab');
   await expect(player.getByRole('button', { name: 'Remove the track for everyone' })).toBeFocused();
   await a.keyboard.press('Enter');
-  const undo = a.locator('.toast', { hasText: 'The track was removed' }).getByRole('button', { name: 'Undo' });
+  const removed = a.locator('.toast', { hasText: 'The track was removed' });
+  const undo = removed.getByRole('button', { name: 'Undo' });
   await expect(undo).toBeFocused();
   for (const [width, height] of [
     [1366, 768],
@@ -191,6 +192,9 @@ test('the wrong track removed: Undo is not in the way of loading the right one, 
     // (what a finger would press: not merely visible)
     await a.getByTestId('track-load').click({ trial: true, timeout: 2000 });
     await a.getByTestId('music').getByRole('button', { name: 'Metronome' }).click({ trial: true, timeout: 2000 });
+    // (and its ✕ is as large as any)
+    const cross = await removed.getByRole('button', { name: 'Dismiss' }).boundingBox();
+    expect(Math.round(cross!.width)).toBe(28);
   }
   await a.keyboard.press('Enter');
   await expect(player).toContainText('wrong.wav');

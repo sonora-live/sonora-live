@@ -2670,6 +2670,10 @@ body:has(.lobby) .toasts:not(.bottom) {
     flex-wrap: nowrap;
   }
 
+  .toast.asks:not(:has(small)) .grow {
+    flex-basis: 0%;
+  }
+
   .toast.asks:not(:has(small)) > .btn {
     order: 0;
     margin: 0;

@@ -25,7 +25,7 @@ import {
 import { session } from '../app/session.ts';
 import { t } from '../app/i18n.ts';
 import { log } from '../app/log.ts';
-import { isEnter, takesTouches } from './common.tsx';
+import { isEnter, isEscape, takesTouches } from './common.tsx';
 import { drawStroke, drawText, INK_COLORS, MAX_NOTE, ownColor, type Stroke, type TextNote } from '../media/ink-core.ts';
 import { InkGesture } from '../media/ink-gesture.ts';
 import { pixelRatio } from '../media/canvas-size.ts';
@@ -675,7 +675,7 @@ export function ScoreView() {
                   e.preventDefault();
                   hand.finish(doing.note.id);
                   // (in Japanese, Chinese and Korean it closes the list of words, and the note stays)
-                } else if (e.key === 'Escape' && !e.isComposing) hand.giveUp();
+                } else if (isEscape(e)) hand.giveUp();
               }}
               onBlur={() => hand.finish(doing.note.id)}
               data-testid="score-text"

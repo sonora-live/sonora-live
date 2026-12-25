@@ -124,3 +124,24 @@ it('an hour of music on a slow stick, chosen by mistake: refused once that is kn
   expect(ana.session.backing.shared.peek()).toMatchObject({ id, pos: 42, playing: false });
   expect(ana.session.backing.track.peek()?.name).toBe('waltz.wav');
 });
+
+it('the same, chosen twice because nothing seems to happen: the track that was there is back; without one, there is none', async () => {
+  const ana = await alone();
+  const { backing } = ana.session;
+  const load = (f: File) => ana.do((s) => void s.backing.load(f));
+  const twice = async () => {
+    load(new Slow(mp3(32)));
+    await pass(6000);
+    load(new Slow(mp3(32)));
+    await pass(90_000);
+  };
+  await twice();
+  expect(backing.shared.peek().id).toBeNull();
+  load(new File([new Uint8Array(3000)], 'waltz.wav', { type: 'audio/wav' }));
+  await pass(5000);
+  ana.do((s) => s.backing.seek(42));
+  const { id } = backing.shared.peek();
+  await twice();
+  expect(backing.shared.peek()).toMatchObject({ id, pos: 42, playing: false });
+  expect(backing.track.peek()?.name).toBe('waltz.wav');
+});

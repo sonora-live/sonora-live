@@ -142,6 +142,25 @@ it('eighths or triplets chosen in the middle of a beat: every click is one of th
   }
 });
 
+it('eighths chosen, and a faster tempo typed before the next beat: that beat is there', async () => {
+  h.latency = 20;
+  for (let k = 0; k < 40; k++) {
+    m.clear();
+    settings.value = { ...settings.value, metronome: { ...settings.value.metronome, bpm: 99, sub: 1 } };
+    m = new Metronome(alone);
+    const lit: number[] = [];
+    m.lit.subscribe((x) => x && lit.push(x.beat));
+    m.start();
+    await wait(2000 + 15 * k);
+    m.setSub(2);
+    await wait(60 + 7 * (k % 20));
+    m.setBpm(199);
+    await wait(2000);
+    expect(lit.length).toBeGreaterThan(8);
+    expect(lit, `${k}`).toEqual(lit.map((_, i) => i % 4));
+  }
+});
+
 describe('the teacher sets the metronome while the student, who hears it a tenth of a second later, plays to it', () => {
   const teacher = {
     id: 'teacher',

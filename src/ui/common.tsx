@@ -33,9 +33,11 @@ export function size(bytes: number): string {
   return text(Math.max(1, bytes / 1e3), 'kilobyte');
 }
 
-/** Enter, pressed to go on. (In Japanese, Chinese and Korean it also takes the word being written; Safari says so by the
- * number of the key only.) */
-export const isEnter = (e: KeyboardEvent): boolean => e.key === 'Enter' && !e.isComposing && e.keyCode !== 229;
+/** Enter, pressed to go on, and Escape, to give up. (In Japanese, Chinese and Korean they also take the word being written,
+ * and leave it; Safari says so by the number of the key only.) */
+export const isEnter = (e: KeyboardEvent): boolean => e.key === 'Enter' && !isForTheWord(e);
+export const isEscape = (e: KeyboardEvent): boolean => e.key === 'Escape' && !isForTheWord(e);
+const isForTheWord = (e: KeyboardEvent): boolean => e.isComposing || e.keyCode === 229;
 
 /**
  * For what is played or drawn on with a finger, not pressed: on a touch screen, Chrome gives a touch near a button to

@@ -11,7 +11,7 @@ import { session, roleLabel } from '../app/session.ts';
 import { emojiOnly, isWaiting, REACTIONS, type ChatMessage } from '../app/chat.ts';
 import { clock, lang, t, tn } from '../app/i18n.ts';
 import { toast } from '../app/notify.ts';
-import { isEnter, size } from './common.tsx';
+import { isEnter, isEscape, size } from './common.tsx';
 import { emojiData, pickerWords } from './emoji.ts';
 import { isWords } from './drop.ts';
 import { draft, keepPanel, onTop, takesWriting } from './state.ts';
@@ -431,7 +431,7 @@ function Composer({ files, onSend }: { files: (fl: FileList | null | undefined) 
             if (isEnter(e) && !e.shiftKey) {
               e.preventDefault();
               send();
-            } else if (e.key === 'Escape' && !e.isComposing && !emoji) ta.current?.blur(); // (the shortcuts are there again)
+            } else if (isEscape(e) && !emoji) ta.current?.blur(); // (the shortcuts are there again)
           }}
           onPaste={(e) => {
             const fl = e.clipboardData?.files;

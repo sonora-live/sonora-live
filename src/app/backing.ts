@@ -235,8 +235,10 @@ export class BackingTrack {
     if (load !== this.loads || !this.canControl) return;
     const before = this.asItIs();
     const id = newId();
+    // (chosen again while it opens: what was there before the first of them is the way back)
+    const opening = before?.was.id === this.loadedHere && !this.files.doc.peek();
+    if (!opening) this.replaced = before;
     this.loadedHere = id;
-    this.replaced = before;
     this.files.give({ id, name: shortName(file.name), size: file.size, mime: file.type, blob: file });
     this.state.change({
       ...noTrack(),

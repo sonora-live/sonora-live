@@ -80,7 +80,7 @@ export class Metronome {
   /** the clicks given last, some still to come: the beat, when it is heard (this side's clock), its light */
   private ahead: { beat: number; at: number; light?: ReturnType<typeof setTimeout> }[] = [];
   /** after a change, until the next click is given: the last beat that was given before it and stays, and the one that was
-   * to come after it */
+   * to come after it (taken back, if it had been given) */
   private kept = NaN;
   private due = NaN;
   /** the clicks given last: so many to a beat */
@@ -323,9 +323,11 @@ export class Metronome {
     // (a hair before the change: a press exactly on a beat does not give it twice)
     this.from = this.voice && engine.ctx ? Math.max(soonest(engine.ctx), since - 0.01) : 0;
     this.voice?.cancel(this.from);
+    const taken = this.ahead.find(({ at }) => at >= this.from)?.beat;
     this.ahead = this.ahead.filter(({ at, light }) => at < this.from || clearTimeout(light));
     this.kept = this.ahead.at(-1)?.beat ?? NaN;
-    this.due = this.kept + 1 / this.sub;
+    // (another change before one was given: the same is still to come)
+    this.due = taken ?? (this.due > this.kept ? this.due : this.kept + 1 / this.sub);
     this.lastIndex = -Infinity;
   }
 
