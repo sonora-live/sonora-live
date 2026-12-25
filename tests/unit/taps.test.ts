@@ -26,6 +26,15 @@ describe('taps one after the other at one place', () => {
     expect(tap([0, 'Sound'], [200, on], [400, on], [600, on], [1400, on])).toEqual(['Sound', on]);
   });
 
+  it('a menu closed with Escape, and another button pressed where the mouse is: it is meant', () => {
+    const taps = new Taps();
+    taps.touched({ at: 0, x: 100, y: 100, on: 'Leave' });
+    taps.clicked({ at: 60, x: 100, y: 100, on: 'Leave' });
+    taps.key();
+    taps.touched({ at: 300, x: 100, y: 100, on: 'More' });
+    expect(taps.clicked({ at: 360, x: 100, y: 100, on: 'More' })).toBe(false);
+  });
+
   it('two buttons side by side, quickly; the menu, and what one was looking for in it', () => {
     expect(tap([0, 'slower', 100], [200, 'faster', 140])).toHaveLength(2);
     expect(tap([0, 'More'], [700, 'Record'])).toHaveLength(2);

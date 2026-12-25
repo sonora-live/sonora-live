@@ -3,7 +3,7 @@
 
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { closeAll, media } from './media.ts';
-import { codeOf, connected, Q } from './people.ts';
+import { codeOf, connected, enter, Q } from './people.ts';
 import { openTool } from './sim.ts';
 
 test.afterEach(closeAll);
@@ -45,8 +45,7 @@ async function inLobby(browser: Browser, name: string, screen: Screen, hash = ''
 /** And in the lesson. */
 async function inLesson(browser: Browser, name: string, screen: Screen, hash = ''): Promise<Page> {
   const page = await inLobby(browser, name, screen, hash);
-  await page.locator('.join-card .btn-primary').click();
-  await expect(page.getByTestId('room')).toBeVisible();
+  await enter(page);
   return page;
 }
 
@@ -298,7 +297,7 @@ test('on an iPhone nothing is wider than the screen, in every language: the lobb
       const p = await inLobby(browser, 'Clara', { width, height: 740, touch: true, language, userAgent: IPHONE });
       await expect(p.locator('.lobby-top .btn')).toHaveCount(2);
       expect(await tooWide(p, '.lobby'), at).toEqual([]);
-      await p.locator('.join-card .btn-primary').click();
+      await enter(p);
       await p.getByTestId('btn-more').click();
       await p.getByTestId('more-settings').click();
       for (const tab of await p.locator('.sheet-tabs button').all()) {

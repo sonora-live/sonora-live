@@ -175,7 +175,14 @@ describe('recording files', () => {
     // someone who came later: where their sound starts in the lesson
     expect(
       fileName({ id: 'c', started, mime: 'audio/mp4', kind: 'voice', name: 'Leo', done: true, offsetMs: 3750_400 }),
-    ).toBe('Lesson 2026-11-13 18.05 - Leo (from 62.30).m4a');
+    ).toBe('Lesson 2026-11-13 18.05 - Leo (from 62m30.40s).m4a');
+    // (to the hundredth, to lay it at its place in an editor: whole seconds were up to half a second wrong, and what
+    // began less than two seconds later did not say so)
+    const leo = { id: 'c', started, mime: 'audio/mp4', kind: 'voice', name: 'Leo', done: true } as const;
+    expect(fileName({ ...leo, offsetMs: 7198 })).toContain('Leo (from 0m07.20s)');
+    expect(fileName({ ...leo, offsetMs: 1500 })).toContain('Leo (from 0m01.50s)');
+    expect(fileName({ ...leo, offsetMs: 59_999 })).toContain('Leo (from 1m00.00s)');
+    expect(fileName({ ...leo, offsetMs: 12 })).toContain('Leo.m4a');
     expect(extensionOf('audio/mp4')).toBe('m4a');
     expect(extensionOf('video/webm;codecs=vp9,opus')).toBe('webm');
   });

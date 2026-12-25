@@ -63,17 +63,18 @@ export function extensionOf(mime: string): string {
 }
 
 /** a voice that starts later than this after the video says so in its name */
-const LATER_MS = 2000;
+const LATER_MS = 100;
 
 /** "Lesson 2026-11-13 18.05.mp4"; "Lesson 2026-11-13 18.05 - Clara.webm" for one person's sound, and "- Clara (from
- * 12.30)" when it starts later than the video (they came later), to lay it at the right place. */
+ * 12m30.25s)" when it starts later than the video (they came later), to lay it at the right place. */
 export function fileName(meta: RecMeta): string {
   const d = new Date(meta.started);
   const p = (n: number) => String(n).padStart(2, '0');
   const when = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}`;
-  const s = Math.round((meta.offsetMs ?? 0) / 1000);
-  const from =
-    (meta.offsetMs ?? 0) > LATER_MS ? ` (${t('from {time}', { time: `${p(Math.floor(s / 60))}.${p(s % 60)}` })})` : '';
+  const late = meta.offsetMs ?? 0;
+  const at = Math.round(late / 10);
+  const time = `${Math.floor(at / 6000)}m${((at % 6000) / 100).toFixed(2).padStart(5, '0')}s`;
+  const from = late > LATER_MS ? ` (${t('from {time}', { time })})` : '';
   const who = meta.kind === 'voice' ? ` - ${(meta.name ?? t('Someone')).replace(/[\\/:*?"<>|]/g, '')}${from}` : '';
   return `${t('Lesson')} ${when}${who}.${extensionOf(meta.mime)}`;
 }

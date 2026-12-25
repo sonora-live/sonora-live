@@ -987,7 +987,7 @@ describe('each person’s own sound', () => {
     expect(h.saved.map((x) => x.name)).toEqual([
       'Lesson 2026-11-13 18.05.mp4',
       'Lesson 2026-11-13 18.05 - Clara.webm',
-      'Lesson 2026-11-13 18.05 - Leo (from 01.30).webm',
+      'Lesson 2026-11-13 18.05 - Leo (from 1m30.00s).webm',
     ]);
     expect(rec.kept.value[0].files[2]).toMatchObject({ offsetMs: 90_000, durationMs: 5000 });
   });

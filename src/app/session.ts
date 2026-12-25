@@ -7,7 +7,7 @@ import { chosenSpeaker, LocalMedia } from '../media/local.ts';
 import { engine } from '../media/engine.ts';
 import { FileReceiver, FileSender, shortName, type FileHead } from './files.ts';
 import { musicSafe } from '../media/mic-plan.ts';
-import { isMobile } from './platform.ts';
+import { browser, isMobile, os } from './platform.ts';
 import { inPage } from '../media/library.ts';
 import { Meter, resumeMeters } from '../media/meter.ts';
 import { MidiHub } from '../midi/hub.ts';
@@ -153,6 +153,12 @@ export interface Reaction {
 }
 
 const STATS_EVERY_MS = 1000;
+
+/** How long the microphone takes until its sound is here (ms). Firefox does not say it: on Linux it was measured, and
+ * elsewhere it is taken for short. (What is missing is measured by the sound check, where the microphone hears the
+ * speakers.) */
+const micMs = (st: MediaTrackSettings & { latency?: number }): number =>
+  st.latency !== undefined ? st.latency * 1000 : browser === 'firefox' && os === 'linux' ? 45 : 10;
 /** the key of someone's screen sound among the voices (theirs is their id) */
 const SCREEN = ':screen';
 
@@ -1660,8 +1666,8 @@ export class Session {
    */
   private sendMs(): number {
     const t = this.media.audio.peek();
-    const st = (t?.getSettings() ?? {}) as MediaTrackSettings & { latency?: number };
-    let ms = (st.latency ?? 0.01) * 1000 + FRAME_MS;
+    const st = t?.getSettings() ?? {};
+    let ms = micMs(st) + FRAME_MS;
     const ec = st.echoCancellation as boolean | string | undefined;
     if (ec !== undefined && ec !== false) ms += 10;
     const path = engine.path.peek();
@@ -2287,8 +2293,8 @@ export class Session {
     const r = await this.media.apart(() => runSoundCheck(ctx, out, micId));
     let extraMs: number | null = null;
     if (r.heard && r.roundTripMs !== null) {
-      const st = (this.media.audio.peek()?.getSettings() ?? {}) as MediaTrackSettings & { latency?: number };
-      const said = engine.outputLatencyMs + (st.latency ?? 0.01) * 1000;
+      const st = this.media.audio.peek()?.getSettings() ?? {};
+      const said = engine.outputLatencyMs + micMs(st);
       extraMs = Math.max(0, Math.round(r.roundTripMs - said));
       update({ calibration: { ...settings.peek().calibration, [key]: extraMs } });
     }

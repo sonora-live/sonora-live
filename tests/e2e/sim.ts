@@ -4,6 +4,7 @@
 
 import { expect, type Browser, type Page } from '@playwright/test';
 import { media } from './media.ts';
+import { enter } from './people.ts';
 import { usernameOf, type LinkProfile } from '../../server/netsim.ts';
 
 export interface SimOptions {
@@ -74,8 +75,7 @@ export async function simPerson(browser: Browser, name: string, o: SimOptions): 
   page.on('pageerror', (e) => console.log(`[${name}] pageerror`, e.message));
   await page.goto(`/?relay=local&debug&nodirect${o.hash ? `#${o.hash}` : ''}`);
   await page.getByPlaceholder('e.g. Clara').fill(name);
-  await page.locator('.join-card .btn-primary').click();
-  await expect(page.getByTestId('room')).toBeVisible();
+  await enter(page);
   return page;
 }
 

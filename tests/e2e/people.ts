@@ -25,6 +25,9 @@ export async function person(browser: Browser, name: string, role: Role, hash = 
 export async function enter(page: Page): Promise<void> {
   await page.locator('.join-card .btn-primary').click();
   await expect(page.getByTestId('room')).toBeVisible();
+  // (a test is faster than a hand: what it presses next at the same place would be the second tap of a double tap, which
+  // does nothing: src/ui/taps.ts. After a key it is not)
+  await page.keyboard.press('Shift');
 }
 
 export const codeOf = (page: Page) => page.evaluate(() => location.hash.slice(1));

@@ -7,7 +7,8 @@
 // same button it counts: "+" five times is five.
 //
 // (Not by the browser's own count, `event.detail`: on an iPhone or iPad it is always 1.)
-// (A browser test that presses two things at one place within half a second is held back like anybody else.)
+// (A browser test that presses two things at one place within half a second is held back like anybody else. A key pressed
+// in between tells that both were meant.)
 
 /** as soon as this after the one before (what Windows takes for a double click) */
 const SOON_MS = 500;
@@ -45,6 +46,11 @@ export class Taps {
     this.last = stray ? { ...p, on: last?.on } : p;
     return stray;
   }
+
+  /** A key was pressed: whatever is pressed next is meant (Escape closed a menu, say). */
+  key(): void {
+    this.last = null;
+  }
 }
 
 const CONTROL = 'button, a, label, select, input, textarea, summary';
@@ -64,6 +70,7 @@ export function dropStrayTaps(): void {
   const taps = new Taps();
   // (the times are those of the finger: a slow phone hears of it later, and shows what the first tap did still later)
   window.addEventListener('pointerdown', (e) => (stray = taps.touched(press(e))), true);
+  window.addEventListener('keydown', () => taps.key(), true);
   window.addEventListener(
     'click',
     (e) => {
