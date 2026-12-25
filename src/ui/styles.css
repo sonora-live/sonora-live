@@ -4376,6 +4376,18 @@ emoji-picker {
   font-size: 13px;
 }
 
+/* (over the video, and not in the way of the tap) */
+.yt-tap {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 10px 14px;
+  text-align: center;
+  color: #fff;
+  background: rgb(0 0 0 / 0.75);
+  font-size: 14px;
+  pointer-events: none;
+}
+
 .yt-add,
 .yt-ctl {
   display: flex;

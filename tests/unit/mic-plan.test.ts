@@ -15,7 +15,7 @@ const base: MicFacts = {
   mode: 'pure',
   speakers: true,
   canceller: 'auto',
-  phone: false,
+  telephone: false,
   engine: 'running',
   level: true,
   playsHere: false,
@@ -27,18 +27,18 @@ function* all(): Generator<{ f: MicFacts; given: boolean }> {
   for (const mode of ['pure', 'voice'] as const)
     for (const speakers of [true, false])
       for (const canceller of ['auto', 'browser', 'music'] as Canceller[])
-        for (const phone of [true, false])
+        for (const telephone of [true, false])
           for (const engine of ['idle', 'loading', 'running', 'stopped', 'unable'] as EngineState[])
             for (const level of [true, false])
               for (const playsHere of [true, false])
                 for (const given of [true, false])
-                  yield { f: { mode, speakers, canceller, phone, engine, level, playsHere }, given };
+                  yield { f: { mode, speakers, canceller, telephone, engine, level, playsHere }, given };
 }
 
 describe('how the microphone is opened', () => {
   it('on a phone at a piano: untouched by the telephone processing, by default', () => {
-    expect(capturePlan(f({ phone: true }))).toEqual({ mode: 'pure', echo: false });
-    expect(chainPlan(f({ phone: true }), false)).toEqual({ voices: true, own: true, level: true });
+    expect(capturePlan(f({ telephone: true }))).toEqual({ mode: 'pure', echo: false });
+    expect(chainPlan(f({ telephone: true }), false)).toEqual({ voices: true, own: true, level: true });
   });
 
   it('on a computer: the browser’s echo cancelling, unless the music-safe one is chosen', () => {
@@ -48,13 +48,13 @@ describe('how the microphone is opened', () => {
   });
 
   it('chosen by hand, the browser’s is used on a phone too', () => {
-    expect(capturePlan(f({ phone: true, canceller: 'browser' }))).toEqual({ mode: 'pure', echo: true });
+    expect(capturePlan(f({ telephone: true, canceller: 'browser' }))).toEqual({ mode: 'pure', echo: true });
     expect(musicSafe('browser', true)).toBe(false);
   });
 
   it('until the audio engine runs, and when it stopped or cannot run: the browser’s stands in', () => {
     for (const engine of ['idle', 'loading', 'stopped', 'unable'] as const)
-      expect(capturePlan(f({ phone: true, engine }))).toEqual({ mode: 'pure', echo: true });
+      expect(capturePlan(f({ telephone: true, engine }))).toEqual({ mode: 'pure', echo: true });
   });
 
   it('a track or the metronome playing on speakers is taken out whichever canceller runs', () => {

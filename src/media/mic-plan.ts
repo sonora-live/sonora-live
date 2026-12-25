@@ -17,8 +17,8 @@
 // one sound for both speakers, and a phone's two are not alike (one is beside the microphone). What only one of them plays
 // would come back to the others.
 //
-// Automatic means the browser's on computers and the app's on phones and tablets: a phone's own echo cancelling is
-// its telephone processing (one for voices, in the system), which can take a piano out altogether.
+// Automatic means the browser's on computers, and the app's where the browser's is the telephone processing of the system
+// (one for voices), which can take a piano out altogether: on phones and tablets, and in Safari on a Mac.
 
 import type { SoundMode } from './constraints.ts';
 
@@ -34,8 +34,8 @@ export interface MicFacts {
   /** the sound plays on speakers (pure sound: its echo is cancelled) */
   speakers: boolean;
   canceller: Canceller;
-  /** a phone or a tablet */
-  phone: boolean;
+  /** the browser's echo cancelling is the system's, for telephone calls (`telephoneEcho` in src/app/platform.ts) */
+  telephone: boolean;
   engine: EngineState;
   /** the automatic level is wanted */
   level: boolean;
@@ -60,10 +60,11 @@ export interface MicChain {
 }
 
 /** Is the music-safe canceller the one chosen (by hand, or by default on this kind of device)? */
-export const musicSafe = (c: Canceller, phone: boolean): boolean => c === 'music' || (c === 'auto' && phone);
+export const musicSafe = (c: Canceller, telephone: boolean): boolean => c === 'music' || (c === 'auto' && telephone);
 
 /** Is the app to cancel the echo, once the engine can? */
-export const appCancels = (f: MicFacts): boolean => f.mode === 'pure' && f.speakers && musicSafe(f.canceller, f.phone);
+export const appCancels = (f: MicFacts): boolean =>
+  f.mode === 'pure' && f.speakers && musicSafe(f.canceller, f.telephone);
 
 export function capturePlan(f: MicFacts): Capture {
   if (f.mode === 'voice') return { mode: 'voice', echo: true };

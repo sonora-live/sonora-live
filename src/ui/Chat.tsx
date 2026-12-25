@@ -412,12 +412,13 @@ function Composer({ files, onSend }: { files: (fl: FileList | null | undefined) 
         <button class="icon-btn" aria-label={t('Attach a file')} onClick={() => file.current?.click()}>
           <Paperclip />
         </button>
+        {/* (any file, and so no `accept`: an iPhone reads audio/* as films only, knows none of the notation programs'
+            files, and greys out whatever is not named) */}
         <input
           ref={file}
           type="file"
           multiple
           hidden
-          accept="image/*,video/*,audio/*,application/pdf,.mid,.midi,.musicxml,.mxl,.xml,.mscz,.sib,.musx,.gp,.zip,.txt,.doc,.docx"
           onChange={(e) => {
             files((e.currentTarget as HTMLInputElement).files);
             (e.currentTarget as HTMLInputElement).value = '';

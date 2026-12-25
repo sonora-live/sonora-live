@@ -795,18 +795,20 @@ export class PeerLink {
       out.relayed = out.via === 'relay';
       out.path = String(lc?.protocol ?? 'udp').toUpperCase();
     }
-    // the sound of the person (not of their shared screen): its media section only
-    const audioMid = String(this.tx.audio?.mid ?? '0');
-    const otherAudio = (v: Record<string, unknown>) => {
+    // the person's sound and picture (not those of their shared screen or second camera): their media sections only.
+    // (Safari says which one it is since version 17. Before that: the one that carries something)
+    const sound = String(this.tx.audio?.mid ?? '0');
+    const picture = String(this.tx.video?.mid ?? '1');
+    const other = (v: Record<string, unknown>, section: string) => {
       const mid = String(v.mid ?? (v.localId ? (all.get(String(v.localId))?.mid ?? '') : ''));
-      return !!mid && mid !== audioMid;
+      return mid ? mid !== section : Number(v.packetsReceived ?? v.packetsSent ?? 1) === 0;
     };
     // the audio's own round trip (each RTCP report): a new measurement when its count moves
     for (const v of all.values()) {
       if (
         v.type === 'remote-inbound-rtp' &&
         v.kind === 'audio' &&
-        !otherAudio(v) &&
+        !other(v, sound) &&
         typeof v.roundTripTime === 'number' &&
         v.roundTripTime > 0
       ) {
@@ -828,7 +830,7 @@ export class PeerLink {
       return d;
     };
     for (const v of all.values()) {
-      if ((v.type === 'inbound-rtp' || v.type === 'outbound-rtp') && v.kind === 'audio' && otherAudio(v)) continue;
+      if ((v.type === 'inbound-rtp' || v.type === 'outbound-rtp') && v.kind === 'audio' && other(v, sound)) continue;
       if (v.type === 'inbound-rtp' && v.kind === 'audio') {
         const d = delta('ain', {
           bytes: Number(v.bytesReceived ?? 0),
@@ -861,8 +863,7 @@ export class PeerLink {
           out.audioOutPps = Math.round(d.pk / d.dt);
         }
       } else if (v.type === 'inbound-rtp' && v.kind === 'video') {
-        const mid = String(v.mid ?? '');
-        if (mid && mid !== String(this.tx.video?.mid ?? '1')) continue;
+        if (other(v, picture)) continue;
         const d = delta('vin', { bytes: Number(v.bytesReceived ?? 0) });
         out.videoIn = {
           w: Number(v.frameWidth ?? 0),
@@ -871,8 +872,7 @@ export class PeerLink {
           kbps: d ? Math.round((d.bytes * 8) / d.dt / 1000) : 0,
         };
       } else if (v.type === 'outbound-rtp' && v.kind === 'video') {
-        const mid = String(v.mid ?? '');
-        if (mid && mid !== String(this.tx.video?.mid ?? '1')) continue;
+        if (other(v, picture)) continue;
         const d = delta('vout', { bytes: Number(v.bytesSent ?? 0) });
         out.videoOut = {
           w: Number(v.frameWidth ?? 0),

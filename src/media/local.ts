@@ -29,7 +29,7 @@ import {
   type Capture,
   type MicFacts,
 } from './mic-plan.ts';
-import { browser, isMobile } from '../app/platform.ts';
+import { browser, isMobile, telephoneEcho } from '../app/platform.ts';
 import type { Slot } from '../net/peer.ts';
 
 /** `denied`: this site may not use it; `system`: the browser itself may not (Windows' or the Mac's privacy settings) */
@@ -227,7 +227,7 @@ export class LocalMedia {
   readonly sentAudio = signal<MediaStreamTrack | null>(null);
 
   /** what decides how the microphone is opened and processed (the engine's own state is read when needed) */
-  private facts: Omit<MicFacts, 'engine' | 'phone'> = {
+  private facts: Omit<MicFacts, 'engine' | 'telephone'> = {
     mode: 'pure',
     speakers: true,
     canceller: 'auto',
@@ -353,7 +353,7 @@ export class LocalMedia {
   // =========================================================================================== microphone
 
   private allFacts(): MicFacts {
-    return { ...this.facts, phone: isMobile, engine: engine.state.peek() };
+    return { ...this.facts, telephone: telephoneEcho, engine: engine.state.peek() };
   }
 
   /**

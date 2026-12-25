@@ -1,6 +1,7 @@
 // A score's pages: a PDF (drawn by pdf.js, loaded the first time one is opened: it is large) or a picture (a
 // photo of a page, a scan). Each page is drawn at the size it is shown, sharp on high-density screens.
 
+import { isAppleWebKit } from '../app/platform.ts';
 import { pixelRatio } from './canvas-size.ts';
 import { lazy } from './lazy.ts';
 
@@ -245,8 +246,22 @@ export async function pdfDoc(open: () => Promise<OpenPdf>): Promise<ScoreDoc> {
   };
 }
 
+/** A picture file, decoded, the right way up. (Safari before 16.4, which is also the first with an OffscreenCanvas, leaves a
+ * photo on its side and cuts a part of it off, unless it goes through an `<img>`.) */
+export async function decoded(file: Blob): Promise<ImageBitmap> {
+  if (!isAppleWebKit() || 'OffscreenCanvas' in globalThis) return createImageBitmap(file);
+  const img = new Image();
+  img.src = URL.createObjectURL(file);
+  try {
+    await img.decode();
+    return await createImageBitmap(img);
+  } finally {
+    URL.revokeObjectURL(img.src);
+  }
+}
+
 async function openImage(blob: Blob): Promise<ScoreDoc> {
-  const bmp = await createImageBitmap(blob);
+  const bmp = await decoded(blob);
   return {
     pages: 1,
     aspect: () => bmp.height / bmp.width,

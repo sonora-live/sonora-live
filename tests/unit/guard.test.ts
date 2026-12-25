@@ -52,6 +52,8 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
   /** seconds of their sound that came so far */
   let sound = 0;
   let coming = true;
+  /** Safari before version 17 does not say which sound it is, and counts that of a screen nobody shares as well */
+  let safari16 = false;
   class Connection {
     signalingState = 'stable';
     connectionState = 'connected';
@@ -97,8 +99,11 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
             kind: 'audio',
             jitterBufferDelay: sound * 48_000 * 0.07,
             jitterBufferEmittedCount: sound * 48_000,
+            bytesReceived: sound * 24_000,
+            packetsReceived: sound * 100,
           },
         ],
+        ...(safari16 ? [['b', unused] as const] : []),
         // (the sound's own report is late: the first after the change is still about the way before)
         [
           's',
@@ -113,6 +118,15 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
       ]);
     }
   }
+  const unused = {
+    id: 'b',
+    type: 'inbound-rtp',
+    kind: 'audio',
+    jitterBufferDelay: 0,
+    jitterBufferEmittedCount: 0,
+    bytesReceived: 0,
+    packetsReceived: 0,
+  };
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
@@ -169,6 +183,18 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
       await vi.advanceTimersByTimeAsync(1000);
       expect(await buffer()).toBe(70);
     }
+    link.close();
+  });
+
+  it('on an older iPad: how much of their sound comes, and how long it waits, is true', async () => {
+    [sound, safari16] = [0, true];
+    const { link } = connected();
+    for (let i = 0; i < 5; i++) {
+      await vi.advanceTimersByTimeAsync(1000);
+      const { audioInKbps, bufferMs } = (await link.stats())!;
+      if (i) expect([audioInKbps, bufferMs]).toEqual([192, 70]);
+    }
+    safari16 = false;
     link.close();
   });
 

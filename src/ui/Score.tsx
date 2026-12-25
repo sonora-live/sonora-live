@@ -69,12 +69,18 @@ function nameOf(id: string): string {
   return session.peers.peek().find((p) => p.id === id)?.info.name ?? '';
 }
 
+/** the field a score is being picked with. Kept: Safari forgets one that nothing refers to, and with it the file that is
+ * being looked for */
+let picking: HTMLInputElement | null = null;
+
 /** Pick a PDF or a picture to share (from the strip's Score chip). */
 export function pickScore(): void {
   const input = document.createElement('input');
+  picking = input;
   input.type = 'file';
   input.accept = 'application/pdf,.pdf,image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp';
   input.onchange = () => {
+    if (picking === input) picking = null;
     const f = input.files?.[0];
     if (f && score.load(f)) scoreHidden.value = false;
   };

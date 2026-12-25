@@ -39,11 +39,12 @@ const BUFFERING = 3;
 /** This side's player:
  *    away     there is none: no video, or it is hidden here. Nobody waits for it
  *    coming   YouTube is loading it. Whoever presses Play meanwhile waits for theirs, and so do the others
- *    ready    it is there
+ *    ready    it is there. `tap`: the browser starts it only when somebody taps the video itself (Safari, an iPhone saving
+ *             power): whoever looks at it is told, and after that one tap it follows everyone by itself
  *    failed   YouTube does not play the video here (`why`): it says so once, and answers nothing after that. The one who
  *             pressed Play may still start and stop it for the others */
 export type PlayerState =
-  { is: 'away' } | { is: 'coming' } | { is: 'ready'; player: YtPlayer } | { is: 'failed'; why: WhyNot };
+  { is: 'away' } | { is: 'coming' } | { is: 'ready'; player: YtPlayer; tap: boolean } | { is: 'failed'; why: WhyNot };
 
 /** its owner lets it be played on YouTube only; it is no longer there; another error; YouTube is out of reach */
 export type WhyNot = 'owner' | 'gone' | 'error' | 'unreachable';
@@ -135,6 +136,8 @@ const PATIENCE_MS = 20_000;
 const STALE_MS = 1000;
 /** a player that has not started is asked this often */
 const ASK_MS = 1000;
+/** and one that has not even begun to load after this long is taken to wait for a tap (a slow connection needs 8 s) */
+const HELD_MS = 10_000;
 /** the one the others are in time with said that theirs is loading: true this long (they say it again and again) */
 const LOADS_MS = 1500;
 /** a report this close to where this side already is: the network's wobble, not a drift */
@@ -388,11 +391,18 @@ export class SharedVideo {
   attach(p: YtPlayer | null): void {
     const { is } = this.player.peek();
     const way = this.way;
-    this.become(p ? { is: 'ready', player: p } : { is: 'away' });
+    this.become(p ? { is: 'ready', player: p, tap: false } : { is: 'away' });
     // the others waited: it begins where it was to begin. Or they did not (any more): it goes where they are
     if (is === 'coming' && way.at === 'loading') this.lead(way.to, 'loading');
     else if ((is === 'coming' || is === 'failed') && this.leading()) this.way = LATE;
     this.reconcile();
+  }
+
+  /** The browser did not let it start (YouTube's player says so, or nothing has come of it for long): it waits for a tap. */
+  needsTap(tap = true): void {
+    const here = this.player.peek();
+    if (here.is === 'ready' && here.tap !== tap && (!tap || this.shared.peek().playing))
+      this.player.value = { ...here, tap };
   }
 
   /** YouTube does not play the video here: the others do not wait for it. */
@@ -474,6 +484,7 @@ export class SharedVideo {
       const cur = p.getCurrentTime();
       const at = p.getPlayerState();
       const now = performance.now();
+      if (at === PLAYING || !s.playing) this.needsTap(false);
       // in time with whoever pressed Play, as they hear it (their sound reaches here later)
       const delay = this.later.follow(this.host.peers(), this.host.selfId(), s.ref);
       const target = localTarget(this.timeline(s), now, delay);
@@ -537,6 +548,7 @@ export class SharedVideo {
 
     if (at !== PLAYING && way.at === 'loading' && now - way.since < PATIENCE_MS) {
       if (at !== BUFFERING && now - this.askedAt > ASK_MS) this.start(p);
+      if (at !== BUFFERING && now - way.since > HELD_MS) this.needsTap();
       if (leads) this.lead(way.to, 'loading');
       else if (isRef) this.lead(target, 'playing');
       return;

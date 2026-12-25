@@ -6,6 +6,7 @@
 // 'none' (no frames), so the preview can say why.
 
 import { signal } from '@preact/signals';
+import { endVideo, unseenVideo } from './pictures.ts';
 
 export type Picture = 'ok' | 'dark' | 'frozen' | 'none' | 'unknown';
 
@@ -27,10 +28,7 @@ export class PictureWatch {
   watch(track: MediaStreamTrack | null): void {
     this.stop();
     if (!track || typeof document === 'undefined') return;
-    const v = document.createElement('video');
-    v.muted = true;
-    v.playsInline = true;
-    v.srcObject = new MediaStream([track]);
+    const v = unseenVideo(track);
     void v.play().catch(() => {});
     this.video = v;
     const canvas = document.createElement('canvas');
@@ -79,7 +77,7 @@ export class PictureWatch {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    if (this.video) this.video.srcObject = null;
+    if (this.video) endVideo(this.video);
     this.video = null;
     this.dark = 0;
     this.still = 0;

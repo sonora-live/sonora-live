@@ -65,6 +65,7 @@ export function YouTubeView({ small = false }: { small?: boolean }) {
             onReady: () => alive && video.attach(player),
             onStateChange: () => alive && video.stateChanged(),
             onError: (e: { data: number }) => failed(whyNot(e.data)),
+            onAutoplayBlocked: () => alive && video.needsTap(),
           },
         });
       },
@@ -85,6 +86,11 @@ export function YouTubeView({ small = false }: { small?: boolean }) {
   return (
     <section class={`yt ${small ? 'small' : ''}`} data-testid="youtube" aria-label={t('YouTube video')}>
       <div class="yt-frame" ref={host} />
+      {here.is === 'ready' && here.tap && (
+        <div class="yt-tap" role="status" data-testid="yt-tap">
+          {t('Tap the video to start it here.')}
+        </div>
+      )}
       {here.is === 'failed' && (
         <div class="yt-fail" role="alert">
           {words[here.why]()}

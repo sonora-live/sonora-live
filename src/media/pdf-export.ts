@@ -6,7 +6,7 @@
 // with a pause after each (`inkPicture`).
 
 import { drawStroke, drawText, type Ink, type Stroke, type TextNote } from './ink-core.ts';
-import { isPdf, openScore } from './pdf.ts';
+import { decoded, isPdf, openScore } from './pdf.ts';
 import { MAX_PIXELS } from './canvas-size.ts';
 
 /** how many pixels a layer of ink gets per point of the page (sharp when printed) */
@@ -65,7 +65,7 @@ export async function exportAnnotated(blob: Blob, name: string, ink: Ink[]): Pro
     doc = await writable(lib, blob).catch(() => pictures(lib, blob, name));
   } else {
     doc = await lib.PDFDocument.create();
-    const bmp = await createImageBitmap(blob);
+    const bmp = await decoded(blob);
     const s = fitting(bmp.width, bmp.height, 1);
     const [bw, bh] = [Math.round(bmp.width * s), Math.round(bmp.height * s)];
     // (as a JPEG: a photo as a PNG is ten times the size, and packing it stops the page for seconds)

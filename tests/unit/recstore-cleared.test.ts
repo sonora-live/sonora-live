@@ -24,3 +24,15 @@ it('the site’s data is cleared in the middle of a recording: it is said to be 
   expect(await isStored('rec-1')).toBe(false);
   await expect(w.file()).rejects.toThrow('cleared');
 });
+
+it('in a private window of an older Safari, which keeps no files: a recording goes on, and is whole', async () => {
+  db.noFiles = true;
+  const { RecWriter } = await import('../../src/media/recstore.ts');
+  const w = new RecWriter({ id: 'rec-2', started: 1, mime: 'video/mp4', kind: 'lesson', done: false });
+  await w.open();
+  for (const piece of ['one ', 'two ', 'three']) w.write(new Blob([piece]));
+  await w.close(3000);
+  expect(w.failed).toBe(false);
+  expect(await (await w.file()).blob.text()).toBe('one two three');
+  db.noFiles = false;
+});

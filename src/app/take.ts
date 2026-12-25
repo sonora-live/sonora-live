@@ -92,6 +92,10 @@ export interface TakeOptions {
   onend(why: 'full' | 'died'): void;
 }
 
+/** Safari times the pictures by the sound, so that both stand still together: since 18.4, which was also the first to write
+ * WebM. Before that it counts the sound and times the pictures by the clock, as Chrome does with AAC. */
+const picturesFollow = () => isAppleWebKit() && MediaRecorder.isTypeSupported('video/webm');
+
 /** One file being recorded. */
 interface Track {
   rec: MediaRecorder;
@@ -133,8 +137,7 @@ export class Take {
   readonly cut = new Set<string>();
   private comp: Compositor | null = null;
   private ctx: AudioContext | null = null;
-  /** its sound is AAC; and the clock by which Chrome's encoder counts it (null: it is timed like the pictures. WebKit
-   * does the opposite, and times these by the sound) */
+  /** its sound is AAC; and the clock by which it is counted (null: it is timed like the pictures, or these are timed by it) */
   private aac = false;
   private clock: SoundClock | null = null;
   private looking: ReturnType<typeof setTimeout> | undefined;
@@ -175,7 +178,7 @@ export class Take {
     const ctx = this.host.context();
     if (!ctx) throw new Error('no sound here');
     this.aac = await recordsAac(ctx);
-    if (this.aac && !isAppleWebKit()) this.clock = new SoundClock();
+    if (this.aac && !picturesFollow()) this.clock = new SoundClock();
     const mime = pickMime(false, this.aac);
     if (!mime) throw new Error('this browser cannot record');
     const q = QUALITY[this.o.quality];

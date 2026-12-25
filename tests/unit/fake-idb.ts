@@ -7,6 +7,8 @@ export interface FakeDb {
   /** the disk is full (a function: looked at when something is written); the browser refuses it altogether */
   full: boolean | (() => boolean);
   refused: boolean;
+  /** a private window of Safari before 18.4: no files */
+  noFiles?: boolean;
   /** the browser closes every connection (`told`: the page hears of it) */
   close(told: boolean): void;
 }
@@ -43,6 +45,7 @@ export function fakeIndexedDb(): FakeDb {
       for (const a of acts) a();
       t.oncomplete?.();
     });
+    t.abort = () => (acts.length = 0);
     t.objectStore = (name: string) => {
       if (![names].flat().includes(name)) throw new Error('NotFoundError');
       const m = fake.stores.get(`${db}/${name}`)!;
@@ -58,7 +61,11 @@ export function fakeIndexedDb(): FakeDb {
           .slice(0, n);
       return {
         // (a copy, as the real one makes; a Blob is not copied here)
-        put: (v: any, k?: string) => act(() => m.set(k ?? v.id, v instanceof Blob ? v : structuredClone(v))),
+        put: (v: any, k?: string) => {
+          if (fake.noFiles && v instanceof Blob)
+            throw new DOMException('BlobURLs are not yet supported.', 'DataCloneError');
+          return act(() => m.set(k ?? v.id, v instanceof Blob ? v : structuredClone(v)));
+        },
         get: (k: string) => act(() => m.get(k)),
         getAll: (r?: any, n?: number) => act(() => all(r, n).map(([, v]) => v)),
         getAllKeys: () => act(() => all(null).map(([k]) => k)),

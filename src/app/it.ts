@@ -687,8 +687,8 @@ export const IT: Record<string, string> = {
   'The speakers’ sound is taken out of the microphone, so the others do not hear themselves.':
     'L’audio degli altoparlanti viene tolto dal microfono, così gli altri non sentono sé stessi.',
   'Nothing reaches the microphone: nothing is taken out.': 'Al microfono non arriva niente: non si toglie niente.',
-  'Standard: the browser’s, removes echo reliably but turns the playing here down a little while the others play. Music-safe (the default on phones and tablets): never turns the playing down, may leave a little echo on small speakers. A backing track is always taken out.':
-    'Standard: quella del browser, toglie l’eco in modo affidabile ma abbassa un po’ il suono qui mentre gli altri suonano. Adatta alla musica (predefinita su telefoni e tablet): non abbassa mai il suono, può lasciare un po’ d’eco su altoparlanti piccoli. Una base musicale viene sempre tolta.',
+  'Standard: the browser’s, removes echo reliably but turns the playing here down a little while the others play. Music-safe (the default on phones, tablets and in Safari): never turns the playing down, may leave a little echo on small speakers. A backing track is always taken out.':
+    'Standard: quella del browser, toglie l’eco in modo affidabile ma abbassa un po’ il suono qui mentre gli altri suonano. Adatta alla musica (predefinita su telefoni, tablet e in Safari): non abbassa mai il suono, può lasciare un po’ d’eco su altoparlanti piccoli. Una base musicale viene sempre tolta.',
   'Others’ notes on': 'Note degli altri su',
   'Notes wait for sound': 'Note a tempo con l’audio',
   'their notes wait {ms} ms': 'le loro note aspettano {ms} ms',
@@ -986,10 +986,10 @@ export const IT: Record<string, string> = {
   'Earlier here': 'Prima qui',
   'Later here': 'Più tardi qui',
   'Set by ear: back to what was worked out': 'Regolato a orecchio: torna al valore calcolato',
-  'It is the default on phones and tablets: their own echo cancelling is made for telephone calls, and can take a piano out altogether.':
-    'È l’opzione predefinita su telefoni e tablet: la loro cancellazione dell’eco è fatta per le telefonate e può far sparire del tutto un pianoforte.',
-  'On phones and tablets it is made for telephone calls, and can take a piano out altogether: Music-safe keeps it.':
-    'Su telefoni e tablet è fatta per le telefonate e può far sparire del tutto un pianoforte: «Adatta alla musica» lo conserva.',
+  'It is the default on phones, tablets and in Safari: their own echo cancelling is made for telephone calls, and can take a piano out altogether.':
+    'È l’opzione predefinita su telefoni, tablet e in Safari: la loro cancellazione dell’eco è fatta per le telefonate e può far sparire del tutto un pianoforte.',
+  'On phones, tablets and in Safari it is made for telephone calls, and can take a piano out altogether: Music-safe keeps it.':
+    'Su telefoni, tablet e in Safari è fatta per le telefonate e può far sparire del tutto un pianoforte: «Adatta alla musica» lo conserva.',
   'sent as soon as someone joins': 'inviato appena entra qualcuno',
   'on your other device; whoever joins gets it too': 'sull’altro tuo dispositivo; lo riceverà anche chi entra',
   'not sent': 'non inviato',
@@ -1058,6 +1058,7 @@ export const IT: Record<string, string> = {
   '{name} is no longer on this device': '{name} non è più su questo dispositivo',
   'This video is no longer on YouTube, or it is private.': 'Questo video non è più su YouTube, oppure è privato.',
   'This video cannot be played here.': 'Questo video non può essere riprodotto qui.',
+  'Tap the video to start it here.': 'Tocca il video per avviarlo qui.',
   'The YouTube video is not in the recording, neither its picture nor its sound: browsers keep it apart.':
     'Il video di YouTube non è nella registrazione, né l’immagine né il suono: i browser lo tengono separato.',
   'To go to another room, leave this one first.': 'Per andare in un’altra stanza, esci prima da questa.',

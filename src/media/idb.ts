@@ -51,7 +51,14 @@ function transact<T>(
 ): Promise<T> {
   return new Promise((resolve, reject) => {
     const t = db.transaction(stores, mode);
-    const req = f(t);
+    let req: IDBRequest<T> | void;
+    try {
+      req = f(t);
+    } catch (e) {
+      // (what it had put there before that is not kept: a file's name without the file)
+      reject(e as Error);
+      return t.abort();
+    }
     t.oncomplete = () => resolve(req ? req.result : (undefined as T));
     t.onerror = () => reject(t.error);
     // a full disk ends it here, and only here

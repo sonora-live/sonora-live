@@ -46,6 +46,19 @@ it('the second student is announced as the first one was, though the first oneâ€
   expect(listed.map((n) => [n.title, n.how.renotify])).toEqual([['Mia joined your lesson', true]]);
 });
 
+it('on an iPhone, in the app on the home screen: from the service worker, the only place it shows one from', async () => {
+  const said: string[] = [];
+  vi.stubGlobal('navigator', {
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)',
+    serviceWorker: { ready: Promise.resolve({ showNotification: async (title: string) => void said.push(title) }) },
+  });
+  vi.stubGlobal('location', { href: '' });
+  const { systemNotify } = await import('../../src/app/notify.ts');
+  systemNotify('Leo joined your lesson', '', 'join');
+  await vi.waitFor(() => expect(said).toEqual(['Leo joined your lesson']));
+  expect(listed).toEqual([]);
+});
+
 it('whoever is back at the lesson finds nothing old among the systemâ€™s notifications', async () => {
   const { systemNotify } = await import('../../src/app/notify.ts');
   systemNotify('Someone is knocking', '', 'knock');

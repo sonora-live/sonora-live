@@ -21,7 +21,7 @@ import { session } from '../app/session.ts';
 import { instrumentAgain, settings, update, type EchoSetting } from '../app/settings.ts';
 import { askNotifications, chime, notifyPermission, toast, unlockChimes } from '../app/notify.ts';
 import { installable, promptInstall } from '../app/pwa.ts';
-import { REPO_URL, isMobile } from '../app/platform.ts';
+import { REPO_URL, isMobile, telephoneEcho } from '../app/platform.ts';
 import { AUDIO_QUALITY, VIDEO_QUALITY, type AudioQuality, type VideoQuality } from '../media/constraints.ts';
 import { canPickSpeaker, listDevices, type DeviceLists } from '../media/local.ts';
 import { hasBuiltInTurn, relayIncomplete } from '../net/ice.ts';
@@ -233,13 +233,13 @@ function AudioTab({ devices }: { devices: DeviceLists }) {
                 : t(
                     'Standard: the browser’s echo cancelling. It removes echo reliably, but turns your playing down a little while the others play. Try Music-safe if your sustained notes sound cut for the others.',
                   )}{' '}
-              {isMobile &&
+              {telephoneEcho &&
                 (session.musicSafe.value
                   ? t(
-                      'It is the default on phones and tablets: their own echo cancelling is made for telephone calls, and can take a piano out altogether.',
+                      'It is the default on phones, tablets and in Safari: their own echo cancelling is made for telephone calls, and can take a piano out altogether.',
                     )
                   : t(
-                      'On phones and tablets it is made for telephone calls, and can take a piano out altogether: Music-safe keeps it.',
+                      'On phones, tablets and in Safari it is made for telephone calls, and can take a piano out altogether: Music-safe keeps it.',
                     ))}{' '}
               {t('Either way, a backing track playing here is always taken out of your microphone.')}
             </p>

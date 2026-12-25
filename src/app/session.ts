@@ -7,9 +7,10 @@ import { chosenSpeaker, LocalMedia } from '../media/local.ts';
 import { engine } from '../media/engine.ts';
 import { FileReceiver, FileSender, shortName, type FileHead } from './files.ts';
 import { musicSafe } from '../media/mic-plan.ts';
-import { browser, isMobile, os } from './platform.ts';
+import { browser, os, telephoneEcho } from './platform.ts';
 import { inPage } from '../media/library.ts';
 import { Meter, resumeMeters } from '../media/meter.ts';
+import { wakePictures } from '../media/pictures.ts';
 import { MidiHub } from '../midi/hub.ts';
 import { MidiTape } from '../midi/tape.ts';
 import { newRoomCode, normalizeRoomCode } from '../net/code.ts';
@@ -432,7 +433,7 @@ export class Session {
     return e === 'on' || (e === 'auto' && !this.media.headphones.value);
   });
   /** the music-safe echo canceller is the one chosen, by hand or by default here (a phone or tablet) */
-  readonly musicSafe = computed(() => musicSafe(settings.value.canceller, isMobile));
+  readonly musicSafe = computed(() => musicSafe(settings.value.canceller, telephoneEcho));
   /** how this side listens, as the control bar shows it (detected by the output's name until chosen) */
   readonly listening = computed<'headphones' | 'speakers'>(() => (this.pureEcho.value ? 'speakers' : 'headphones'));
 
@@ -670,7 +671,6 @@ export class Session {
       // at once: a page that goes to the background may not get to it later
       this.tellState();
       if (document.hidden || this.phase.peek() !== 'room') return;
-      void this.lockScreen();
       // a phone gives the sound back after a call, but does not always start it again
       this.wake();
     });
@@ -1559,12 +1559,15 @@ export class Session {
     this.parts.link(id)?.sendControl({ t: 'cam-stop' }, true);
   }
 
-  /** Sound again, wherever it stopped: the voices, the engine, the meter. From any tap, and back on the page. */
+  /** Sound and pictures again, wherever they stopped, and the screen kept on. From any tap, and back on the page. */
   private wake(): void {
     this.media.unlockAudio();
     engine.wake();
     resumeMeters();
     this.voices.replay();
+    wakePictures();
+    // (Safari on an iPhone, before version 17, allows this only from a tap)
+    void this.lockScreen();
   }
 
   /** The button that starts every sound the browser held back. */

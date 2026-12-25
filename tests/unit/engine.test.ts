@@ -294,3 +294,8 @@ describe('a sound card at 192 kHz', () => {
     expect(await rateFor('Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0')).toBe(192_000);
   });
 });
+
+it('the lesson entered with Bluetooth headphones on, at a telephone’s 24 kHz: taken off, the piano and the track are not dull', async () => {
+  await pair(PHONE, {}, () => (FakeContext.deviceRate = 24_000));
+  expect(FakeContext.engine.sampleRate).toBe(48_000);
+});

@@ -305,6 +305,7 @@ export class Tab {
           return el;
         },
         querySelector: () => null,
+        querySelectorAll: () => [],
       }),
       location: this.location,
       history: {

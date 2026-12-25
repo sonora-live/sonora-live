@@ -14,6 +14,7 @@ import simdWasmUrl from '@mediapipe/selfie_segmentation/selfie_segmentation_solu
 import simdDataUrl from '@mediapipe/selfie_segmentation/selfie_segmentation_solution_simd_wasm_bin.data?url';
 import jsUrl from '@mediapipe/selfie_segmentation/selfie_segmentation_solution_wasm_bin.js?url';
 import wasmUrl from '@mediapipe/selfie_segmentation/selfie_segmentation_solution_wasm_bin.wasm?url';
+import { endVideo, unseenVideo } from './pictures.ts';
 
 const FILES: Record<string, string> = {
   'selfie_segmentation.binarypb': binarypbUrl,
@@ -139,7 +140,7 @@ export class Blurred {
   private pushFrame: () => void;
   private canvas = document.createElement('canvas');
   private g: CanvasRenderingContext2D;
-  private video = document.createElement('video');
+  private video: HTMLVideoElement;
   private busy = false;
   /** masks that failed, in a row */
   private failures = 0;
@@ -185,9 +186,7 @@ export class Blurred {
     this.track = c.track;
     this.pushFrame = c.frame;
     this.track.contentHint = 'motion';
-    this.video.muted = true;
-    this.video.playsInline = true;
-    this.video.srcObject = new MediaStream([source]);
+    this.video = unseenVideo(source);
   }
 
   /** Blur `source` (loads the segmentation the first time). */
@@ -418,6 +417,6 @@ export class Blurred {
     // (one that is making a mask, once it has)
     if (!this.busy) this.giveBack();
     this.track.stop();
-    this.video.srcObject = null;
+    endVideo(this.video);
   }
 }

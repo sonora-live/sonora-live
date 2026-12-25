@@ -77,6 +77,8 @@ const TAIL_S = 0.3;
 const STOPPED_MS = 2000;
 /** up to this rate the canceller has time to spare (stereo, 0.3 s of echo: a third of a block at 96 kHz) */
 const MAX_RATE = 96_000;
+/** a music rate: below it is a telephone's */
+const MIN_RATE = 44_100;
 /** what could not be downloaded is asked for once more after this long */
 const RELOAD_MS = 20_000;
 
@@ -92,12 +94,14 @@ interface Voice {
 /**
  * At the device's own rate: forcing another (48 kHz on a 44.1 kHz output) adds a resampler, and its delay. Except above
  * 96 kHz (a studio interface set to 192): the echo canceller's work grows with the rate, and there it needs more than
- * the time of a block, while everything sent is 48 kHz anyway. (Firefox takes no microphone into a context of another
- * rate than the device's.)
+ * the time of a block, while everything sent is 48 kHz anyway. And below 44.1 kHz: a Bluetooth headset whose microphone is
+ * in use, on a telephone's 16 or 24 kHz. A context keeps the rate it was born with: the headset taken off, the track, the
+ * piano and what is sent would be dull until the page is loaded again. (Firefox takes no microphone into a context of
+ * another rate than the device's.)
  */
 function openContext(AC: typeof AudioContext): AudioContext {
   const own = new AC({ latencyHint: 'interactive' });
-  if (own.sampleRate <= MAX_RATE || browser === 'firefox') return own;
+  if ((own.sampleRate >= MIN_RATE && own.sampleRate <= MAX_RATE) || browser === 'firefox') return own;
   void own.close().catch(() => {});
   return new AC({ latencyHint: 'interactive', sampleRate: 48_000 });
 }

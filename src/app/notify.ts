@@ -3,6 +3,7 @@
 
 import { signal } from '@preact/signals';
 import { t } from './i18n.ts';
+import { os } from './platform.ts';
 import { engine } from '../media/engine.ts';
 
 export type ToastKind = 'info' | 'join' | 'leave' | 'warn' | 'error' | 'success' | 'knock' | 'chat';
@@ -233,6 +234,8 @@ export function systemNotify(title: string, body: string, tag: string): void {
   // heard as that one was (without it, it is put there in silence)
   const about = { body, tag, renotify: true, icon: './icons/icon-192.png' };
   try {
+    // (the app on an iPhone's home screen makes one without complaint, and shows nothing)
+    if (os === 'ios') throw new Error('from the service worker only');
     const n = new Notification(title, { ...about, badge: './icons/badge-96.png' });
     shown.set(tag, n);
     n.onclick = () => {
@@ -240,7 +243,7 @@ export function systemNotify(title: string, body: string, tag: string): void {
       n.close();
     };
   } catch {
-    // Android Chrome needs a service worker notification (a tap on it: public/notify-sw.js)
+    // Android and iOS show one only from the service worker (a tap on it: public/notify-sw.js)
     void navigator.serviceWorker?.ready
       .then(async (r) => {
         await r.showNotification(title, { ...about, data: location.href });

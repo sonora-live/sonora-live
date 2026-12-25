@@ -52,6 +52,11 @@ export const os = typeof navigator === 'undefined' ? 'other' : detectOS();
 export const browser = typeof navigator === 'undefined' ? 'other' : detectBrowser();
 export const isMobile = os === 'ios' || os === 'android';
 
+/** The browser's echo cancelling here is the system's telephone processing, made for voices, whatever a page asks for:
+ * on a phone or a tablet, and in Safari on a Mac too (WebKit's CoreAudioCaptureUnit: kAudioUnitSubType_VoiceProcessingIO on
+ * both). Other browsers on a computer have their own, with its noise suppression and gain off. */
+export const telephoneEcho = isMobile || browser === 'safari';
+
 /** Safari, and every browser on an iPhone or iPad: Safari inside, whatever it is called. */
 export function isAppleWebKit(): boolean {
   const ua = navigator.userAgent;

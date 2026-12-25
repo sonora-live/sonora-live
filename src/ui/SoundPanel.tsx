@@ -297,7 +297,7 @@ function Card({ peer }: { peer: PeerView | null }) {
         <Row
           label={t('Echo cancelling')}
           tip={t(
-            'Standard: the browser’s, removes echo reliably but turns the playing here down a little while the others play. Music-safe (the default on phones and tablets): never turns the playing down, may leave a little echo on small speakers. A backing track is always taken out.',
+            'Standard: the browser’s, removes echo reliably but turns the playing here down a little while the others play. Music-safe (the default on phones, tablets and in Safari): never turns the playing down, may leave a little echo on small speakers. A backing track is always taken out.',
           )}
         >
           <Choice<'std' | 'music'>
@@ -310,7 +310,7 @@ function Card({ peer }: { peer: PeerView | null }) {
                 value: 'std',
                 label: t('Standard'),
                 tip: t(
-                  'On phones and tablets it is made for telephone calls, and can take a piano out altogether: Music-safe keeps it.',
+                  'On phones, tablets and in Safari it is made for telephone calls, and can take a piano out altogether: Music-safe keeps it.',
                 ),
               },
               { value: 'music', label: t('Music-safe') },

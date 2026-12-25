@@ -10,24 +10,35 @@ test.afterEach(closeAll);
 
 type W = { made: number; YT?: unknown };
 
-/** Someone with a stand-in for YouTube, in a room (`hash`: that one); `refuse`: the number of the error it answers with. */
-async function inRoom(browser: Browser, refuse?: number, hash = ''): Promise<Page> {
+/** what the stand-in answers: the number of an error, or that the browser starts it only from a tap on it */
+type Refuses = number | 'tap';
+
+/** Someone with a stand-in for YouTube, in a room (`hash`: that one). */
+async function inRoom(browser: Browser, refuse?: Refuses, hash = ''): Promise<Page> {
   const ctx = await browser.newContext({ permissions: media() });
   await ctx.addInitScript((error) => {
     const w = window as unknown as W;
     w.made = 0;
     class Player {
       state = 5;
-      constructor(el: HTMLElement, o: { events: { onReady(): void; onError(e: { data: number }): void } }) {
+      constructor(
+        el: HTMLElement,
+        private o: { events: { onReady(): void; onError(e: { data: number }): void; onAutoplayBlocked(): void } },
+      ) {
         w.made++;
         el.textContent = 'video';
+        el.style.height = '100%';
+        el.onclick = () => (this.state = 1);
         // (the real one says that it is ready before it says what is wrong)
         setTimeout(() => {
           o.events.onReady();
-          if (error) o.events.onError({ data: error });
+          if (typeof error === 'number') o.events.onError({ data: error });
         }, 50);
       }
-      playVideo = () => (this.state = 1);
+      playVideo() {
+        if (error === 'tap' && this.state === 5) this.o.events.onAutoplayBlocked();
+        else this.state = 1;
+      }
       pauseVideo = () => (this.state = 2);
       getPlayerState = () => this.state;
       getCurrentTime = () => 0;
@@ -45,7 +56,7 @@ async function inRoom(browser: Browser, refuse?: number, hash = ''): Promise<Pag
 }
 
 /** Someone alone in a room, with a video shared. */
-async function watching(browser: Browser, refuse?: number): Promise<Page> {
+async function watching(browser: Browser, refuse?: Refuses): Promise<Page> {
   const page = await inRoom(browser, refuse);
   await openTool(page, 'track');
   await page.getByTestId('yt-toggle').click();
@@ -54,6 +65,20 @@ async function watching(browser: Browser, refuse?: number): Promise<Page> {
   await expect(page.getByTestId('youtube')).toBeVisible();
   return page;
 }
+
+test('in Safari a video starts only from a tap on it: it says so, and the tap reaches it through the words too', async ({
+  browser,
+}) => {
+  const p = await watching(browser, 'tap');
+  await expect(p.getByTestId('yt-seek')).toBeEnabled();
+  await expect(p.getByTestId('yt-tap')).toHaveCount(0);
+  await p.getByTestId('yt-play').click();
+  const says = p.getByTestId('yt-tap');
+  await expect(says).toHaveText('Tap the video to start it here.');
+  const { x, y, width, height } = (await says.boundingBox())!;
+  await p.mouse.click(x + width / 2, y + height / 2);
+  await expect(says).toHaveCount(0);
+});
 
 test('a score opened while a video plays: the video goes on, small in its corner', async ({ browser }) => {
   const p = await watching(browser);

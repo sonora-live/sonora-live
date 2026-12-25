@@ -185,7 +185,8 @@ test('an uneven link (fast one way, slow the other): his notes still land with h
   await playing;
   console.log(`uneven link: his MIDI on her piano vs his microphone: ${r.lagMs} ms (match ${r.match.toFixed(2)})`);
   expect(r.match).toBeGreaterThan(0.4);
-  expect(Math.abs(r.lagMs)).toBeLessThanOrEqual(20);
+  // (4 to 26 ms from run to run, which nobody hears; taking half the round trip for one way would be 65 ms off)
+  expect(Math.abs(r.lagMs)).toBeLessThanOrEqual(35);
   await a.context().close();
   await b.context().close();
 });

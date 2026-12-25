@@ -151,6 +151,8 @@ class OpfsBackend implements Backend {
   }
 }
 
+type Piece = Blob | ArrayBuffer;
+
 /** IndexedDB: one store of pieces (keyed id/n), one of descriptions. */
 class IdbBackend implements Backend {
   private ask = database('sonora-recordings', (db) => {
@@ -179,14 +181,25 @@ class IdbBackend implements Backend {
     // (cleared by the browser meanwhile: its beginning is gone, and what follows does not make it a recording)
     if (await this.meta(m.id)) await this.open(m);
   }
+  private keep(data: Piece, id: string, n: number): Promise<unknown> {
+    return this.tx('parts', 'readwrite', (s) => s.put(data, `${id}/${pad(n)}`));
+  }
   async put(id: string, n: number, data: Blob): Promise<void> {
-    await this.tx('parts', 'readwrite', (s) => s.put(data, `${id}/${pad(n)}`));
+    await this.keep(data, id, n).catch(async (e) => {
+      // (a private window of Safari before 18.4 keeps no files here, but takes what is in them)
+      if ((e as Error).name !== 'DataCloneError') throw e;
+      await this.keep(await data.arrayBuffer(), id, n);
+    });
+  }
+  private async pieces(id: string, most?: number): Promise<Blob[]> {
+    const all = await this.tx('parts', 'readonly', (s) => s.getAll(this.range(id), most) as IDBRequest<Piece[]>);
+    return all.map((x) => (x instanceof Blob ? x : new Blob([x])));
   }
   async first(id: string): Promise<Blob | null> {
-    return (await this.tx('parts', 'readonly', (s) => s.getAll(this.range(id), 1) as IDBRequest<Blob[]>))[0] ?? null;
+    return (await this.pieces(id, 1))[0] ?? null;
   }
-  async parts(id: string): Promise<Blob[]> {
-    return this.tx('parts', 'readonly', (s) => s.getAll(this.range(id)) as IDBRequest<Blob[]>);
+  parts(id: string): Promise<Blob[]> {
+    return this.pieces(id);
   }
   async remove(id: string): Promise<void> {
     await this.tx('parts', 'readwrite', (s) => s.delete(this.range(id)));

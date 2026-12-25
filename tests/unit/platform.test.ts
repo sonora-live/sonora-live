@@ -13,8 +13,8 @@ const LINUX = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like G
 async function on(navigator: object, finger: boolean) {
   vi.stubGlobal('navigator', navigator);
   vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(pointer: coarse)' && finger }));
-  const { os, isMobile } = await import('../../src/app/platform.ts');
-  return { os, music: musicSafe('auto', isMobile) };
+  const { os, telephoneEcho } = await import('../../src/app/platform.ts');
+  return { os, music: musicSafe('auto', telephoneEcho) };
 }
 
 describe('a tablet that calls itself a computer', () => {
@@ -40,6 +40,19 @@ describe('a tablet that calls itself a computer', () => {
     expect(await on(laptop, false)).toEqual({ os: 'linux', music: false });
     vi.resetModules();
     expect(await on({ ...laptop, maxTouchPoints: 0 }, false)).toEqual({ os: 'linux', music: false });
+  });
+});
+
+describe('a piano beside a Mac, on its speakers', () => {
+  const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)';
+  const mac = (userAgent: string) => on({ userAgent, platform: 'MacIntel', maxTouchPoints: 0 }, false);
+  it('in Safari: the echo cancelling that leaves the piano alone (its own is the telephone’s, as on an iPhone)', async () => {
+    const safari = `${MAC} AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15`;
+    expect(await mac(safari)).toEqual({ os: 'macos', music: true });
+  });
+  it('in Chrome: Chrome’s own, which is told to leave the rest alone', async () => {
+    const chrome = `${MAC} AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36`;
+    expect(await mac(chrome)).toEqual({ os: 'macos', music: false });
   });
 });
 

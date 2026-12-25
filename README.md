@@ -59,8 +59,8 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
   output's name; once chosen, it is remembered for that output (an audio interface, the laptop's speakers) and
   switches by itself when you plug in or out.
 - **Echo cancelling on speakers**, in two ways. The browser's own, the default on computers, removes echo reliably
-  (its noise suppression and automatic gain stay off). The _music-safe_ one, the default on phones and tablets, whose
-  own echo cancelling is made for telephone calls and can take a piano out altogether: the app subtracts what the
+  (its noise suppression and automatic gain stay off). The _music-safe_ one, the default on phones, tablets and in
+  Safari, whose own echo cancelling is made for telephone calls and can take a piano out altogether: the app subtracts what the
   speakers play from the microphone (a linear echo canceller, [SpeexDSP](https://gitlab.xiph.org/xiph/speexdsp)'s MDF
   compiled to WebAssembly, full band at 48 kHz, in an AudioWorklet, no added delay) and does not turn your playing
   down, also when you play the same notes together (once it has heard the others alone for a few seconds), but may leave

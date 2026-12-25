@@ -76,6 +76,31 @@ test('leaving while still entering really leaves, at any moment; entering again 
   expect(await peers(a)).toHaveLength(1);
 });
 
+test('after a telephone call on an iPhone, which stops everything: one tap, and all are heard and move again', async ({
+  browser,
+}) => {
+  const a = await person(browser, 'Clara', 'teacher');
+  await enter(a);
+  const b = await person(browser, 'Leo', 'student', await codeOf(a));
+  await enter(b);
+  await connected(a, 1);
+  /** what plays of what shows or sounds a stream */
+  const still = () =>
+    a.evaluate(() =>
+      [...document.querySelectorAll<HTMLMediaElement>('audio, video')]
+        .filter((el) => el.srcObject && el.paused)
+        .map((el) => el.tagName),
+    );
+  await expect.poll(() => a.evaluate(() => document.querySelectorAll('video').length)).toBeGreaterThan(1);
+  await expect.poll(still).toEqual([]);
+  await a.evaluate(() => {
+    for (const el of document.querySelectorAll<HTMLMediaElement>('audio, video')) el.pause();
+  });
+  expect((await still()).length).toBeGreaterThan(2);
+  await a.locator('.stage').click({ position: { x: 5, y: 5 } });
+  await expect.poll(still).toEqual([]);
+});
+
 test('a file sent before anyone is there waits, and reaches whoever comes first', async ({ browser }) => {
   const a = await person(browser, 'Clara', 'teacher');
   await enter(a);

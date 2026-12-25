@@ -1587,7 +1587,7 @@ describe('the video', () => {
 describe('the video, as YouTube’s player really is: it takes seconds to load', () => {
   /** Measured on the real one: what it has not loaded takes `far` ms, a seek within what it has 300 ms; sent somewhere
    * while it loads, it begins again from nothing. */
-  const attach = (v: Person['video'], far: number, lag = 0) => {
+  const attach = (v: Person['video'], far: number, lag = 0, tap: 'wanted' | 'done' = 'done') => {
     /** what it said last: it is a page of its own, and hears and answers `lag` ms later */
     let said = { state: -1, pos: 0, since: 0 };
     const say = () => {
@@ -1614,6 +1614,12 @@ describe('the video, as YouTube’s player really is: it takes seconds to load',
       heard,
       at: () => (state === 1 ? pos + ((performance.now() - since) / 1000) * rate : pos),
       plays: () => state === 1,
+      /** somebody taps the video itself */
+      tapped() {
+        tap = 'done';
+        plays = true;
+        load();
+      },
       /** its connection fails for a moment */
       stall: (ms: number) => load(ms),
     };
@@ -1642,6 +1648,8 @@ describe('the video, as YouTube’s player really is: it takes seconds to load',
     v.attach({
       playVideo: () =>
         told(() => {
+          // (Safari: only a finger on it starts it. YouTube's player says so)
+          if (tap === 'wanted') return v.needsTap();
           plays = true;
           if (state !== 1 && state !== 3) load();
         }),
@@ -1654,8 +1662,9 @@ describe('the video, as YouTube’s player really is: it takes seconds to load',
         told(() => {
           p.seeks++;
           if (state === 1) become(2);
-          plays ||= state < 0;
           pos = s;
+          if (tap === 'wanted') return say();
+          plays ||= state < 0;
           load();
         }),
       getCurrentTime: () => (said.state === 1 ? said.pos + ((performance.now() - said.since) / 1000) * rate : said.pos),
@@ -1762,6 +1771,49 @@ describe('the video, as YouTube’s player really is: it takes seconds to load',
     const at = sp.at();
     await wait(30_000);
     expect(sp.at() - at).toBeGreaterThan(25);
+  });
+
+  /** what this side's player asks of whoever looks at it */
+  const asks = (p: Person) => {
+    const here = p.video.player.value;
+    return here.is === 'ready' && here.tap;
+  };
+  it('in Safari it starts only from a tap on the video: that is said, the others wait for the teacher’s, and one tap is enough', async () => {
+    const t = w.join('teacher');
+    const s = w.join('student');
+    t.video.open('dQw4w9WgXcQ');
+    await wait(100);
+    const [tp, sp] = [attach(t.video, 500, 0, 'wanted'), attach(s.video, 500, 0, 'wanted')];
+    expect([asks(t), asks(s)]).toEqual([false, false]);
+    t.video.play();
+    await wait(3000);
+    expect([asks(t), asks(s)]).toEqual([true, true]);
+    tp.tapped();
+    await wait(2000);
+    expect([asks(t), tp.plays(), tp.at() < 2]).toEqual([false, true, true]);
+    sp.tapped();
+    await wait(8000);
+    together(s, tp, sp);
+    expect(asks(s)).toBe(false);
+    // and from then on by itself
+    t.video.pause();
+    await wait(1000);
+    t.video.play();
+    await wait(8000);
+    together(s, tp, sp);
+    expect([asks(t), asks(s)]).toEqual([false, false]);
+  });
+
+  it('paused before anybody tapped it: nothing is asked any more', async () => {
+    const t = w.join('teacher');
+    t.video.open('dQw4w9WgXcQ');
+    attach(t.video, 500, 0, 'wanted');
+    t.video.play();
+    await wait(3000);
+    expect(asks(t)).toBe(true);
+    t.video.pause();
+    await wait(500);
+    expect(asks(t)).toBe(false);
   });
 
   /** the link is shared, and YouTube gives each their player after this long (null: it never does) */

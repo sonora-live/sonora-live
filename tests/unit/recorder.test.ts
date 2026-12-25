@@ -2,7 +2,7 @@
 // parts (its storage, its locks, the encoder, the audio graph) are played by small stand-ins; a second tab is a
 // second copy of the app's modules in the same browser.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { signal } from '@preact/signals';
 import { chrome } from './support/mp4.ts';
 
@@ -284,7 +284,12 @@ async function tab(voices = false) {
   const onInstrument = signal(false);
   const track = new Node('track');
   const delays = { in: 0, out: 0 };
+  /** how long the sound stood still so far (ms) */
+  const stood = { ms: 0 };
   const ctx = {
+    get currentTime() {
+      return (performance.now() - stood.ms) / 1000;
+    },
     createMediaStreamDestination: () => (mix.push(new Destination()), mix.at(-1)),
     createMediaStreamSource: (s: { tracks: { name: string }[] }) => new Node(s.tracks[0].name),
     createDelay: () => new Through(),
@@ -314,7 +319,7 @@ async function tab(voices = false) {
     note: (x: string) => chat.push(x),
     allowed: () => true,
   } as never);
-  return { rec, mic, screen, mine, peers, sent, chat, mix, oneSided, pianos, onInstrument, delays };
+  return { rec, mic, screen, mine, peers, sent, chat, mix, oneSided, pianos, onInstrument, delays, stood };
 }
 const person = (id: string, name: string) => ({
   id,
@@ -716,6 +721,32 @@ describe('when something goes wrong', () => {
     for (const r of h.recorders) expect([96_000, 128_000, 160_000, 192_000]).toContain(r.o.audioBitsPerSecond);
     await stop(rec);
     expect(h.saved.map((f) => f.name.split('.').pop())).toEqual(['mp4', 'm4a', 'm4a']);
+  });
+
+  it('after a call, in Safari: the sound does not run ahead of the picture (18.4 sees to that itself, those before do not)', async () => {
+    h.aac = true;
+    const nav = navigator as { userAgent: string };
+    const { isTypeSupported } = MediaRecorder;
+    onTestFinished(() => {
+      nav.userAgent = 'test';
+      MediaRecorder.isTypeSupported = isTypeSupported;
+    });
+    /** what is noted of how late the sound is, at the end of a recording in which it stood still for four seconds */
+    const noted = async (version: string, webm: boolean) => {
+      nav.userAgent = `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${version} Safari/605.1.15`;
+      MediaRecorder.isTypeSupported = (type) => webm || !type.includes('webm');
+      const { rec, stood } = await tab();
+      await rec.start();
+      await wait(8000);
+      stood.ms += 4000;
+      await wait(8000);
+      const [f] = [...folders().values()].slice(-1);
+      const { late } = JSON.parse(await f.m.get('meta.json').blob.text()) as { late?: [number, number][] };
+      await stop(rec);
+      return late?.at(-1)![1];
+    };
+    expect(await noted('17.6', false)).toBe(4000);
+    expect(await noted('18.4', true)).toBeUndefined();
   });
 
   it('a file that has no sound in it: said at once, not found out at home', async () => {
