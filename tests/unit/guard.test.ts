@@ -128,6 +128,25 @@ describe('the music on a line that has become too narrow for it', () => {
     expect(g.soundOf(48_000)).toBe(48_000);
   });
 
+  it('the picture beside it, which has as little as possible, does not crowd it out every few seconds to get more', () => {
+    const g = new LatencyGuard();
+    played(g, 0, 20, good);
+    // (room for the sound at its least and a picture of 100 kbit/s)
+    let queued = 0;
+    const line = (sound: number) => {
+      const full = sound + Math.min(g.cap, WANT) > 164_000;
+      queued += Number(full);
+      return full ? 500 : 40;
+    };
+    played(g, 20, 60, line);
+    queued = 0;
+    played(g, 80, 600, line);
+    expect(queued).toBeLessThan(15);
+    // and where there is room again it is soon as asked
+    played(g, 680, 330, good);
+    expect([g.cap, g.soundOf(HIGH)]).toEqual([Infinity, HIGH]);
+  });
+
   it('on another network it is as asked again', () => {
     const g = new LatencyGuard();
     played(g, 0, 20, good);
@@ -155,16 +174,10 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
   /** what is asked for the sound, bit/s */
   let asSound = 0;
   /** what else the browser says, for the tests of a narrow line */
-  const none = { lost: false, picture: 0, reports: 0, room: 0, file: 0, address: '', relay: false };
+  const none = { lost: false, picture: 0, reports: 0, room: 0, file: 0, address: '' };
   let more = { ...none };
   /** which connection the file goes over (0: any), of so many */
   let [fileFor, made] = [0, 0];
-  const theirs = () => ({
-    id: 'd',
-    type: 'remote-candidate',
-    address: more.address,
-    candidateType: more.relay ? 'relay' : 'srflx',
-  });
   class Connection {
     private readonly nth = ++made;
     signalingState = 'stable';
@@ -221,7 +234,7 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
           },
         ],
         ...(safari16 ? [['b', unused] as const] : []),
-        ...(more.address ? [['d', theirs()] as const] : []),
+        ...(more.address ? [['d', { id: 'd', type: 'remote-candidate', address: more.address }] as const] : []),
         [
           'f',
           { id: 'f', type: 'data-channel', label: 'file', bytesSent: fileFor && fileFor !== this.nth ? 0 : more.file },
@@ -340,17 +353,16 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
     link.close();
   });
 
-  it('through a relay, whose address is the same whatever is behind it: another line is another line', async () => {
-    [way, rtt] = ['relayed', 40];
-    more = { ...none, address: '192.0.2.99', relay: true };
+  it('through a relay, whose address is the same whatever is behind it: their new network may be further away', async () => {
+    [way, rtt, reported] = ['relayed', 20, 20];
+    more = { ...none, address: '192.0.2.99' };
     const { link, wait } = connected();
-    await wait(10);
-    more = { ...more, lost: true, picture: 580, reports: 1 };
-    await wait(15);
-    expect(asSound).toBeLessThan(128_000);
-    [way, more] = ['relayed, once more', { ...none, address: '192.0.2.99', relay: true }];
-    await wait(2.5);
+    await wait(30);
     expect(asSound).toBe(128_000);
+    // (the first reports are still about the way before)
+    [asSound, way, rtt] = [0, 'relayed, once more', 160];
+    await wait(60);
+    expect(asSound).toBe(0);
     link.close();
   });
 
@@ -414,6 +426,19 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
       if (i) expect([audioInKbps, bufferMs]).toEqual([192, 70]);
     }
     safari16 = false;
+    link.close();
+  });
+
+  it('in Firefox, which counts anew when the picture changes its size: the panel never shows less than nothing', async () => {
+    sound = 100;
+    const { link } = connected();
+    for (const from of [100, 0, 1]) {
+      sound = from;
+      await vi.advanceTimersByTimeAsync(1000);
+      const { audioInKbps, videoOut } = (await link.stats())!;
+      expect(audioInKbps ?? 0).toBeGreaterThanOrEqual(0);
+      expect(videoOut?.kbps ?? 0).toBeGreaterThanOrEqual(0);
+    }
     link.close();
   });
 

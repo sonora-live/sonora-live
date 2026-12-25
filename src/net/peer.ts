@@ -125,8 +125,8 @@ const SETTLED_MS = 3000;
 /** Which way a path goes: our addresses, at home and seen from outside, and theirs. After a change of network it is
  * another one, after a search on the same network not ('': the browser does not say). */
 function wayOf(all: Map<string, Record<string, unknown>>, theirs?: Record<string, unknown>): string {
-  // (Firefox hides one that it learnt by itself, and a relay's says nothing of the way behind it)
-  if (!theirs?.address || theirs.address === '(redacted)' || theirs.candidateType === 'relay') return '';
+  // (Firefox hides one that it learnt by itself. And behind a relay they may have changed networks, which nobody sees)
+  if (!theirs?.address || theirs.address === '(redacted)') return '';
   const ours = [...all.values()].filter((v) => v.type === 'local-candidate' && v.candidateType !== 'relay');
   return [...new Set(ours.map((v) => String(v.address))), String(theirs.address)].sort().join(' ');
 }
@@ -209,7 +209,7 @@ export class PeerLink {
   /** measurement counters at the last poll: the guard only takes new measurements */
   private pairResponses = -1;
   /** the last round trips on the path in use */
-  private trips: { path: string; ms: number[]; since: number } = { path: '', ms: [], since: -Infinity };
+  private trips = { path: '', ms: [] as number[], same: true, since: -Infinity };
   private readonly heldUp = new HeldUp();
   /** the bytes given to the MIDI channel, how many of them have left, and when that was last seen to change */
   private notes = { given: 0, left: 0, at: 0 };
@@ -879,7 +879,7 @@ export class PeerLink {
         // (the same way found again, by a search on a line so full that the browser took it for gone: still as narrow)
         const same = !this.trips.path || (way !== '' && way === this.way);
         if (this.guard.anew(same)) void this.applyParams();
-        this.trips = { path, ms: [], since: same ? -Infinity : now };
+        this.trips = { path, ms: [], same, since: this.trips.path ? now : -Infinity };
         this.pairResponses = -1;
       }
       this.way = way;
@@ -913,9 +913,11 @@ export class PeerLink {
       const ms = Math.round(v.roundTripTime * 1000);
       if (kind === 'audio') out.audioRtt = ms;
       else if (pair?.availableOutgoingBitrate !== undefined) continue;
-      // a new measurement when its count moves (just after a change of path it may still be that of the one before)
+      // a new measurement when its count moves. Just after a change of path it may still be that of the one before; if
+      // that was over the same line, a long one is a queue all the same
       const n = Number(v.roundTripTimeMeasurements ?? 0);
-      if (n !== this.reports[kind] && now - this.trips.since > REPORT_MS) fresh.push(ms);
+      const old = now - this.trips.since < REPORT_MS && !(this.trips.same && ms > (out.rtt ?? 0));
+      if (n !== this.reports[kind] && !old) fresh.push(ms);
       this.reports[kind] = n;
     }
     const delta = (key: string, v: Record<string, number>) => {
@@ -926,7 +928,8 @@ export class PeerLink {
       if (dt <= 0) return null;
       const d: Record<string, number> = { dt };
       for (const k of Object.keys(v)) d[k] = (v[k] ?? 0) - (p.v[k] ?? 0);
-      return d;
+      // (Firefox begins to count anew when the picture changes its size: nothing can be said of this second)
+      return d.bytes < 0 ? null : d;
     };
     let fileBytes = 0;
     for (const v of all.values()) {

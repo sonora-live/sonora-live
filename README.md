@@ -347,7 +347,7 @@ Measured by the browser tests over the network simulator (the numbers each run p
 | MIDI under 0 to 30 ms of jitter | the rhythm as heard stays within 3 ms |
 | MIDI with 3 % loss and jitter | no note lost, none left hanging |
 | A 700 kbit/s link each way | his sound keeps its 190 kbit/s, 0.4 % concealed; his picture adapts (about 300 kbit/s) |
-| A 300 kbit/s link each way | his sound at 96 kbit/s, whole; his picture still moves (180p, 20 frames a second) |
+| A 300 kbit/s link each way | his sound at 96 kbit/s, whole; his picture still moves (180p, 20 frames a second). Firefox needs up to 25 s to get there, and goes down to 64 kbit/s |
 | A file sent while he plays, 2 Mbit/s | his sound stays whole and comes 26 ms later than before (179 ms when nothing held the file back) |
 | Echo on speakers, 200 ms each way | the music-safe canceller takes 16 to 23 dB out |
 | A lesson through a TURN relay | the sound at its full 192 kbit/s, the picture at 250 kbit/s: 1.4 to 2.0 Mbit/s through the relay, both ways (was 2.9) |

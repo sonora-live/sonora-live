@@ -17,6 +17,9 @@ const LEAST_VIDEO_BPS = 75_000;
 const BASE_WINDOW_MS = 30_000;
 /** calm time between two raises of the video's room */
 const RAISE_EVERY_MS = 3000;
+/** on a line so narrow that the sound had to give way each raise that was too much costs a moment of it: twice as long
+ * after each, up to this */
+const RAISE_EVERY_MAX_MS = 60_000;
 /** what the sound may take on a narrow line, where more was asked for: first this, then this */
 const SOUND_BPS = [96_000, 64_000];
 /** a queue that stood this long is not one the picture has left: the first step, and the next one */
@@ -47,6 +50,8 @@ export class LatencyGuard {
   private log: { t: number; rtt: number }[] = [];
   /** since when the round trip has been calm (null: it is not) */
   private calmSince: number | null = null;
+  /** how long it has to be before the picture gets more */
+  private raiseEvery = RAISE_EVERY_MS;
   /**
    * The sound: at step 0 as it was asked for, at 1 and 2 as in SOUND_BPS. `stands`: since when there is a queue though the
    * picture is at its least, `calm`: since when there is none, `tried`: when it was last made larger, `wait`: how long
@@ -71,6 +76,7 @@ export class LatencyGuard {
     this.calmSince = null;
     if (same) return false;
     this.sound = asAsked();
+    this.raiseEvery = RAISE_EVERY_MS;
     this.line = { bps: Infinity, wide: false, narrow: 0 };
     this.cap = Infinity;
     return held;
@@ -107,14 +113,17 @@ export class LatencyGuard {
     let cap = this.cap;
     if (rtt > base + QUEUE_MS) {
       // halve at every new queued measurement (each one counted once): a queue drains within a few
-      cap = Math.max(this.sound.step ? LEAST_VIDEO_BPS : MIN_VIDEO_BPS, Math.min(cap, wanted) * 0.5);
+      const least = this.sound.step ? LEAST_VIDEO_BPS : MIN_VIDEO_BPS;
+      if (this.sound.step && cap > least) this.raiseEvery = Math.min(2 * this.raiseEvery, RAISE_EVERY_MAX_MS);
+      cap = Math.max(least, Math.min(cap, wanted) * 0.5);
       this.calmSince = null;
     } else if (rtt < base + QUEUE_MS / 2 && cap !== Infinity) {
       // a quarter more every few calm seconds, however often measurements come
       if (this.calmSince === null) this.calmSince = now;
-      const steps = Math.floor((now - this.calmSince) / RAISE_EVERY_MS);
+      if (!this.sound.step) this.raiseEvery = RAISE_EVERY_MS;
+      const steps = Math.floor((now - this.calmSince) / this.raiseEvery);
       if (steps > 0) {
-        this.calmSince += steps * RAISE_EVERY_MS;
+        this.calmSince += steps * this.raiseEvery;
         const next = cap * 1.25 ** steps;
         cap = next >= wanted ? Infinity : next;
       }
