@@ -493,7 +493,7 @@ export class Session {
   private readonly filesIn = new FileReceiver(
     { file: MAX_FILE_BYTES, track: MAX_TRACK_BYTES, score: MAX_SCORE_BYTES },
     {
-      got: (from, id, n) => this.parts.link(from)?.sendControl({ t: 'got', id, n }),
+      got: (from, id, n) => this.parts.link(from)?.sendControl({ t: 'got', id, n, at: Math.round(performance.now()) }),
       start: (from, head) => this.fileStarts(from, head),
       progress: (from, head, p) => {
         if (head.t === 'file') this.chat.updateFile(head.id, { progress: p });
@@ -2109,7 +2109,7 @@ export class Session {
         if (typeof msg.emoji === 'string' && msg.emoji.length <= 16) this.addReaction(id, msg.emoji);
         break;
       case 'got':
-        this.filesOut.got(link.file, msg.id, msg.n);
+        this.filesOut.got(link.file, msg.id, msg.n, msg.at);
         break;
       case 'sig':
         if (typeof msg.mid === 'string' && !this.room.remember(msg.mid)) return;

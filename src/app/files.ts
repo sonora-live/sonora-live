@@ -54,10 +54,11 @@ export class FileSender {
   /** the file on its way on each */
   private paces = new WeakMap<RTCDataChannel, { id: string; pace: Pace }>();
 
-  /** They say that so many bytes of a file have come. */
-  got(ch: RTCDataChannel, id: unknown, bytes: unknown): void {
+  /** They say that so many bytes of a file have come, and when, by their clock (a page of a day ago does not). */
+  got(ch: RTCDataChannel, id: unknown, bytes: unknown, at?: unknown): void {
     const now = this.paces.get(ch);
-    if (now?.id === id && typeof bytes === 'number') now!.pace.arrived(bytes);
+    if (now?.id === id && typeof bytes === 'number')
+      now!.pace.arrived(bytes, Number.isFinite(at) ? (at as number) : undefined);
   }
 
   /**

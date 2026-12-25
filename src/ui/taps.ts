@@ -84,7 +84,7 @@ const MOVED_PX = 10;
  * finger press it for a moment (data-unseen, styles.css). Returns what ends that. */
 export function holdMoved(area: HTMLElement): () => void {
   const places = () => new Map([...area.querySelectorAll(CONTROL)].map((el) => [el, el.getBoundingClientRect()]));
-  /** where everything was when all was quiet */
+  /** where everything was when all was quiet, or after what was pressed here */
   let before: ReturnType<typeof places> = new Map();
   let quiet: ReturnType<typeof setTimeout> | undefined;
   const settle = () => {
@@ -94,7 +94,10 @@ export function holdMoved(area: HTMLElement): () => void {
   const look = () => {
     clearTimeout(quiet);
     quiet = setTimeout(settle, UNSEEN_MS);
-    if (performance.now() - acted < OWN_MS) return;
+    if (performance.now() - acted < OWN_MS) {
+      before = places();
+      return;
+    }
     for (const [el, now] of places()) {
       const was = before.get(el);
       const moved = !was || Math.hypot(now.x - was.x, now.y - was.y) > MOVED_PX;

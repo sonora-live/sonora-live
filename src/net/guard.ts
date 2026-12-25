@@ -115,7 +115,8 @@ export class LatencyGuard {
       // halve at every new queued measurement (each one counted once): a queue drains within a few
       const least = this.sound.step ? LEAST_VIDEO_BPS : MIN_VIDEO_BPS;
       if (this.sound.step && cap > least) this.raiseEvery = Math.min(2 * this.raiseEvery, RAISE_EVERY_MAX_MS);
-      cap = Math.max(least, Math.min(cap, wanted) * 0.5);
+      // (the sound just tried whole again: what the picture may be at least is more now, and it has less)
+      cap = Math.min(cap, Math.max(least, Math.min(cap, wanted) * 0.5));
       this.calmSince = null;
     } else if (rtt < base + QUEUE_MS / 2 && cap !== Infinity) {
       // a quarter more every few calm seconds, however often measurements come

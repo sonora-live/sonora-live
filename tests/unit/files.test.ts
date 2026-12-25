@@ -29,6 +29,35 @@ class Channel extends EventTarget {
   }
 }
 
+/** A channel to the other side of the world, 400 ms there and back. A browser begins slowly on it: what may be on its way
+ * at once grows by half each time that it is confirmed, and the rest waits in the browser. */
+class FarChannel extends Channel {
+  private waits: { d: ArrayBuffer | string; n: number }[] = [];
+  private flies = 0;
+  private may = 12 * 1024;
+  send(d: string | Uint8Array<ArrayBuffer>): void {
+    this.waits.push({ d: typeof d === 'string' ? d : d.slice().buffer, n: d.length });
+    this.bufferedAmount += d.length;
+    setTimeout(() => this.go(), 0);
+  }
+  private go(): void {
+    while (this.waits.length && this.flies < this.may) {
+      const { d, n } = this.waits.shift()!;
+      this.flies += n;
+      const before = this.bufferedAmount;
+      this.bufferedAmount -= n;
+      const low = this.bufferedAmountLowThreshold;
+      if (before > low && this.bufferedAmount <= low) this.dispatchEvent(new Event('bufferedamountlow'));
+      setTimeout(() => this.onsend(d), 200);
+      setTimeout(() => {
+        this.flies -= n;
+        if (this.waits.length) this.may += n / 2;
+        this.go();
+      }, 400);
+    }
+  }
+}
+
 const link = (ch: Channel, id = 'leo'): FileLink => ({
   id,
   file: ch as unknown as RTCDataChannel,
@@ -163,6 +192,29 @@ describe('a file sent', () => {
     } as unknown as Blob;
     expect(await sent([link(ch)], head(100), gone).arrived).toBe(0);
     expect(told).toEqual(['start f1', 'end f1 incomplete']);
+  });
+
+  it('to someone on the other side of the world: a track is not slower because the browser begins slowly', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
+    try {
+      const ch = new FarChannel();
+      const { blob } = other(ch);
+      const s = new FileSender();
+      const { arrived } = sent([link(ch)], head(4 * MB, 'track'), new Blob([bytes(4 * MB)]), s);
+      ch.ongot = (id, n) => setTimeout(() => s.got(ch as unknown as RTCDataChannel, id, n), 200);
+      const from = performance.now();
+      while (!blob() && performance.now() - from < 60_000) {
+        await vi.advanceTimersByTimeAsync(20);
+        // (the file is read outside of the pretended time)
+        await new Promise((r) => setImmediate(r));
+      }
+      // (as fast as the browser can: 5 s)
+      expect((performance.now() - from) / 1000).toBeLessThan(10);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await arrived).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a link that closes (also by this side, without an event) ends it: not sent', async () => {

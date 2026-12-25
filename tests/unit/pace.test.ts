@@ -11,13 +11,20 @@ interface Line {
   says?: boolean;
   /** each packet takes up to so much longer, each way, whatever is sent (mobile data, a busy Wi-Fi); at `t` ms */
   jitter?: (t: number) => number;
+  /** what they say waits so long before it comes back, at `t` ms: somebody there is downloading */
+  back?: (t: number) => number;
 }
 
 /**
  * `size` bytes over a line of `kbps` with `rtt` ms there and back. What the file adds to the way of the sound, for each
  * chunk (ms), and how long it takes (s).
  */
-function send(size: number, kbps: (t: number) => number, rtt: number, { says = true, jitter = () => 0 }: Line = {}) {
+function send(
+  size: number,
+  kbps: (t: number) => number,
+  rtt: number,
+  { says = true, jitter = () => 0, back = () => 0 }: Line = {},
+) {
   let now = 0;
   const pace = new Pace(() => now);
   // (the packets keep their order: what is late holds up what follows)
@@ -28,7 +35,7 @@ function send(size: number, kbps: (t: number) => number, rtt: number, { says = t
     (last[which] = Math.max(last[which], from + rtt / 2 + random() * jitter(from)));
   const events: { at: number; does: () => void }[] = [];
   const queue: { t: number; ms: number }[] = [];
-  let [given, come, free, done] = [0, 0, 0, 0];
+  let [given, come, free, done, backUntil] = [0, 0, 0, 0, 0];
   const fill = () => {
     while (given < size && pace.open) {
       const n = Math.min(Math.floor(pace.chunk), size - given);
@@ -36,12 +43,16 @@ function send(size: number, kbps: (t: number) => number, rtt: number, { says = t
       pace.sending(n);
       queue.push({ t: now, ms: Math.max(0, free - now) });
       free = Math.max(free, now) + (n * 8) / kbps(now);
+      const there = way(free, 0);
+      const waits = Math.max(back(there), backUntil - there);
+      backUntil = there + waits;
       events.push({
-        at: way(way(free, 0), 1) + (given % 7),
+        at: way(there, 1) + waits + (given % 7),
         does: () => {
           come += n;
           done = now;
-          if (says) pace.arrived(come);
+          // (their clock is another one)
+          if (says) pace.arrived(come, there + 987_654);
         },
       });
     }
@@ -99,6 +110,12 @@ describe('a file sent while someone plays', () => {
     expect(send(20 * MB, () => 50_000, 20, { jitter: later }).seconds).toBeLessThan(15);
     // a photographed page
     expect(send(MB / 3, () => 20_000, 40, { jitter: () => 10 }).seconds).toBeLessThan(2);
+  });
+
+  it('while somebody there downloads a film: that holds up the answers, not the file', () => {
+    // (such a download fills their router for seconds, then lets go for a moment)
+    const back = (t: number) => 60 + 240 * ((t % 4000) / 4000);
+    expect(send(5 * MB, () => 10_000, 30, { back }).seconds).toBeLessThan(12);
   });
 
   it('on a narrow line that is unsteady as well, their sound still waits little for it', () => {

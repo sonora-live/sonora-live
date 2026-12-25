@@ -147,6 +147,17 @@ describe('the music on a line that has become too narrow for it', () => {
     expect([g.cap, g.soundOf(HIGH)]).toEqual([Infinity, HIGH]);
   });
 
+  it('nor does it get more when the sound was tried whole again, and that was too much', () => {
+    const g = new LatencyGuard();
+    played(g, 0, 20, good);
+    for (let t = 20; t < 900; t++) {
+      const before = Math.min(g.cap, WANT);
+      const queue = g.soundOf(HIGH) + before > 230_000;
+      if (t % 2 === 0) g.sample(queue ? 500 : 40, t * 1000, WANT);
+      if (queue) expect(g.cap).toBeLessThanOrEqual(before);
+    }
+  });
+
   it('on another network it is as asked again', () => {
     const g = new LatencyGuard();
     played(g, 0, 20, good);
