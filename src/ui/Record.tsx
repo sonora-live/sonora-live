@@ -7,7 +7,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { Circle, Download, Square, Trash2, TriangleAlert, X } from 'lucide-preact';
 import { session } from '../app/session.ts';
 import { settings, update } from '../app/settings.ts';
-import { fileName } from '../app/recorder.ts';
+import { fileName, withoutVideo } from '../app/recorder.ts';
 import { clockOf } from '../media/backing-core.ts';
 import { t, when } from '../app/i18n.ts';
 import { Seg, size, ToggleRow } from './common.tsx';
@@ -62,6 +62,11 @@ export function RecordMenu() {
   const s = settings.value.record;
   const err = rec.error.value;
   useEffect(() => rec.prepare(), []);
+  const apart = session.video.shared.value.id && (
+    <p class="rec-err" data-testid="rec-no-video">
+      <TriangleAlert size={14} /> {withoutVideo()}
+    </p>
+  );
   return (
     <div class="menu rec-menu" role="dialog" aria-label={t('Record the lesson')} data-testid="rec-menu">
       <div class="rec-menu-head">
@@ -94,14 +99,7 @@ export function RecordMenu() {
             checked={s.voices}
             onChange={(v) => update({ record: { ...s, voices: v } })}
           />
-          {session.video.shared.value.id && (
-            <p class="rec-err" data-testid="rec-no-video">
-              <TriangleAlert size={14} />{' '}
-              {t(
-                'The YouTube video is not in the recording, neither its picture nor its sound: browsers keep it apart.',
-              )}
-            </p>
-          )}
+          {apart}
           {err && (
             <p class="rec-err">
               <TriangleAlert size={14} /> {err}
@@ -125,6 +123,7 @@ export function RecordMenu() {
             <span class="rec-dot" /> {st === 'saving' ? t('Saving…') : length(rec.elapsed.value)}
             <span class="faint"> · {size(rec.bytes.value)}</span>
           </p>
+          {apart}
           <button
             class="btn rec-start"
             disabled={st !== 'recording'}

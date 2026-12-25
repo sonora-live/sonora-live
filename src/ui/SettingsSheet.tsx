@@ -19,7 +19,7 @@ import {
 import { browserLang, LANGUAGES, t, type LanguageSetting } from '../app/i18n.ts';
 import { session } from '../app/session.ts';
 import { instrumentAgain, settings, update, type EchoSetting } from '../app/settings.ts';
-import { askNotifications, chime, notifyPermission, toast, unlockChimes } from '../app/notify.ts';
+import { askNotifications, chime, howToAllow, notifyPermission, toast, unlockChimes } from '../app/notify.ts';
 import { installable, promptInstall } from '../app/pwa.ts';
 import { REPO_URL, isMobile, telephoneEcho } from '../app/platform.ts';
 import { AUDIO_QUALITY, VIDEO_QUALITY, type AudioQuality, type VideoQuality } from '../media/constraints.ts';
@@ -532,9 +532,7 @@ function RoomTab() {
             perm === 'granted'
               ? t('A system notification when this tab is in the background, plus a chime.')
               : perm === 'denied'
-                ? t(
-                    'Blocked in this browser: allow notifications for this site from the icon at the left of the address bar. A chime still plays.',
-                  )
+                ? `${t('Notifications are blocked')}. ${howToAllow()} ${t('A chime still plays.')}`
                 : perm === 'unsupported'
                   ? t('Not available in this browser (on iPhone and iPad: install the app first). A chime still plays.')
                   : t('Your browser asks for permission first. Without it, a chime still plays.')

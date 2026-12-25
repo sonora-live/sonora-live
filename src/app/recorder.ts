@@ -62,6 +62,10 @@ export function extensionOf(mime: string): string {
         : 'webm';
 }
 
+/** said before a recording begins, and when a video is opened during one */
+export const withoutVideo = (): string =>
+  t('The YouTube video is not in the recording, neither its picture nor its sound: browsers keep it apart.');
+
 /** a voice that starts later than this after the video says so in its name */
 const LATER_MS = 100;
 

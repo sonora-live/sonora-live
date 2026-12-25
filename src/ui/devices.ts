@@ -5,7 +5,7 @@ import { useSignalEffect } from '@preact/signals';
 import { useRef } from 'preact/hooks';
 import { capital, t } from '../app/i18n.ts';
 import { dismiss, toast } from '../app/notify.ts';
-import { browser, insideApp, os } from '../app/platform.ts';
+import { browser, insideApp, isAppleWebKit, isStandalone, os } from '../app/platform.ts';
 import { session } from '../app/session.ts';
 import { settings, update } from '../app/settings.ts';
 import type { MediaProblem } from '../media/local.ts';
@@ -43,6 +43,22 @@ export function problemText(p: MediaProblem, what: 'camera' | 'microphone'): str
   }
   switch (p) {
     case 'denied':
+      // (the app on the home screen has no address bar. Safari's asks again when one tries again: WebKit's
+      // UserMediaPermissionRequestManagerProxy::getRequestAction. The others' has what its browser allows this page.)
+      if (isStandalone() && isAppleWebKit())
+        return cam
+          ? t('Camera blocked. Try again, and allow it when you are asked.')
+          : t('Microphone blocked. Try again, and allow it when you are asked.');
+      if (isStandalone())
+        return cam
+          ? t(
+              'Camera blocked. Open this page in {browser} itself, allow it there from the icon in the address bar, then come back: it starts at once.',
+              { browser: name },
+            )
+          : t(
+              'Microphone blocked. Open this page in {browser} itself, allow it there from the icon in the address bar, then come back: it starts at once.',
+              { browser: name },
+            );
       return cam
         ? t("Camera blocked. Allow it from the icon in {browser}'s address bar: it starts at once.", { browser: name })
         : t("Microphone blocked. Allow it from the icon in {browser}'s address bar: it starts at once.", {

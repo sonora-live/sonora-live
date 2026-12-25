@@ -249,6 +249,35 @@ test('the internet is gone when a scan is opened: the page says so, and is there
   await everyPageHasNotes(p);
 });
 
+test('the teacher looks at another tab while the pages are turned: they are drawn, for the recording', async ({
+  browser,
+}) => {
+  const p = await alone(browser);
+  await open(p);
+  await expect.poll(() => dark(p), { timeout: 15_000 }).toBeGreaterThan(1);
+  /** the next page; the one before is painted over (they look the same) */
+  const turn = (hide: boolean) =>
+    p.evaluate((hides) => {
+      const c = document.querySelector<HTMLCanvasElement>('.score-page-box canvas')!;
+      const g = c.getContext('2d')!;
+      g.fillStyle = 'white';
+      g.fillRect(0, 0, c.width, c.height);
+      (window as unknown as { sonora: { score: { turn(by: number): void } } }).sonora.score.turn(1);
+      if (!hides) return;
+      // (a tab in the background: no frames of the screen from now on)
+      window.requestAnimationFrame = () => 0;
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hide);
+  for (const [page, hide] of [
+    [2, true],
+    [3, false],
+  ] as const) {
+    await turn(hide);
+    await expect.poll(() => dark(p), { message: `page ${page}`, timeout: 15_000 }).toBeGreaterThan(1);
+  }
+});
+
 test('a file that is no score is opened during a recording: nothing of it is recorded, no empty page', async ({
   browser,
 }) => {

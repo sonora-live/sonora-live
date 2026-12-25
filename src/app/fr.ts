@@ -33,6 +33,10 @@ export const FR: Record<string, string> = spaced({
   'Notifications are blocked': 'Les notifications sont bloquées',
   'Allow them for this site from the icon at the left of the address bar, then come back.':
     'Autorisez-les pour ce site avec l’icône à gauche de la barre d’adresse, puis revenez.',
+  'Allow them for this app in the settings of your device, then come back.':
+    'Autorisez-les pour cette application dans les réglages de votre appareil, puis revenez.',
+  'Open this page in the browser itself, allow them there from the icon at the left of the address bar, then come back.':
+    'Ouvrez cette page dans le navigateur lui-même, autorisez-les là avec l’icône à gauche de la barre d’adresse, puis revenez.',
   'Link copied': 'Lien copié',
   'Send it to your teacher or student. They open it and they are in.':
     'Envoyez-le à votre élève ou à votre professeur : il suffit de l’ouvrir pour entrer.',
@@ -284,6 +288,8 @@ export const FR: Record<string, string> = spaced({
     'Firefox n’a pas trouvé d’instrument, ou n’a pas eu le droit de l’utiliser. Branchez votre instrument et allumez-le, redémarrez Firefox, ouvrez de nouveau cette salle et acceptez le module que Firefox propose : c’est ainsi qu’il autorise le MIDI.',
   'MIDI access was blocked. Allow it from the icon in the address bar (site settings → MIDI devices), then tap Refresh.':
     'L’accès MIDI a été bloqué. Autorisez-le avec l’icône de la barre d’adresse (paramètres du site → appareils MIDI), puis touchez Actualiser.',
+  'MIDI access was blocked. Open this page in {browser} itself, allow it there from the icon in the address bar (site settings → MIDI devices), then come back and tap Refresh.':
+    'L’accès MIDI a été bloqué. Ouvrez cette page dans {browser} même, autorisez-le là avec l’icône de la barre d’adresse (paramètres du site → appareils MIDI), puis revenez et touchez Actualiser.',
   'MIDI instruments': 'Instruments MIDI',
   'Connected · receiving notes': 'Connecté · notes reçues',
   'Connected · play a few notes to check': 'Connecté · jouez quelques notes pour vérifier',
@@ -337,8 +343,7 @@ export const FR: Record<string, string> = spaced({
   'Notify me when someone joins': 'Me prévenir quand quelqu’un arrive',
   'A system notification when this tab is in the background, plus a chime.':
     'Une notification du système quand cet onglet est en arrière-plan, et un carillon.',
-  'Blocked in this browser: allow notifications for this site from the icon at the left of the address bar. A chime still plays.':
-    'Bloquées dans ce navigateur : autorisez les notifications pour ce site avec l’icône à gauche de la barre d’adresse. Le carillon sonne quand même.',
+  'A chime still plays.': 'Un carillon sonne quand même.',
   'Not available in this browser (on iPhone and iPad: install the app first). A chime still plays.':
     'Indisponibles dans ce navigateur (sur iPhone et iPad : installez d’abord l’app). Le carillon sonne quand même.',
   'Your browser asks for permission first. Without it, a chime still plays.':
@@ -583,8 +588,16 @@ export const FR: Record<string, string> = spaced({
     'Autorisez la caméra et le micro dans la demande de votre navigateur, en haut de la fenêtre.',
   "Camera blocked. Allow it from the icon in {browser}'s address bar: it starts at once.":
     'Caméra bloquée. Autorisez-la avec l’icône de la barre d’adresse de {browser} : elle démarre aussitôt.',
+  'Camera blocked. Open this page in {browser} itself, allow it there from the icon in the address bar, then come back: it starts at once.':
+    'Caméra bloquée. Ouvrez cette page dans {browser} même, autorisez-la là avec l’icône de la barre d’adresse, puis revenez : elle démarre aussitôt.',
+  'Camera blocked. Try again, and allow it when you are asked.':
+    'Caméra bloquée. Réessayez, et autorisez-la quand on vous le demande.',
   "Microphone blocked. Allow it from the icon in {browser}'s address bar: it starts at once.":
     'Micro bloqué. Autorisez-le avec l’icône de la barre d’adresse de {browser} : il démarre aussitôt.',
+  'Microphone blocked. Open this page in {browser} itself, allow it there from the icon in the address bar, then come back: it starts at once.':
+    'Micro bloqué. Ouvrez cette page dans {browser} même, autorisez-le là avec l’icône de la barre d’adresse, puis revenez : il démarre aussitôt.',
+  'Microphone blocked. Try again, and allow it when you are asked.':
+    'Micro bloqué. Réessayez, et autorisez-le quand on vous le demande.',
   'This device does not let {browser} use the camera. Allow it in its settings, under Privacy & security → Camera, then come back here.':
     'Cet appareil ne laisse pas {browser} utiliser la caméra. Autorisez-le dans ses réglages, sous Confidentialité et sécurité → Caméra, puis revenez ici.',
   'This device does not let {browser} use the microphone. Allow it in its settings, under Privacy & security → Microphone, then come back here.':

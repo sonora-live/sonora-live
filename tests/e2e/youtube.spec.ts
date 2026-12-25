@@ -169,6 +169,24 @@ test('a video that may not be played here says why, and the recording says that 
   await expect(p.getByTestId('rec-no-video')).toBeVisible();
 });
 
+test('a video opened during a recording: whoever records is told that it is not in it, once', async ({ browser }) => {
+  const teacher = await inRoom(browser);
+  const student = await inRoom(browser, undefined, `#${await codeOf(teacher)}`);
+  await connected(teacher, 1);
+  await teacher.getByTestId('btn-rec').click();
+  await teacher.getByTestId('rec-start').click();
+  await expect(teacher.getByTestId('rec-chip')).toBeVisible();
+  const told = (p: Page) => p.locator('.toast', { hasText: 'The YouTube video is not in the recording' });
+  await expect(told(teacher)).toHaveCount(0);
+  await openTool(student, 'track');
+  await student.getByTestId('yt-toggle').click();
+  await student.getByTestId('yt-link').fill('https://youtu.be/dQw4w9WgXcQ');
+  await student.getByTestId('yt-open').click();
+  await expect(told(teacher)).toHaveCount(1);
+  await expect(student.getByTestId('youtube')).toBeVisible();
+  await expect(told(student)).toHaveCount(0);
+});
+
 test('the video plays for the teacher and not at the student’s: the teacher is told, under it', async ({ browser }) => {
   const teacher = await watching(browser);
   const student = await inRoom(browser, 150, `#${await codeOf(teacher)}`);

@@ -27,11 +27,13 @@ const firefox = typeof navigator !== 'undefined' && /Firefox\//.test(navigator.u
 /**
  * A canvas as a video track, with a frame each time it is drawn (`frame()` after drawing). Chromium: frames pushed
  * one by one (captureStream(0) + requestFrame), so a tab in the background keeps its frame rate. Firefox does not
- * encode pushed frames (a recording got nothing until it stopped): there the canvas is captured at `fps`.
+ * encode pushed frames (a recording got nothing until it stopped): there each change of the canvas is one. (Not "at most
+ * 30 a second": of pictures that come every 33 ms it leaves out the one that is a little early, and 17 to 24 were left:
+ * HTMLCanvasElement.cpp, RequestedFrameRefreshObserver.)
  */
-export function canvasTrack(canvas: HTMLCanvasElement, fps: number): { track: MediaStreamTrack; frame: () => void } {
+export function canvasTrack(canvas: HTMLCanvasElement): { track: MediaStreamTrack; frame: () => void } {
   if (firefox) {
-    return { track: canvas.captureStream(fps).getVideoTracks()[0], frame: () => {} };
+    return { track: canvas.captureStream().getVideoTracks()[0], frame: () => {} };
   }
   const track = canvas.captureStream(0).getVideoTracks()[0] as CanvasCaptureMediaStreamTrack;
   return { track, frame: () => track.requestFrame?.() };

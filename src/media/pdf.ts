@@ -37,6 +37,40 @@ export async function openScore(blob: Blob, name: string): Promise<ScoreDoc> {
   return openImage(blob);
 }
 
+/** pdf.js draws a page in steps of 15 ms, each at a frame of the screen. In the background there are none: the page the
+ * student turned to while the teacher looked at another tab was not drawn, and was missing from the recording. There the
+ * next step comes as soon as whatever else waits is done. (pdf.js has no setting for it: it asks `window` for the frame,
+ * within this call.) */
+function drawnInBackgroundToo(goOn: () => void): void {
+  const { requestAnimationFrame } = window;
+  window.requestAnimationFrame = (step) => {
+    let done = false;
+    const once = () => {
+      if (done) return;
+      done = true;
+      document.removeEventListener('visibilitychange', once);
+      step(performance.now());
+    };
+    if (document.hidden) {
+      // (not a timer: those come once a second there)
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => {
+        port1.close();
+        once();
+      };
+      port2.postMessage(0);
+      return 0;
+    }
+    document.addEventListener('visibilitychange', once);
+    return requestAnimationFrame.call(window, once);
+  };
+  try {
+    goOn();
+  } finally {
+    window.requestAnimationFrame = requestAnimationFrame;
+  }
+}
+
 /** A PDF opened by pdf.js, in a worker of its own. */
 async function openPdf(blob: Blob): Promise<OpenPdf> {
   const { lib, partsFor, DECODERS } = await loadPdfJs();
@@ -92,7 +126,12 @@ export interface PdfPages {
   numPages: number;
   getPage(n: number): Promise<{
     getViewport(o: { scale: number }): { width: number; height: number };
-    render(o: { canvas: HTMLCanvasElement; viewport: never }): { promise: Promise<unknown>; cancel(): void };
+    render(o: { canvas: HTMLCanvasElement; viewport: never }): {
+      promise: Promise<unknown>;
+      cancel(): void;
+      /** called before each step, and to call what it is given (a function) */
+      onContinue?: unknown;
+    };
     /** let go of its pictures and what was read of it, once it is not being drawn */
     cleanup(): unknown;
   }>;
@@ -179,6 +218,7 @@ export async function pdfDoc(open: () => Promise<OpenPdf>): Promise<ScoreDoc> {
     off.width = Math.round(vp.width);
     off.height = Math.round(vp.height);
     const task = p.render({ canvas: off, viewport: vp as never });
+    task.onContinue = drawnInBackgroundToo;
     by.cancel = () => task.cancel();
     return task.promise;
   };

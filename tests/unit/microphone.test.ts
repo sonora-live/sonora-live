@@ -180,6 +180,32 @@ describe('a microphone that was lost', () => {
     expect(names(ana)).toEqual(['Laptop']);
   });
 
+  describe('blocked, in the app on the home screen, which has no address bar: it says where it is allowed', () => {
+    const PIXEL = PHONE.userAgent!;
+    const IPHONE =
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
+    it.each([
+      ['Chrome on Android', PIXEL, 'Open this page in Chrome itself', 'settings of your device'],
+      ['a computer', undefined, 'Open this page in Chrome itself', 'Open this page in the browser itself'],
+      ['an iPhone', IPHONE, 'Try again', 'settings of your device'],
+    ])('%s', async (_, userAgent, microphone, notifications) => {
+      const { ana } = await alone({}, { installed: true, ...(userAgent && { userAgent }) });
+      const { problemText } = await ana.page.run(() => import('../../src/ui/devices.ts'));
+      const { howToAllow } = await ana.page.run(() => import('../../src/app/notify.ts'));
+      const says = ana.page.run(() => [
+        problemText('denied', 'microphone'),
+        problemText('denied', 'camera'),
+        howToAllow(),
+      ]);
+      for (const [i, how] of [microphone, microphone, notifications].entries()) expect(says[i]).toContain(how);
+    });
+    it('in the browser: from the icon in its address bar', async () => {
+      const { ana } = await alone();
+      const { problemText } = await ana.page.run(() => import('../../src/ui/devices.ts'));
+      expect(ana.page.run(() => problemText('denied', 'microphone'))).toContain('from the icon in Chrome');
+    });
+  });
+
   it('blocked in Windows’ own settings: it says so, and is heard as soon as one is back from there', async () => {
     const { ana, media, tab } = await alone({}, { mics: [{ ...LAPTOP, blocked: true }] });
     expect(media.audioProblem.peek()).toBe('system');

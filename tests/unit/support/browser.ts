@@ -182,6 +182,8 @@ export class Tab {
   lettingGoMs = 0;
   closedAt = -Infinity;
   userAgent = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0.0.0';
+  /** the app on the home screen: a window of its own */
+  installed = false;
   /** the whole screen is shared, whose sound the browser goes on playing itself (a tab otherwise, and it does not) */
   sharesAll = false;
   /** what was asked of the browser when a screen was shared last */
@@ -323,6 +325,8 @@ export class Tab {
       sessionStorage: this.sessionStorage,
       navigator: {
         userAgent: this.userAgent,
+        // (as Safari says it)
+        standalone: this.installed,
         platform: 'Linux x86_64',
         maxTouchPoints: 0,
         language: 'en',

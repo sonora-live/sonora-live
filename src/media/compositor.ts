@@ -129,7 +129,7 @@ export class Compositor {
     this.canvas.height = height;
     this.g = this.canvas.getContext('2d', { alpha: false })!;
     // frames only when drawn: the worker's tick decides the rate
-    const c = canvasTrack(this.canvas, fps);
+    const c = canvasTrack(this.canvas);
     this.pushFrame = c.frame;
     this.stream = new MediaStream([c.track]);
   }

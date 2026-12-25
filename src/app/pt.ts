@@ -22,6 +22,10 @@ export const PT: Record<string, string> = {
   'Notifications are blocked': 'As notificações estão bloqueadas',
   'Allow them for this site from the icon at the left of the address bar, then come back.':
     'Permita-as para este site pelo ícone à esquerda da barra de endereço e depois volte aqui.',
+  'Allow them for this app in the settings of your device, then come back.':
+    'Permita-as para este aplicativo nos ajustes do seu aparelho e depois volte aqui.',
+  'Open this page in the browser itself, allow them there from the icon at the left of the address bar, then come back.':
+    'Abra esta página no próprio navegador, permita-as lá pelo ícone à esquerda da barra de endereço e depois volte aqui.',
   'Link copied': 'Link copiado',
   'Send it to your teacher or student. They open it and they are in.':
     'Envie para seu professor ou aluno. É só abrir para entrar.',
@@ -272,6 +276,8 @@ export const PT: Record<string, string> = {
     'O Firefox não encontrou nenhum instrumento ou não tinha permissão para usá-lo. Conecte seu instrumento e ligue-o, reinicie o Firefox, abra esta sala de novo e aceite a extensão que o Firefox oferece: é assim que ele permite o MIDI.',
   'MIDI access was blocked. Allow it from the icon in the address bar (site settings → MIDI devices), then tap Refresh.':
     'O acesso MIDI foi bloqueado. Permita pelo ícone na barra de endereço (configurações do site → dispositivos MIDI) e toque em Atualizar.',
+  'MIDI access was blocked. Open this page in {browser} itself, allow it there from the icon in the address bar (site settings → MIDI devices), then come back and tap Refresh.':
+    'O acesso MIDI foi bloqueado. Abra esta página no próprio {browser}, permita lá pelo ícone na barra de endereço (configurações do site → dispositivos MIDI), depois volte aqui e toque em Atualizar.',
   'MIDI instruments': 'Instrumentos MIDI',
   'Connected · receiving notes': 'Conectado · recebendo notas',
   'Connected · play a few notes to check': 'Conectado · toque algumas notas para testar',
@@ -325,8 +331,7 @@ export const PT: Record<string, string> = {
   'Notify me when someone joins': 'Avisar quando alguém entrar',
   'A system notification when this tab is in the background, plus a chime.':
     'Uma notificação do sistema quando esta aba estiver em segundo plano, mais um aviso sonoro.',
-  'Blocked in this browser: allow notifications for this site from the icon at the left of the address bar. A chime still plays.':
-    'Bloqueadas neste navegador: permita as notificações para este site pelo ícone à esquerda da barra de endereço. O aviso sonoro continua tocando.',
+  'A chime still plays.': 'O aviso sonoro continua tocando.',
   'Not available in this browser (on iPhone and iPad: install the app first). A chime still plays.':
     'Indisponíveis neste navegador (no iPhone e iPad, instale o app primeiro). O aviso sonoro continua tocando.',
   'Your browser asks for permission first. Without it, a chime still plays.':
@@ -566,8 +571,16 @@ export const PT: Record<string, string> = {
     'Permita a câmera e o microfone no pedido do seu navegador, no alto da janela.',
   "Camera blocked. Allow it from the icon in {browser}'s address bar: it starts at once.":
     'Câmera bloqueada. Permita pelo ícone na barra de endereço do {browser}: ela liga na hora.',
+  'Camera blocked. Open this page in {browser} itself, allow it there from the icon in the address bar, then come back: it starts at once.':
+    'Câmera bloqueada. Abra esta página no próprio {browser}, permita lá pelo ícone na barra de endereço e depois volte aqui: ela liga na hora.',
+  'Camera blocked. Try again, and allow it when you are asked.':
+    'Câmera bloqueada. Tente de novo e permita quando for perguntado.',
   "Microphone blocked. Allow it from the icon in {browser}'s address bar: it starts at once.":
     'Microfone bloqueado. Permita pelo ícone na barra de endereço do {browser}: ele liga na hora.',
+  'Microphone blocked. Open this page in {browser} itself, allow it there from the icon in the address bar, then come back: it starts at once.':
+    'Microfone bloqueado. Abra esta página no próprio {browser}, permita lá pelo ícone na barra de endereço e depois volte aqui: ele liga na hora.',
+  'Microphone blocked. Try again, and allow it when you are asked.':
+    'Microfone bloqueado. Tente de novo e permita quando for perguntado.',
   'This device does not let {browser} use the camera. Allow it in its settings, under Privacy & security → Camera, then come back here.':
     'Este aparelho não deixa o {browser} usar a câmera. Permita nos ajustes dele, em Privacidade e segurança → Câmera, e volte aqui.',
   'This device does not let {browser} use the microphone. Allow it in its settings, under Privacy & security → Microphone, then come back here.':

@@ -182,7 +182,7 @@ export class Blurred {
     this.canvas.height = st.height ?? 720;
     this.g = this.canvas.getContext('2d')!;
     // a frame each time one is drawn (a stream that captures on its own stops while the tab is in the background)
-    const c = canvasTrack(this.canvas, st.frameRate ?? 30);
+    const c = canvasTrack(this.canvas);
     this.track = c.track;
     this.pushFrame = c.frame;
     this.track.contentHint = 'motion';

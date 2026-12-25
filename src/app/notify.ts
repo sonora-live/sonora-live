@@ -3,7 +3,7 @@
 
 import { signal } from '@preact/signals';
 import { t } from './i18n.ts';
-import { os } from './platform.ts';
+import { browser, isAppleWebKit, isStandalone, os } from './platform.ts';
 import { engine } from '../media/engine.ts';
 
 export type ToastKind = 'info' | 'join' | 'leave' | 'warn' | 'error' | 'success' | 'knock' | 'chat';
@@ -215,11 +215,23 @@ export async function askNotifications(explain = false): Promise<boolean> {
   }
 }
 
+/** Notifications are blocked: where they are allowed again. (The app on the home screen has no address bar. On a phone it
+ * has a place of its own in the settings: Chromium's InstalledWebappPermissionManager.java.) */
+export function howToAllow(): string {
+  if (!isStandalone())
+    return t('Allow them for this site from the icon at the left of the address bar, then come back.');
+  return isAppleWebKit() || (os === 'android' && browser !== 'firefox')
+    ? t('Allow them for this app in the settings of your device, then come back.')
+    : t(
+        'Open this page in the browser itself, allow them there from the icon at the left of the address bar, then come back.',
+      );
+}
+
 function blockedToast(): void {
   toast({
     kind: 'warn',
     title: t('Notifications are blocked'),
-    body: t('Allow them for this site from the icon at the left of the address bar, then come back.'),
+    body: howToAllow(),
     timeout: 9000,
   });
 }

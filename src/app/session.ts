@@ -34,7 +34,7 @@ import { Chat, inMessages, MAX_FILE_BYTES, MAX_TEXT, newId, type ChatMessage } f
 import { Lesson, validWord } from './lesson.ts';
 import { BackingTrack, MAX_TRACK_BYTES, type BackingHost, type TrackMeta } from './backing.ts';
 import { Metronome } from './metronome.ts';
-import { Recorder } from './recorder.ts';
+import { Recorder, withoutVideo } from './recorder.ts';
 import { SharedVideo } from './youtube.ts';
 import { MAX_SCORE_BYTES, Score, type ScoreMeta } from './score.ts';
 import { NoSound, runSoundCheck, type CheckResult } from '../media/soundcheck.ts';
@@ -1964,6 +1964,15 @@ export class Session {
       const someoneSends = this.peers.value.some((p) => p.remote?.midi.sending);
       const recorded = this.recorder.state.value !== 'idle' && (someoneSends || this.midi.devices.connected.value);
       if (recorded || (someoneSends && this.midi.target === 'piano')) void this.midi.piano.load();
+    });
+    // a video opened while this side records is not in it: said while there is still something to be done about it (the
+    // menu says so to whoever begins with one open)
+    let was = { recording: false, video: false };
+    effect(() => {
+      const now = { recording: this.recorder.state.value === 'recording', video: !!this.video.shared.value.id };
+      if (was.recording && now.recording && now.video && !was.video)
+        untracked(() => toast({ kind: 'warn', title: withoutVideo(), timeout: 15_000 }));
+      was = now;
     });
     this.midi.devices.onPresence = (present, name) => {
       if (present) trackEvent('midi_device_connected', { name });

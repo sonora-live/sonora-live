@@ -15,7 +15,7 @@ import {
 import { capital, t } from '../app/i18n.ts';
 import { session, watching } from '../app/session.ts';
 import { settings, update, updateMidi } from '../app/settings.ts';
-import { BLUEFY_IOS, browser, os, PERFECT_BT_MIDI, WEB_MIDI_BROWSER_IOS } from '../app/platform.ts';
+import { BLUEFY_IOS, browser, isStandalone, os, PERFECT_BT_MIDI, WEB_MIDI_BROWSER_IOS } from '../app/platform.ts';
 import type { PlayOn } from '../midi/hub.ts';
 import { Rich, Seg, Sheet, ToggleRow } from './common.tsx';
 import { browserName, voiceOnlyHint } from './devices.ts';
@@ -250,9 +250,14 @@ export function MidiSheet() {
                     t(
                       'Firefox found no instrument, or was not allowed to use it. Connect your instrument and switch it on, restart Firefox, open this room again and accept the add-on Firefox offers: this is how it allows MIDI.',
                     )
-                  : t(
-                      'MIDI access was blocked. Allow it from the icon in the address bar (site settings → MIDI devices), then tap Refresh.',
-                    )}
+                  : isStandalone()
+                    ? t(
+                        'MIDI access was blocked. Open this page in {browser} itself, allow it there from the icon in the address bar (site settings → MIDI devices), then come back and tap Refresh.',
+                        { browser: browserName() },
+                      )
+                    : t(
+                        'MIDI access was blocked. Allow it from the icon in the address bar (site settings → MIDI devices), then tap Refresh.',
+                      )}
               </span>
             </div>
           )}
