@@ -859,6 +859,7 @@ export const IT: Record<string, string> = {
   'Previous page': 'Pagina precedente',
   '{n} of {total}': '{n} di {total}',
   'Next page': 'Pagina successiva',
+  'Go to page': 'Vai alla pagina',
   'Scroll and zoom': 'Scorri e zooma',
   Pen: 'Penna',
   Highlighter: 'Evidenziatore',

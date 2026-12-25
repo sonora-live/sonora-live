@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { closeAll, media } from './media.ts';
-import { enter, Q } from './people.ts';
+import { codeOf, connected, enter, person, Q } from './people.ts';
 
 test.afterEach(closeAll);
 
@@ -287,6 +287,36 @@ test('twelve pupils, a score each, week after week: the first one’s of last we
   await expect(chips.last()).toHaveText(/^image\d+ \w+$|^image\w+ \d+$/);
   await chips.last().click();
   await expect(p.getByTestId('score-page')).toHaveText('1 of 3', { timeout: 20_000 });
+});
+
+test('a method book: straight to page 45, for both, and the arrow keys turn on from there', async ({ browser }) => {
+  const { PDFDocument } = await import('pdf-lib');
+  const doc = await PDFDocument.create();
+  for (let i = 0; i < 60; i++) doc.addPage([595, 842]).drawText(`Page ${i + 1}`, { x: 50, y: 700 });
+  const buffer = Buffer.from(await doc.save());
+  const a = await person(browser, 'Clara', 'teacher');
+  await enter(a);
+  const b = await person(browser, 'Leo', 'student', await codeOf(a));
+  await enter(b);
+  await connected(a, 1);
+  await a.getByTestId('btn-music').click();
+  await a.getByTestId('chip-score').click();
+  const chooser = a.waitForEvent('filechooser');
+  await a.getByTestId('score-open').click();
+  await (await chooser).setFiles({ name: 'Method.pdf', mimeType: 'application/pdf', buffer });
+  await expect(b.getByTestId('score-page')).toHaveText('1 of 60', { timeout: 20_000 });
+  const list = a.getByLabel('Go to page');
+  // (what is pressed is the number)
+  const [number, over] = await Promise.all([a.getByTestId('score-page').boundingBox(), list.boundingBox()]);
+  expect(over!.width).toBeGreaterThanOrEqual(number!.width);
+  expect(over!.height).toBeGreaterThanOrEqual(28);
+  await list.focus();
+  await list.selectOption('45');
+  for (const p of [a, b]) await expect(p.getByTestId('score-page')).toHaveText('45 of 60');
+  await a.keyboard.press('ArrowRight');
+  for (const p of [a, b]) await expect(p.getByTestId('score-page')).toHaveText('46 of 60');
+  // (and the list says where one is)
+  await expect(b.getByLabel('Go to page')).toHaveValue('45');
 });
 
 test('the teacher looks at another tab while the pages are turned: they are drawn, for the recording', async ({

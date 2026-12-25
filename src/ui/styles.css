@@ -343,7 +343,9 @@ a {
   text-overflow: ellipsis;
 }
 
-.select option {
+.select option,
+.lang-pick option,
+.score-page-pick option {
   background: var(--surface-2);
 }
 
@@ -4041,6 +4043,36 @@ emoji-picker {
   font-weight: 600;
   font-size: 13.5px;
   color: var(--text-2);
+}
+
+/* (the native list lies invisible over the number, as in .lang-pick) */
+.score-page-pick {
+  position: relative;
+  border-radius: 8px;
+}
+
+.score-page-pick select {
+  position: absolute;
+  inset: -6px 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px;
+}
+
+.score-page-pick select:disabled {
+  cursor: default;
+}
+
+.score-page-pick:has(:focus-visible) {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .score-page-pick:has(select:enabled):hover {
+    background: var(--surface-3);
+  }
 }
 
 .score-color-wrap {

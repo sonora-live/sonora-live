@@ -873,6 +873,7 @@ export const FR: Record<string, string> = spaced({
   'Previous page': 'Page précédente',
   '{n} of {total}': '{n} sur {total}',
   'Next page': 'Page suivante',
+  'Go to page': 'Aller à la page',
   'Scroll and zoom': 'Défiler et zoomer',
   Pen: 'Stylo',
   Highlighter: 'Surligneur',

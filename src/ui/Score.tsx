@@ -30,7 +30,7 @@ import { drawStroke, drawText, INK_COLORS, MAX_NOTE, ownColor, type Stroke, type
 import { InkGesture } from '../media/ink-gesture.ts';
 import { pixelRatio } from '../media/canvas-size.ts';
 import { newId } from '../app/chat.ts';
-import { afterPress, focused, typesText } from './keys.ts';
+import { afterPress, focused, pressedWithSpace, typesText } from './keys.ts';
 import { onTop, tool, writing } from './state.ts';
 import { HeldNote } from './Host.tsx';
 import { CannotOpen } from './CannotOpen.tsx';
@@ -488,8 +488,29 @@ export function ScoreView() {
           >
             <ChevronLeft size={18} />
           </button>
-          <span class="score-page" data-testid="score-page">
-            {pages ? t('{n} of {total}', { n: page + 1, total: pages }) : '…'}
+          <span class="score-page-pick">
+            <span class="score-page" data-testid="score-page">
+              {pages ? t('{n} of {total}', { n: page + 1, total: pages }) : '…'}
+            </span>
+            {/* a method book: straight to page 45 */}
+            {pages > 2 && (
+              <select
+                value={String(page)}
+                disabled={!can}
+                aria-label={t('Go to page')}
+                title={t('Go to page')}
+                onChange={(e) => {
+                  const list = e.currentTarget as HTMLSelectElement;
+                  score.setPage(Number(list.value));
+                  // (clicked, it leaves the arrow keys to the score again)
+                  if (!pressedWithSpace(list)) list.blur();
+                }}
+              >
+                {Array.from({ length: pages }, (_, i) => (
+                  <option value={String(i)}>{i + 1}</option>
+                ))}
+              </select>
+            )}
           </span>
           <button
             class="icon-btn sm"
