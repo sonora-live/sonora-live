@@ -12,6 +12,8 @@ class Channel extends EventTarget {
   /** keep what is sent in the buffer (a slow network) */
   slow = false;
   onsend: (d: ArrayBuffer | string) => void = () => {};
+  /** the other side says how much has come */
+  ongot: (id: string, bytes: number) => void = () => {};
   send(d: string | Uint8Array<ArrayBuffer>): void {
     if (this.readyState !== 'open') throw new DOMException('closed', 'InvalidStateError');
     if (this.slow) this.bufferedAmount += d.length;
@@ -47,6 +49,7 @@ function other(ch: Channel, max = { file: 50 * MB, track: 100 * MB, score: 60 * 
   const told: string[] = [];
   let blob: Blob | null | undefined;
   const r = new FileReceiver(max, {
+    got: (_, id, bytes) => ch.ongot(id, bytes),
     start: (_, h) => told.push(`start ${h.id}`),
     progress: () => told.push('progress'),
     end: (_, h, b) => {
@@ -60,6 +63,7 @@ function other(ch: Channel, max = { file: 50 * MB, track: 100 * MB, score: 60 * 
 const sent = (links: FileLink[], h: FileHead, b: Blob, s = new FileSender()) => {
   const progress = vi.fn();
   let cancel = () => {};
+  for (const l of links) (l.file as unknown as Channel).ongot = (id, n) => s.got(l.file, id, n);
   const arrived = new Promise<number>((r) => (cancel = s.send(links, h, b, progress, r)));
   return { arrived, progress, cancel };
 };
@@ -229,7 +233,7 @@ describe('a file received', () => {
     const names: string[] = [];
     const to = new FileReceiver(
       { file: 1, track: 1, score: 1 },
-      { start: (_, h) => void names.push(h.name), progress() {}, end() {} },
+      { got() {}, start: (_, h) => void names.push(h.name), progress() {}, end() {} },
     );
     to.data('a', JSON.stringify({ t: 'file', id: '1', name: music, size: 1, mime: '' }));
     expect(names).toEqual([got]);

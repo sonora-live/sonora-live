@@ -19,7 +19,7 @@
 
 import { LatencyGuard } from './guard.ts';
 import { sameNetwork, viaOf } from './nearby.ts';
-import { hearOpus, readOpus, tuneOpus, type OpusTuning } from './sdp.ts';
+import { hearOpus, readOpus, tuneOpus, type OpusTuning, keepRole, roleOf } from './sdp.ts';
 
 export type Slot = 'audio' | 'video' | 'extra' | 'screenAudio';
 export const SLOTS: Slot[] = ['audio', 'video', 'extra', 'screenAudio'];
@@ -79,6 +79,8 @@ const TRIPS = 5;
 /** the sound's own round trip is reported at most this often, about, ms */
 const REPORT_MS = 6000;
 const RESTART_AFTER_MS = 2500;
+/** something they are asked for is here by then, if there is a way */
+const ANSWERS_MS = 400;
 const GIVE_UP_MS = 45_000;
 /** a connection that never opens is given up after this */
 const CONNECT_TIMEOUT_MS = 25_000;
@@ -104,7 +106,7 @@ function noDirect(): boolean {
  */
 const RESEND_OFFER_MS = 4000;
 /** both sides called at the same moment: ours, which counts, may have reached a connection they have replaced since */
-const CROSSED_AGAIN_MS = 1000;
+const CROSSED_AGAIN_MS = 500;
 /** a relay that is of use here has answered by then (counted from the first answer, or a new search for paths); if none
  * has, those kept in reserve are offered too */
 const RESERVE_AFTER_MS = 2000;
@@ -112,6 +114,9 @@ const RESERVE_AFTER_MS = 2000;
 const RESERVE_ANYWAY_MS = 8000;
 /** a connection open for this long knows the addresses it will ever know (src/net/nearby.ts) */
 const SETTLED_MS = 3000;
+
+/** what comes from them, while the browser says "connected" (`PeerLink.look`) */
+type ComingState = 'coming' | 'asked' | 'silent';
 
 export class PeerLink {
   readonly id: string;
@@ -136,6 +141,8 @@ export class PeerLink {
   onMidi: (data: ArrayBuffer) => void = () => {};
   onFile: (data: ArrayBuffer | string) => void = () => {};
   onSignal: (data: SignalData) => void = () => {};
+  /** nothing comes from them any more: is it our own way out that is gone? */
+  onSilent: () => void = () => {};
   /** the connection could not be restored */
   onLost: () => void = () => {};
   /** the MIDI channel opened (the moment to tell the peer which keys and pedals are held) */
@@ -160,6 +167,8 @@ export class PeerLink {
   private answeredFirst = false;
   /** a first offer has its answer on this link */
   private negotiated = false;
+  /** we wait for their hello of the encryption, they say it (null: not agreed yet). It stays so while the link lives */
+  private server: boolean | null = null;
   private pendingCandidates: RTCIceCandidateInit[] = [];
   /** relays not offered yet (src/net/ice.ts); null: there are none, or they are offered */
   private reserve: (() => Promise<RTCIceServer[]>) | null;
@@ -360,6 +369,7 @@ export class PeerLink {
       console.warn('[sonora] stereo', e);
       await pc.setLocalDescription(made);
     }
+    if (type === 'answer') this.server ??= roleOf(pc.localDescription?.sdp) === 'passive';
     this.said++;
   }
 
@@ -376,8 +386,16 @@ export class PeerLink {
   }
 
   /** The same offer once more, while it has no answer. */
-  private offerAgain(): void {
+  offerAgain(): void {
     if (this.pc.signalingState === 'have-local-offer' && !this.makingOffer) this.sendDescription();
+  }
+
+  /** Both sides offered, and ours counts: it is said once more in a moment, if they have not answered it by then. */
+  private crossed(): void {
+    this.crossedTimer ??= setTimeout(() => {
+      this.crossedTimer = null;
+      this.offerAgain();
+    }, CROSSED_AGAIN_MS);
   }
 
   /**
@@ -412,23 +430,24 @@ export class PeerLink {
         const d = data.description;
         if (d.type === 'offer' && this.initiator && !this.negotiated) {
           // both called at once: ours counts, theirs gives way (`yields`)
-          this.crossedTimer ??= setTimeout(() => {
-            this.crossedTimer = null;
-            this.offerAgain();
-          }, CROSSED_AGAIN_MS);
+          this.crossed();
           return;
         }
         const collision = d.type === 'offer' && (this.makingOffer || pc.signalingState !== 'stable');
         // (the offer we answered, once more: our answer was lost, and nothing goes on before they have one)
         const lost = !this.initiator && !this.everConnected && sameSearch(d.sdp, pc.remoteDescription?.sdp);
         this.ignoreOffer = !this.polite && collision && !lost;
-        if (this.ignoreOffer) return;
+        if (this.ignoreOffer) {
+          // (theirs waits for ours, which was lost with the network: once more now, not at the next RESEND_OFFER_MS)
+          this.crossed();
+          return;
+        }
         if (typeof data.n === 'number') {
           if (data.n < this.heard) return;
           this.heard = data.n;
         }
         if (d.type === 'offer') {
-          await pc.setRemoteDescription(d);
+          await pc.setRemoteDescription({ type: d.type, sdp: keepRole(d.sdp ?? '', this.server) });
           // the first negotiation of this link comes from their offer: its media sections are the ones to send on
           if (!this.negotiated) await this.adoptTransceivers(d.sdp);
           await this.describe('answer');
@@ -438,6 +457,7 @@ export class PeerLink {
           // (from now on, not once it is applied: an offer that comes meanwhile is their next one)
           const before = this.negotiated;
           this.negotiated = true;
+          this.server ??= roleOf(d.sdp) === 'active';
           await pc.setRemoteDescription(d).catch((e) => {
             this.negotiated = before;
             throw e;
@@ -524,7 +544,7 @@ export class PeerLink {
       }
     };
     await set('audio', (e) => {
-      e.maxBitrate = this.params.audioBitrate;
+      e.maxBitrate = this.guard.soundOf(this.params.audioBitrate);
       e.priority = 'high';
       e.networkPriority = 'high';
     });
@@ -633,6 +653,7 @@ export class PeerLink {
         this.armLost();
       }
       this.setState('reconnecting');
+      this.onSilent();
       if (!this.restartTimer) {
         const wait = s === 'failed' ? 0 : RESTART_AFTER_MS + (this.polite ? 1500 : 0);
         this.restartTimer = setTimeout(() => {
@@ -656,7 +677,7 @@ export class PeerLink {
 
   /** Ask for new network paths (after a network change or a dropped connection). */
   restartIce(): void {
-    if (this.closed || this.pc.connectionState === 'connected') return;
+    if (this.closed || (this.pc.connectionState === 'connected' && this.coming.is !== 'silent')) return;
     try {
       this.searchAgain = true;
       this.pc.restartIce();
@@ -693,6 +714,36 @@ export class PeerLink {
       this.restartIce();
     } catch (e) {
       console.warn('[sonora] relays in reserve', e);
+    }
+  }
+
+  /**
+   * Does anything come from them? The browser says "connected" for six seconds and more after the way is gone (an iPhone
+   * that leaves the Wi-Fi: no page is told of that), and searches for another only then. Here it is seen at the second
+   * look in a row (`stats`, once a second) at which nothing had come, though we asked at the first:
+   *
+   *            nothing new               still nothing: new paths
+   *   coming ──────────────► asked ──────────────────────────────► silent
+   *     ▲                      │                                     │
+   *     └──────────────────────┴────── something came ───────────────┘
+   *
+   * While something comes the paths are left alone: Firefox may hear nothing for two or three seconds after a search.
+   * `mark`: the way, and how much came by it.
+   */
+  private coming: { is: ComingState; mark: string; at: number } = { is: 'coming', mark: '', at: 0 };
+
+  private look(mark: string, now: number): void {
+    const { is, at } = this.coming;
+    if (mark !== this.coming.mark) this.coming = { is: 'coming', mark, at: now };
+    else if (this.pc.connectionState !== 'connected') return;
+    else if (is === 'coming') {
+      this.coming = { is: 'asked', mark, at: now };
+      // (their browser says that it has got this, whatever their page is busy with; the page takes no notice)
+      this.sendControl({ t: 'there' });
+      this.onSilent();
+    } else if (is === 'asked' && now - at > ANSWERS_MS) {
+      this.coming = { is: 'silent', mark, at: now };
+      this.restartIce();
     }
   }
 
@@ -794,6 +845,7 @@ export class PeerLink {
       this.atHome = out.via ? out.via === 'local' : undefined;
       out.relayed = out.via === 'relay';
       out.path = String(lc?.protocol ?? 'udp').toUpperCase();
+      if (typeof pair.bytesReceived === 'number') this.look(`${path} ${pair.bytesReceived}`, now);
     }
     // the person's sound and picture (not those of their shared screen or second camera): their media sections only.
     // (Safari says which one it is since version 17. Before that: the one that carries something)
@@ -849,7 +901,9 @@ export class PeerLink {
         if (d) {
           out.audioInKbps = Math.round((d.bytes * 8) / d.dt / 1000);
           const total = d.lost + d.recv;
-          out.audioLossPct = total > 0 ? Math.max(0, (d.lost / total) * 100) : 0;
+          // (nothing at all comes: all of it is lost)
+          const none = this.coming.is === 'silent' ? 100 : 0;
+          out.audioLossPct = total > 0 ? Math.max(0, (d.lost / total) * 100) : none;
         }
         // (nothing came since the last look, a Wi-Fi gone for three seconds: the wait is what it was, not none, or the
         // clicks and the notes that follow it would jump, and jump back. At the first look: of all that came)
@@ -888,7 +942,10 @@ export class PeerLink {
       this.viaRelay = out.relayed;
       void this.applyParams();
     }
-    // the guard takes each new measurement once (a value read again at the next poll is not a new sample)
+    // the guard takes each new measurement once (a value read again at the next poll is not a new sample). What the line
+    // has room for the browser only finds out by sending a picture
+    const room = out.videoOut?.kbps ? pair?.availableOutgoingBitrate : undefined;
+    if (this.guard.look(typeof room === 'number' ? room : undefined)) void this.applyParams();
     for (const rtt of fresh) this.guardLatency(rtt);
     if (out.rtt !== null) {
       // capture (~10 ms) + one 10 ms frame + network (half the round trip) + jitter buffer + playout (~10 ms). (What is

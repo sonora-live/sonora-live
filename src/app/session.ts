@@ -493,6 +493,7 @@ export class Session {
   private readonly filesIn = new FileReceiver(
     { file: MAX_FILE_BYTES, track: MAX_TRACK_BYTES, score: MAX_SCORE_BYTES },
     {
+      got: (from, id, n) => this.parts.link(from)?.sendControl({ t: 'got', id, n }),
       start: (from, head) => this.fileStarts(from, head),
       progress: (from, head, p) => {
         if (head.t === 'file') this.chat.updateFile(head.id, { progress: p });
@@ -519,7 +520,10 @@ export class Session {
     this.relay = createRelay();
     this.relayTotal.value = this.relay.total;
     this.relay.onChange = () => {
+      const none = !this.relayUp.peek();
       this.relayUp.value = this.relay.up;
+      // (an offer that went out while no broker was there may be lost)
+      if (none && this.relay.up) for (const l of this.parts.links()) l.offerAgain();
     };
     this.relayFailed = this.relay.unreachable;
     this.parts = new Participants<PeerLink>(
@@ -657,6 +661,8 @@ export class Session {
       // (all of them: a socket from the network before looks open, and carries nothing)
       this.relay.kick(true);
       for (const l of this.parts.links()) l.restartIce();
+      // those the browser still calls connected: does anything come from them on this network? (`look` in peer.ts)
+      void this.pollStats().then(() => setTimeout(() => void this.pollStats(), 500));
     });
     window.addEventListener('pagehide', () => {
       this.sayBye();
@@ -1304,6 +1310,8 @@ export class Session {
     link.onFile = (data) => {
       if (current()) this.filesIn.data(info.id, data);
     };
+    // (what is to repair it goes through the brokers: they are asked now, not once the offer has got no answer)
+    link.onSilent = () => this.relay.check();
     link.onLost = () => this.parts.lost(link);
     link.onMidiOpen = () => link.sendMidi(this.midi.helloPacket());
     return link;
@@ -2099,6 +2107,9 @@ export class Session {
       }
       case 'react':
         if (typeof msg.emoji === 'string' && msg.emoji.length <= 16) this.addReaction(id, msg.emoji);
+        break;
+      case 'got':
+        this.filesOut.got(link.file, msg.id, msg.n);
         break;
       case 'sig':
         if (typeof msg.mid === 'string' && !this.room.remember(msg.mid)) return;

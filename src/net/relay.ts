@@ -12,6 +12,8 @@ export interface Relay {
   /** The network came back: reconnect what is down now, rather than at its next attempt. `all`: also what looks
    * connected (its socket may have died without a sign, while the page was asleep or the network changed). */
   kick(all?: boolean): void;
+  /** Do those that look connected still answer? One that does not is tried anew. */
+  check(): void;
   /** Messages published on `topic` by anyone (this client included). */
   subscribe(topic: string, cb: (data: Uint8Array) => void): () => void;
   publish(topic: string, data: Uint8Array): void;
@@ -59,19 +61,23 @@ type Listener = (data: Uint8Array) => void;
 /** the first wait before trying a broker again, doubled after every attempt that fails, up to the longest one */
 const RETRY_MS = 1000;
 const RETRY_MAX_MS = 30_000;
-/** a broker that held this long works: when it drops, the wait is the first one again (some accept, and drop at once) */
+/** the longest wait while none is up: the internet behind the router is back, and nothing says so (a browser tells of the
+ * network it is on, not of what is behind it). Without a broker nobody finds anybody again */
+const RETRY_NONE_MS = 8000;
+/** a broker that held this long works: when it drops, it is tried again at once */
 const HOLDS_MS = 10_000;
 
 /**
  * One broker, which is always in one of three states:
  *
- *               works                 drops
+ *               works                 drops (one that held: trying again at once)
  *   trying ───────────────► up ───────────────────┐
  *    ▲  │ fails                                    ▼
  *    │  └────────────────────────────────────► waiting
  *    └───── the wait is over, or kick() ──────────┘
  *
- * (kick(true) tries those that are up again too: they may only look it.)
+ * (kick(true) tries every one anew. Those that are up may only look it, and an attempt that began while there was no
+ * network gets nowhere.)
  *
  * One attempt or one wait at a time: with timers of their own, every return to the page added another endless round
  * of attempts at a broker the network blocks (a school's firewall).
@@ -105,7 +111,12 @@ export class MqttRelay implements Relay {
         for (const cb of this.subs.get(topic) ?? []) cb(payload);
       };
       client.onClose = () => {
-        this.wait(b);
+        // (one that held: once more at once, a lesson may wait for it. Some accept and drop, again and again)
+        const held = b.now.at === 'up' && Date.now() - b.now.since > HOLDS_MS;
+        if (held) {
+          b.delay = RETRY_MS;
+          void this.attempt(b);
+        } else this.wait(b);
         this.changed();
       };
       return b;
@@ -128,26 +139,30 @@ export class MqttRelay implements Relay {
   /** An attempt at this broker, now: true if it works; if not, the next one is planned. */
   private async attempt(b: Broker): Promise<boolean> {
     if (b.now.at === 'waiting') clearTimeout(b.now.timer);
-    b.now = { at: 'trying' };
+    const now: BrokerState = { at: 'trying' };
+    b.now = now;
     try {
       // (closes the connection it had, if any, and ignores its late events)
       await b.client.connect(`sl${Math.random().toString(36).slice(2, 12)}`);
     } catch {
-      if (!this.closed) this.wait(b);
+      if (!this.closed && b.now === now) this.wait(b);
       return false;
     }
+    // (given up for a newer one, by kick)
+    if (b.now !== now) return false;
+    const first = !this.brokers.some((x) => x.now.at === 'up');
     b.now = { at: 'up', since: Date.now() };
+    // (the others are there again as well, it may be: the two in a lesson need one that both have)
+    if (first) for (const x of this.brokers) if (x.now.at === 'waiting') void this.attempt(x);
     for (const t of this.subs.keys()) b.client.subscribe(t);
-    const now = Date.now();
-    for (const m of this.backlog.splice(0)) if (now - m.at < 20_000) b.client.publish(m.topic, m.data);
+    for (const m of this.backlog.splice(0)) if (Date.now() - m.at < 20_000) b.client.publish(m.topic, m.data);
     this.changed();
     return true;
   }
 
   private wait(b: Broker): void {
-    if (b.now.at === 'up' && Date.now() - b.now.since > HOLDS_MS) b.delay = RETRY_MS;
     b.now = { at: 'waiting', timer: setTimeout(() => void this.attempt(b), b.delay) };
-    b.delay = Math.min(b.delay * 2, RETRY_MAX_MS);
+    b.delay = Math.min(b.delay * 2, this.up ? RETRY_MAX_MS : RETRY_NONE_MS);
   }
 
   async start(): Promise<void> {
@@ -158,16 +173,22 @@ export class MqttRelay implements Relay {
     try {
       await Promise.any(works);
     } catch {
-      throw new Error('no relay reachable');
+      // (unless a newer attempt, by kick, has)
+      if (!this.up) throw new Error('no relay reachable');
     }
   }
 
   kick(all = false): void {
     for (const b of this.brokers) {
       b.delay = RETRY_MS;
-      if (b.now.at === 'waiting' || (all && b.now.at === 'up')) void this.attempt(b);
+      if (all) b.client.close();
+      if (all || b.now.at === 'waiting') void this.attempt(b);
     }
     this.changed(true);
+  }
+
+  check(): void {
+    for (const b of this.brokers) if (b.now.at === 'up') b.client.check();
   }
 
   subscribe(topic: string, cb: Listener): () => void {
@@ -251,6 +272,7 @@ export class LocalRelay implements Relay {
 
   /** (it tries again every second as it is) */
   kick(): void {}
+  check(): void {}
 
   start(timeoutMs = 4000): Promise<void> {
     this.reach.update(this.up);
@@ -335,6 +357,7 @@ export class MemoryRelay implements Relay {
   }
 
   kick(): void {}
+  check(): void {}
 
   subscribe(topic: string, cb: Listener): () => void {
     let set = MemoryRelay.hub.get(topic);

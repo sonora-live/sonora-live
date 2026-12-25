@@ -45,6 +45,79 @@ describe('latency guard', () => {
   });
 });
 
+describe('the music on a line that has become too narrow for it', () => {
+  const HIGH = 192_000;
+  /** `line(sound)`: the round trip on it while so much is sent, measured every 2 s; the picture is whatever there is */
+  function played(g: LatencyGuard, from: number, seconds: number, line: (sound: number) => number, bps?: number) {
+    const sent: number[] = [];
+    for (let t = from; t < from + seconds; t++) {
+      g.look(bps);
+      if (t % 2 === 0) g.sample(line(g.soundOf(HIGH)), t * 1000, WANT);
+      sent.push(g.soundOf(HIGH));
+    }
+    return sent;
+  }
+  const good = () => 30;
+  /** has room for sound at 96 kbit/s, not for more */
+  const narrow = (sound: number) => (sound > 96_000 ? 500 : 40);
+
+  it('is as asked while the line has room, and while the picture still has something to give', () => {
+    const g = new LatencyGuard();
+    expect(new Set(played(g, 0, 600, good, 2_000_000))).toEqual(new Set([HIGH]));
+    g.sample(400, 600_000, WANT);
+    expect(g.cap).toBeLessThan(WANT);
+    expect(g.soundOf(HIGH)).toBe(HIGH);
+  });
+
+  it('is sent smaller after a few seconds, and stays so while the browser takes the line for a narrow one', () => {
+    const g = new LatencyGuard();
+    played(g, 0, 20, good, 900_000);
+    const sent = played(g, 20, 300, narrow, 230_000);
+    expect(sent.indexOf(96_000)).toBeLessThanOrEqual(2);
+    expect(new Set(sent.slice(3))).toEqual(new Set([96_000]));
+    // and whole again some seconds after the line is
+    const after = played(g, 320, 30, good, 900_000);
+    expect(after.indexOf(HIGH)).toBeLessThanOrEqual(12);
+    expect(after.at(-1)).toBe(HIGH);
+  });
+
+  it('without a picture, or in a browser that says nothing of the line: tried larger less and less often', () => {
+    const g = new LatencyGuard();
+    played(g, 0, 20, good);
+    const sent = played(g, 20, 900, narrow);
+    expect(sent.indexOf(96_000)).toBeLessThan(12);
+    const first = sent.slice(12, 120).filter((x) => x === HIGH).length;
+    const last = sent.slice(-300).filter((x) => x === HIGH).length;
+    expect(first).toBeGreaterThan(0);
+    expect(last).toBeLessThanOrEqual(3);
+    expect(sent).not.toContain(64_000);
+  });
+
+  it('is sent smaller still where even that is too much, and never below', () => {
+    const g = new LatencyGuard();
+    played(g, 0, 20, good);
+    const sent = played(g, 20, 120, (sound) => (sound > 64_000 ? 500 : 40), 230_000);
+    expect(sent.indexOf(64_000)).toBeLessThan(20);
+    expect(sent.at(-1)).toBe(64_000);
+    // (less was asked for than that)
+    expect(g.soundOf(48_000)).toBe(48_000);
+  });
+
+  it('on another network it is as asked again', () => {
+    const g = new LatencyGuard();
+    played(g, 0, 20, good);
+    played(g, 20, 20, narrow);
+    expect(g.soundOf(HIGH)).toBeLessThan(HIGH);
+    expect(g.anew()).toBe(true);
+    expect(g.soundOf(HIGH)).toBe(HIGH);
+  });
+
+  it('a connection that has just begun, which the browser takes for narrow at first, is left alone', () => {
+    const g = new LatencyGuard();
+    expect(new Set(played(g, 0, 5, good, 280_000))).toEqual(new Set([HIGH]));
+  });
+});
+
 describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', () => {
   // what the browser measures: the way in use, the round trip on it, and the one the sound last reported
   let [way, rtt, answers, reported] = ['wifi', 20, 0, 20];

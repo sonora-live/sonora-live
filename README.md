@@ -87,7 +87,9 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
 - **Sound never waits for the picture**: audio and video are not lip-synced on purpose. Lip sync holds the sound back
   until the slower video has been decoded; here the sound plays the instant it arrives.
 - **Sound and MIDI before video**: when the connection starts to queue (a slow upload, busy Wi-Fi), the video gives
-  way at once, and comes back once the queue is gone, so a note never waits behind a picture.
+  way at once, and comes back once the queue is gone, so a note never waits behind a picture. On a line too narrow even
+  for the sound (below about 350 kbit/s) that is sent smaller, at 96 kbit/s and then 64, rather than arrive in pieces. And
+  a file, a track or a score goes only as fast as leaves the sound alone.
 - **Whoever hears it decides**: tap the sound label on someone's picture to see what you hear from them and fix it:
   their microphone (instrument and voice, or voice only) and their echo cancelling are changed on their device, and
   they are told who changed what; the steady background noise removal (hiss, a fan, air conditioning taken out, the
@@ -328,7 +330,9 @@ connection by themselves; a room that an outage cut in two halves becomes one ag
 - **Video keeps its frame rate** (`maintain-framerate`, `contentHint: motion`) so hands stay fluid; screens keep their
   detail.
 - **Recovery**: a dropped connection (Wi-Fi change, a laptop waking up) is restarted with an ICE restart instead of
-  being rebuilt; signaling uses the direct channel when it works and the brokers otherwise.
+  being rebuilt; signaling uses the direct channel when it works and the brokers otherwise. A browser takes six seconds
+  or more to notice that nothing comes any more, and tells no page when a phone goes from the Wi-Fi to its own network:
+  the app looks once a second, and has the sound back after about three.
 - Remote sound plays from a plain `<audio>` element: nothing between the network and your ears (but for someone whose
   background noise you chose to reduce).
 
@@ -341,6 +345,8 @@ Measured by the browser tests over the network simulator (the numbers each run p
 | MIDI under 0 to 30 ms of jitter | the rhythm as heard stays within 3 ms |
 | MIDI with 3 % loss and jitter | no note lost, none left hanging |
 | A 700 kbit/s link each way | his sound keeps its 190 kbit/s, 0.4 % concealed; his picture adapts (about 300 kbit/s) |
+| A 300 kbit/s link each way | his sound at 96 kbit/s, whole; his picture still moves (180p, 20 frames a second) |
+| A file sent while he plays, 2 Mbit/s | his sound stays whole and comes 26 ms later than before (179 ms when nothing held the file back) |
 | Echo on speakers, 200 ms each way | the music-safe canceller takes 16 to 23 dB out |
 | A lesson through a TURN relay | the sound at its full 192 kbit/s, the picture at 250 kbit/s: 1.4 to 2.0 Mbit/s through the relay, both ways (was 2.9) |
 | Sound check | tells speakers from headphones, and measures a Bluetooth headset's extra delay |

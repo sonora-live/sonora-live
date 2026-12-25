@@ -515,7 +515,19 @@ test('the sound check tells speakers from headphones, and measures Bluetooth hea
   await b.context().close();
 });
 
-for (const kbps of [1500, 700]) {
+/** He plays: a steady tone into his microphone (sound that must arrive whole). */
+const plays = (page: Page) =>
+  page.evaluate(() => {
+    const s = (window as unknown as W).__sim;
+    const o = s.ctx.createOscillator();
+    o.frequency.value = 330;
+    const g = s.ctx.createGain();
+    g.gain.value = 0.2;
+    o.connect(g).connect(s.mic);
+    o.start();
+  });
+
+for (const kbps of [1500, 700, 300]) {
   test(`a narrow link (${kbps} kbit/s each way): the picture gives way, his sound stays whole`, async () => {
     test.setTimeout(120_000);
     const a = await simPerson(browser!, 'Clara', { turn: sim.url, settings: { echo: 'off' } });
@@ -527,16 +539,7 @@ for (const kbps of [1500, 700]) {
     });
     await linked(a, 1);
     await linked(b, 1);
-    // he plays: a steady tone into his microphone (sound that must arrive whole)
-    await b.evaluate(() => {
-      const s = (window as unknown as W).__sim;
-      const o = s.ctx.createOscillator();
-      o.frequency.value = 330;
-      const g = s.ctx.createGain();
-      g.gain.value = 0.2;
-      o.connect(g).connect(s.mic);
-      o.start();
-    });
+    await plays(b);
     // the congestion control finds the link's size
     await a.waitForTimeout(15_000);
     const before = await audioIn(a);
@@ -559,6 +562,55 @@ for (const kbps of [1500, 700]) {
     await b.context().close();
   });
 }
+
+test('he sends a file while he plays, on a line of 2 Mbit/s: his sound stays whole, and comes hardly later', async () => {
+  test.setTimeout(120_000);
+  const a = await simPerson(browser!, 'Clara', { turn: sim.url, net: { up: 20, down: 20 }, settings: { echo: 'off' } });
+  const b = await simPerson(browser!, 'Leo', {
+    turn: sim.url,
+    net: { up: 20, down: 20, jitter: 2, kbps: 2000 },
+    settings: { echo: 'off', autoLevel: false },
+    hash: await codeOf(a),
+  });
+  await linked(a, 1);
+  await linked(b, 1);
+  await plays(b);
+  await a.waitForTimeout(12_000);
+  type S = { sonora: { peers: { value: { stats: { rtt: number; bufferMs: number } }[] } } };
+  /** how long his sound is on its way, each second: half the round trip, and the wait in her buffer */
+  const late = async (seconds: number) => {
+    const all: number[] = [];
+    for (let i = 0; i < seconds; i++) {
+      await a.waitForTimeout(1000);
+      const s = await a.evaluate(() => (window as unknown as S).sonora.peers.value[0].stats);
+      all.push(s.rtt / 2 + s.bufferMs);
+    }
+    return all.reduce((x, y) => x + y, 0) / all.length;
+  };
+  const before = await late(5);
+  const from = await audioIn(a);
+  await b.evaluate(() => {
+    const { sonora } = window as unknown as { sonora: { sendFile(f: File): void } };
+    sonora.sendFile(new File([new Uint8Array(2 * 1024 * 1024)], 'lesson.mp4', { type: 'video/mp4' }));
+  });
+  await a.waitForTimeout(3000);
+  const during = await late(6);
+  type C = { sonora: { chat: { messages: { value: { file?: { state: string } }[] } } } };
+  await expect
+    .poll(() => a.evaluate(() => (window as unknown as C).sonora.chat.messages.value.at(-1)?.file?.state), {
+      timeout: 60_000,
+    })
+    .toBe('done');
+  const to = await audioIn(a);
+  const concealed = (to.concealed - from.concealed) / Math.max(1, to.samples - from.samples);
+  console.log(
+    `a file on 2 Mbit/s: ${(concealed * 100).toFixed(2)}% of his sound concealed; ${before.toFixed(0)} ms on its way before, ${during.toFixed(0)} ms meanwhile`,
+  );
+  expect(concealed).toBeLessThan(0.03);
+  expect(during - before).toBeLessThan(120);
+  await a.context().close();
+  await b.context().close();
+});
 
 test('through a TURN relay: the sound whole, the picture small (a relay’s allowance is small)', async () => {
   // only relayed paths (?nodirect, as on a network that blocks direct ones)

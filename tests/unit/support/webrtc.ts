@@ -12,7 +12,10 @@
 //  - The descriptions name each page's public address: one for every home (Page.lan), or its own; at once, or as soon as
 //    a server has told it (`asked`), which may be after the connection opened, or never. Those of a closed connection
 //    cannot be read (Firefox).
-//  - The statistics say which path is in use: from device to device within a home, over the internet otherwise.
+//  - The statistics say which path is in use: from device to device within a home, over the internet otherwise; and that
+//    something comes, while there is a way.
+//  - Who starts the encryption is agreed once. Firefox answers "either of us" with "I do" also when it has been the other
+//    way round all along, and Chromium refuses such an answer.
 // It says nothing about media, codecs or real networks: that is what the browser tests are for.
 
 import { Track } from './browser.ts';
@@ -161,6 +164,8 @@ export class FakeConnection {
   /** how many times paths were looked for, and the search of theirs that was answered */
   private search = 0;
   private answered = '';
+  /** who of the two started the encryption, once agreed */
+  private role: 'active' | 'passive' | null = null;
 
   constructor(
     private net: DirectPaths,
@@ -236,6 +241,7 @@ export class FakeConnection {
     return this.media.map((t) => t.receiver);
   }
 
+  private bytesReceived = 0;
   async getStats(): Promise<Map<string, unknown>> {
     if (this.net.measuring) {
       await new Promise((r) => setTimeout(r, this.net.measuring));
@@ -243,9 +249,15 @@ export class FakeConnection {
     }
     if (this.connectionState !== 'connected') return new Map();
     const candidateType = this.page.lan && this.page.lan === this.far?.page.lan ? 'host' : 'srflx';
+    // (sound comes all the time, while there is a way)
+    if (this.reaches) this.bytesReceived = Date.now();
+    const { bytesReceived } = this;
     return new Map<string, unknown>([
       ['way', { type: 'transport', id: 'way', selectedCandidatePairId: 'pair' }],
-      ['pair', { type: 'candidate-pair', id: 'pair', localCandidateId: 'here', remoteCandidateId: 'there' }],
+      [
+        'pair',
+        { type: 'candidate-pair', id: 'pair', localCandidateId: 'here', remoteCandidateId: 'there', bytesReceived },
+      ],
       ['here', { type: 'local-candidate', id: 'here', candidateType }],
       ['there', { type: 'remote-candidate', id: 'there', ...this.there(candidateType) }],
     ]);
@@ -269,6 +281,14 @@ export class FakeConnection {
     this.onicecandidate?.({ candidate: { toJSON: () => ({ candidate }) } });
   }
 
+  /** Our part in the encryption, as our description says it. */
+  private setup(): string {
+    if (this.signalingState !== 'have-remote-offer') return 'actpass';
+    const theirs = /a=setup:(\w+)/.exec(this.theirs?.sdp ?? '')?.[1];
+    const ours = theirs === 'active' ? 'passive' : theirs === 'actpass' && !this.firefox ? this.role : null;
+    return (this.role = ours ?? 'active');
+  }
+
   private describe(): string {
     const sections = this.media.filter((t) => t.mid !== null);
     const { asked } = this.net;
@@ -276,6 +296,7 @@ export class FakeConnection {
     else if (asked < Infinity) setTimeout(() => this.learnAddress(), asked);
     return (
       `v=0\r\na=ice-ufrag:${this.fingerprint}/${this.search}\r\na=fingerprint:sha-256 ${this.fingerprint}\r\n` +
+      `a=setup:${this.setup()}\r\n` +
       (this.address ? `a=${this.address}\r\n` : '') +
       sections
         .map((t) => {
@@ -345,6 +366,12 @@ export class FakeConnection {
     this.mayNegotiate();
     if (d.type === 'answer' && this.signalingState !== 'have-local-offer')
       throw new DOMException('no offer to answer', 'InvalidStateError');
+    if (d.type === 'answer') {
+      const role = /a=setup:active/.test(d.sdp ?? '') ? 'passive' : 'active';
+      if (this.role && this.role !== role && !this.firefox)
+        throw new DOMException('Failed to set SSL role for the transport', 'InvalidAccessError');
+      this.role = role;
+    }
     const first = !this.theirs;
     this.theirs = d;
     // (our own offer is taken back)
@@ -390,7 +417,7 @@ export class FakeConnection {
     outside(() => setTimeout(() => this.net.beat(), 2 * this.net.latency));
   }
 
-  private get reaches(): boolean {
+  get reaches(): boolean {
     const far = this.far;
     if (!far || far.closed || this.wayLost || this.net.blocked) return false;
     if (far.connectionState === 'failed') return false; // it does not answer any more

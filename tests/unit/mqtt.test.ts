@@ -48,10 +48,10 @@ class FakeWS {
   }
 }
 
-/** Every socket opened so far that waits for an answer gets one. */
-async function answer(works: boolean): Promise<void> {
+/** Every socket opened so far that waits for an answer gets one (`url`: only those to this broker). */
+async function answer(works: boolean, url?: string): Promise<void> {
   for (const s of sockets) {
-    if (s.readyState !== 0 || s.closed) continue;
+    if (s.readyState !== 0 || s.closed || (url && s.url !== url)) continue;
     if (works) {
       s.open();
       s.connack();
@@ -247,13 +247,51 @@ describe('the brokers of a page', () => {
       await vi.advanceTimersByTimeAsync(1000);
       await answer(false);
     }
-    // 1, 2, 4, 8, 16, then every 30 seconds
-    expect((sockets.length - before) / urls.length).toBeLessThanOrEqual(15);
-    expect((sockets.length - before) / urls.length).toBeGreaterThanOrEqual(10);
+    // 1, 2, 4, then every 8 seconds: nobody finds anybody without one
+    expect((sockets.length - before) / urls.length).toBeLessThanOrEqual(40);
+    expect((sockets.length - before) / urls.length).toBeGreaterThanOrEqual(35);
     r.close();
     const closed = sockets.length;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(sockets.length).toBe(closed);
+  });
+
+  it('one that is blocked while another works is tried twice a minute', async () => {
+    const r = new MqttRelay(urls);
+    const started = r.start();
+    await answer(true, urls[0]);
+    await started;
+    for (let s = 0; s < 300; s++) {
+      await answer(false, urls[1]);
+      await vi.advanceTimersByTimeAsync(1000);
+      sockets[0].pong();
+    }
+    expect(r.up).toBe(1);
+    const tried = sockets.length - 1;
+    expect(tried).toBeGreaterThanOrEqual(10);
+    expect(tried).toBeLessThanOrEqual(15);
+    r.close();
+  });
+
+  it('the internet is back: the first broker that answers has the others tried at once', async () => {
+    const r = new MqttRelay(urls);
+    void r.start().catch(() => {});
+    for (let s = 0; s < 100; s++) {
+      await answer(false);
+      await vi.advanceTimersByTimeAsync(970);
+    }
+    const waits = (url: string) => sockets.some((s) => s.url === url && s.readyState === 0 && !s.closed);
+    await answer(false, urls[1]);
+    while (!waits(urls[0])) {
+      await vi.advanceTimersByTimeAsync(100);
+      await answer(false, urls[1]);
+    }
+    expect(waits(urls[1])).toBe(false);
+    await answer(true, urls[0]);
+    expect(waits(urls[1])).toBe(true);
+    await answer(true);
+    expect(r.up).toBe(2);
+    r.close();
   });
 
   it('back after a long absence, those that look fine are connected again too; after a short one they are not', async () => {
@@ -311,12 +349,11 @@ describe('the brokers of a page', () => {
       if (sockets.at(-1)!.readyState === 0) await drops(0);
     }
     expect(said).toBe(true);
-    expect(sockets.length).toBeLessThan(12);
+    expect(sockets.length).toBeLessThan(20);
     // one that worked for a while is tried again at once
     r.kick();
-    await drops(12_000);
     const before = sockets.length;
-    await vi.advanceTimersByTimeAsync(1500);
+    await drops(12_000);
     expect(sockets.length).toBe(before + 1);
     r.close();
   });

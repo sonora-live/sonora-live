@@ -71,6 +71,8 @@ const PONG_TIMEOUT_MS = 10_000;
  */
 const SILENT_MS = 5000;
 const URGENT_PONG_MS = 4000;
+/** the same when nothing comes from the others in the lesson either: it is most likely our own way out that is gone */
+const CHECK_PONG_MS = 1500;
 /**
  * What we promise the broker: to be heard from this often (it drops a client silent for one and a half times as
  * long). Much longer than between our pings: Chrome runs the timers of a page hidden for five minutes once a minute
@@ -220,6 +222,11 @@ export class MqttClient {
     if (this.pong && this.pong.by <= by) return;
     this.answered();
     this.pong = { by, timer: setTimeout(() => this.dead(), patience) };
+  }
+
+  /** Is it still there? No answer soon: the socket is dead. */
+  check(): void {
+    this.ping(CHECK_PONG_MS);
   }
 
   private send(p: Uint8Array<ArrayBuffer>): void {

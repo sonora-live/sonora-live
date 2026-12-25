@@ -140,3 +140,17 @@ export function readOpus(sdp: string): { fmtp: Record<string, string>; ptime: nu
   const ptime = /a=ptime:(\d+)/.exec(sdp)?.[1];
   return { fmtp: Object.fromEntries(parseParams(fmtp.trim())), ptime: ptime ? Number(ptime) : null };
 }
+
+/** `a=setup:` of a session description: who starts the encryption ('active'), or that both can ('actpass'). */
+export function roleOf(sdp: string | undefined): string | undefined {
+  return /^a=setup:(\S+)/m.exec(sdp ?? '')?.[1];
+}
+
+/**
+ * Their offer on a connection that is encrypted already, with their part in that instead of "either". Firefox answers
+ * "either" in a new search for paths with "I start", also where it has been the one who waits: Chrome refuses such an
+ * answer ("Failed to set SSL role"), and the search never came to an end. `server`: we are the one who waits.
+ */
+export function keepRole(offer: string, server: boolean | null): string {
+  return server === null ? offer : offer.replace(/^a=setup:actpass/gm, `a=setup:${server ? 'active' : 'passive'}`);
+}

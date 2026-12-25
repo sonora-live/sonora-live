@@ -7,7 +7,10 @@
 //                           closed)
 //
 // Each person has their own queue: someone whose network stalls keeps nobody else waiting. The end is always sent,
-// also after a file given up half way: the other side then knows that it is incomplete.
+// also after a file given up half way: the other side then knows that it is incomplete. And no faster than leaves the
+// sound alone (src/app/pace.ts), for which the other side says how much has come.
+
+import { Pace } from './pace.ts';
 
 export type FileKind = 'file' | 'track' | 'score';
 
@@ -38,8 +41,6 @@ export interface FileLink {
   readonly pc: { readonly sctp: { readonly maxMessageSize: number } | null };
 }
 
-/** small chunks: a chunk being sent cannot be overtaken, and MIDI shares the connection */
-const CHUNK = 16 * 1024;
 /** read from the file at once (many small reads are slow) */
 const PIECE = 1024 * 1024;
 /** waiting in the channel at most: more would only fill the browser's memory */
@@ -50,6 +51,14 @@ const LOOK_MS = 250;
 export class FileSender {
   /** what is on its way on each channel, one file after the other */
   private queues = new WeakMap<RTCDataChannel, Promise<unknown>>();
+  /** the file on its way on each */
+  private paces = new WeakMap<RTCDataChannel, { id: string; pace: Pace }>();
+
+  /** They say that so many bytes of a file have come. */
+  got(ch: RTCDataChannel, id: unknown, bytes: unknown): void {
+    const now = this.paces.get(ch);
+    if (now?.id === id && typeof bytes === 'number') now!.pace.arrived(bytes);
+  }
 
   /**
    * Send `blob` to everyone in `links`. `progress`: 0 to 0.99, once per percent. `done`: how many have it whole, and
@@ -76,7 +85,11 @@ export class FileSender {
     };
     const jobs = links.map((l) => {
       const before = this.queues.get(l.file) ?? Promise.resolve();
-      const job = before.then(() => push(l, head, blob, () => wanted, step));
+      const job = before.then(() => {
+        const pace = new Pace();
+        this.paces.set(l.file, { id: head.id, pace });
+        return push(l, head, blob, pace, () => wanted, step);
+      });
       this.queues.set(l.file, job);
       return job;
     });
@@ -93,13 +106,14 @@ async function push(
   link: FileLink,
   head: FileHead,
   blob: Blob,
+  pace: Pace,
   wanted: () => boolean,
   step: (bytes: number) => void,
 ): Promise<boolean> {
   const ch = link.file;
   // (the file channel opens a moment after the control channel, on which the other side is greeted)
   if (!wanted() || !(await until(ch, () => ch.readyState === 'open')) || !wanted()) return false;
-  const size = Math.min(CHUNK, link.pc.sctp?.maxMessageSize || CHUNK);
+  const most = link.pc.sctp?.maxMessageSize || Infinity;
   try {
     ch.send(JSON.stringify(head));
     let whole = true;
@@ -110,14 +124,17 @@ async function push(
         // the file was changed or removed on the disk meanwhile
         .catch(() => null);
       if (!piece) whole = false;
-      for (let off = 0; piece && whole && off < piece.byteLength; off += size) {
+      for (let off = 0; piece && whole && off < piece.byteLength;) {
+        if (!pace.open && !(await until(ch, () => pace.open, pace))) return false;
         if (ch.bufferedAmount > HIGH && !(await until(ch, () => ch.bufferedAmount <= ch.bufferedAmountLowThreshold)))
           return false;
         whole = wanted();
         if (!whole) break;
-        const part = new Uint8Array(piece, off, Math.min(size, piece.byteLength - off));
+        const part = new Uint8Array(piece, off, Math.min(Math.floor(pace.chunk), most, piece.byteLength - off));
         ch.send(part);
+        pace.sending(part.byteLength);
         step(part.byteLength);
+        off += part.byteLength;
       }
     }
     ch.send(JSON.stringify({ t: 'end', id: head.id }));
@@ -128,8 +145,8 @@ async function push(
   }
 }
 
-/** Wait for something of an open (or opening) channel; false once it is closed. */
-function until(ch: RTCDataChannel, ready: () => boolean): Promise<boolean> {
+/** Wait for something of an open (or opening) channel, or of its pace; false once it is closed. */
+function until(ch: RTCDataChannel, ready: () => boolean, pace?: Pace): Promise<boolean> {
   const state = () => (ch.readyState === 'closing' || ch.readyState === 'closed' ? false : ready() ? true : undefined);
   const now = state();
   if (now !== undefined) return Promise.resolve(now);
@@ -139,14 +156,18 @@ function until(ch: RTCDataChannel, ready: () => boolean): Promise<boolean> {
       if (s === undefined) return;
       clearInterval(poll);
       for (const e of ['open', 'bufferedamountlow', 'close']) ch.removeEventListener(e, look);
+      pace?.removeEventListener('got', look);
       resolve(s);
     };
     const poll = setInterval(look, LOOK_MS);
     for (const e of ['open', 'bufferedamountlow', 'close']) ch.addEventListener(e, look);
+    pace?.addEventListener('got', look);
   });
 }
 
 export interface FileHooks {
+  /** so many bytes of this file have come, wanted or not: they are to know (`FileSender.got`) */
+  got(from: string, id: string, bytes: number): void;
   /** someone starts sending a file */
   start(from: string, head: FileHead): void;
   /** 0 to 0.99, once per percent */
@@ -158,6 +179,8 @@ export interface FileHooks {
 export class FileReceiver {
   /** what each person is sending now (one file at a time: their queue is ordered) */
   private coming = new Map<string, { head: FileHead; chunks: ArrayBuffer[]; got: number; shown: number }>();
+  /** and how much has come of it, also when it is not kept */
+  private came = new Map<string, { id: string; bytes: number }>();
 
   constructor(
     private readonly max: Record<FileKind, number>,
@@ -176,6 +199,7 @@ export class FileReceiver {
     const id = m.id.slice(0, 40);
     if (m.t === 'file' || m.t === 'track' || m.t === 'score') {
       this.gone(from);
+      this.came.set(from, { id, bytes: 0 });
       const head: FileHead = {
         t: m.t,
         id,
@@ -196,6 +220,8 @@ export class FileReceiver {
   }
 
   private chunk(from: string, data: ArrayBuffer): void {
+    const came = this.came.get(from);
+    if (came) this.hooks.got(from, came.id, (came.bytes += data.byteLength));
     const f = this.coming.get(from);
     if (!f) return;
     f.got += data.byteLength;
@@ -210,6 +236,7 @@ export class FileReceiver {
 
   /** Their connection is gone (or was replaced): what they were sending will not come whole. */
   gone(from: string): void {
+    this.came.delete(from);
     const f = this.coming.get(from);
     if (!f) return;
     this.coming.delete(from);
