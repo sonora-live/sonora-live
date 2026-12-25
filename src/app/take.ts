@@ -347,7 +347,9 @@ export class Take {
       if (s?.getAudioTracks().length) want.set(key, { key: s, make: () => ctx.createMediaStreamSource(s), ...more });
     };
     const own = (key: string, tr: MediaStreamTrack | null, more: Partial<Want>) => {
-      if (tr?.readyState === 'live') stream(key, new MediaStream([tr]), { key: tr, ...more });
+      // (its stream only when it is needed: this is looked at once a second, and Chrome's track keeps every stream it was in)
+      const make = () => ctx.createMediaStreamSource(new MediaStream([tr!]));
+      if (tr?.readyState === 'live') want.set(key, { key: tr, make, ...more });
     };
     const me: Person = { id: this.host.selfId(), name: this.host.selfName() };
     const middle = this.host.oneSided();

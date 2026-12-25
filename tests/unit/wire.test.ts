@@ -329,6 +329,24 @@ describe('timing (sender clock stamps)', () => {
     expect(p.offset()).toBe(1040);
   });
 
+  it.each([100, -100])(
+    '40 minutes of talking, their clocks %i ppm apart: the first notes after it are in time',
+    (ppm) => {
+      const p = new Playout();
+      const theirs = (now: number) => now * (1 + ppm / 1e6) + 5000;
+      const late = (from: number) => {
+        const all: number[] = [];
+        for (let now = from; now < from + 24_000; now += 250) {
+          p.add(now + 30, theirs(now));
+          all.push(Math.abs(p.due(theirs(now), 0)! - (now + 30)));
+        }
+        return Math.max(...all);
+      };
+      expect(late(1000)).toBeLessThan(3);
+      expect(late(2_400_000)).toBeLessThan(3);
+    },
+  );
+
   it('an older packet without a stamp still plays (no moment given)', () => {
     const r = rig();
     const at: (number | undefined)[] = [];

@@ -38,6 +38,8 @@ const STAMPS_MOVED_MS = 2000;
 const CLOCK_BACK_MS = 1000;
 /** later by this much: the sender's clock restarted (a reload) or wrapped */
 const CLOCK_AHEAD_MS = 10_000;
+/** after a rest this long, two clocks have drifted apart: what was usual between them says nothing any more */
+const LONG_REST_MS = 60_000;
 
 const T_EVENTS = 1;
 const T_SNAPSHOT = 2;
@@ -162,8 +164,8 @@ class HeardLate {
 
   of(now: number, at: number): number {
     if (now - this.since > 15_000) {
-      // (after a long rest the clocks may have drifted apart: it says nothing any more)
-      this.before = now - this.since > 60_000 ? Infinity : this.least;
+      // (after a long rest it says nothing any more)
+      this.before = now - this.since > LONG_REST_MS ? Infinity : this.least;
       this.least = Infinity;
       this.since = now;
     }
@@ -322,6 +324,8 @@ export class MidiSender {
 export class Playout {
   private samples: number[] = [];
   private sorted: number[] | null = null;
+  /** when the last packet came */
+  private last = -Infinity;
   static readonly WINDOW = 96;
   /** one is enough: the first packet's own transit gives what playing at arrival gave, and the median follows */
   static readonly MIN_SAMPLES = 1;
@@ -334,6 +338,9 @@ export class Playout {
     // stalled, and is played as it arrives; one far earlier cannot be the network: this device slept (its clock
     // may stand still then), and notes planned by the old transit would wait as long as it slept.
     if (med !== null && (off < med - CLOCK_BACK_MS || off > med + CLOCK_AHEAD_MS)) this.samples = [];
+    // (and after a long rest: they drift apart, by some tens of milliseconds in half an hour)
+    if (now - this.last > LONG_REST_MS) this.samples = [];
+    this.last = now;
     this.samples.push(off);
     if (this.samples.length > Playout.WINDOW) this.samples.shift();
     this.sorted = null;
