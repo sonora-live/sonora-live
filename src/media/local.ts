@@ -19,7 +19,7 @@
 import { Blurred, setSystemBlur, systemBlur } from './blur.ts';
 import { computed, effect, signal } from '@preact/signals';
 import { engine } from './engine.ts';
-import { audioConstraints, videoConstraints, type SoundMode, type VideoQuality } from './constraints.ts';
+import { audioConstraints, channelsSaid, videoConstraints, type SoundMode, type VideoQuality } from './constraints.ts';
 import {
   appCancels,
   capturePlan,
@@ -162,8 +162,8 @@ export class LocalMedia {
   readonly audio = computed<MediaStreamTrack | null>(() => this.micNow.value?.track ?? null);
   /** sound mode of the current microphone track */
   readonly mode = computed<SoundMode>(() => this.micNow.value?.asked.mode ?? 'pure');
-  /** the microphone delivers stereo */
-  readonly stereo = computed(() => (this.micNow.value?.track.getSettings().channelCount ?? 1) >= 2);
+  /** how many channels the microphone has (null: none is open, or the browser does not say) */
+  readonly channels = computed(() => channelsSaid(this.micNow.value?.track));
   /** why there is no microphone (once that is sure) */
   readonly audioProblem = computed<MediaProblem | null>(() => {
     const m = this.mic.value;

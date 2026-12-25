@@ -1629,7 +1629,7 @@ export class Session {
       extra: extra === 'off' ? null : extra,
       screenSound: !!m.screenAudio.peek(),
       sound: m.mode.peek(),
-      stereo: m.stereo.peek(),
+      stereo: (m.channels.peek() ?? 1) >= 2,
       oneSided: this.meter.oneSided.peek(),
       soundSetting: settings.peek().sound,
       echoSetting: settings.peek().echo,

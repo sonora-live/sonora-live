@@ -10,7 +10,20 @@
 // Voice: the browser's speech processing, on. Chosen automatically while MIDI carries the instrument (the
 // microphone then only needs to carry speech), or by hand when there is no headphone.
 
+import { browser, isMobile } from '../app/platform.ts';
+
 export type SoundMode = 'pure' | 'voice';
+
+/** How many channels this microphone has, if the browser says so (Safari never does). */
+export const channelsSaid = (mic: MediaStreamTrack | null | undefined): number | null =>
+  mic?.getSettings().channelCount ?? null;
+
+/** How many of them to work with: 1 or 2. Safari on a Mac opens a microphone with all the device has, unless it cancels
+ * the echo itself: the piano on an interface's two inputs is not to become mono because nobody says that it is stereo. */
+export function channelsOf(mic: MediaStreamTrack): number {
+  const unsaid = browser === 'safari' && !isMobile && mic.getSettings().echoCancellation === false ? 2 : 1;
+  return Math.min(2, Math.max(1, channelsSaid(mic) ?? unsaid));
+}
 
 /** `echo`: cancel the speakers' echo in pure mode (voice mode always does). */
 export function audioConstraints(mode: SoundMode, deviceId?: string, echo = true): MediaTrackConstraints {

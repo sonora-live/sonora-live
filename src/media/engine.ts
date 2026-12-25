@@ -47,6 +47,7 @@ import levelWorkletUrl from './level.worklet.ts?worker&url';
 import LevelWorker from './level.worker.ts?worker';
 import aecWasmUrl from './aec.wasm?url';
 import { browser } from '../app/platform.ts';
+import { channelsOf } from './constraints.ts';
 import type { EngineState, MicChain } from './mic-plan.ts';
 import { startsAgain } from './restart.ts';
 
@@ -348,7 +349,7 @@ class AudioEngine {
     }
     this.dropChain();
 
-    const channels = Math.min(2, Math.max(1, track.getSettings().channelCount ?? 1));
+    const channels = channelsOf(track);
     const src = ctx.createMediaStreamSource(new MediaStream([track]));
     const nodes: AudioNode[] = [];
     const refs: { from: AudioNode; to: AudioNode }[] = [];

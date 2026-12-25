@@ -299,3 +299,24 @@ it('the lesson entered with Bluetooth headphones on, at a telephone’s 24 kHz: 
   await pair(PHONE, {}, () => (FakeContext.deviceRate = 24_000));
   expect(FakeContext.engine.sampleRate).toBe(48_000);
 });
+
+describe('a piano in stereo on an audio interface, in Safari, which never says how many channels a microphone has', () => {
+  const safari = (system: string) => ({
+    userAgent: `Mozilla/5.0 (${system}) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15`,
+  });
+  const channels = () =>
+    (processors('sonora-aec').at(-1)!.made[0] as { outputChannelCount: number[] }).outputChannelCount[0];
+
+  it('on a Mac, on its speakers: still in stereo once the echo is cancelled, and nothing is claimed about it', async () => {
+    const { media, ben } = await pair(safari('Macintosh; Intel Mac OS X 10_15_7'));
+    expect(channels()).toBe(2);
+    expect(media.channels.peek()).toBeNull();
+    expect(ben.session.peers.peek()[0].remote?.stereo).toBe(false);
+  });
+
+  it('elsewhere what the browser says counts', async () => {
+    const { media } = await pair(PHONE);
+    expect(media.channels.peek()).toBe(1);
+    expect(channels()).toBe(1);
+  });
+});

@@ -236,7 +236,10 @@ export class Tab {
     if (mic.busy || Date.now() - this.closedAt < this.lettingGoMs) throw new DOMException('in use', 'NotReadableError');
     const before = this.oneCapture ? this.open.find((t) => t.label === mic.label) : undefined;
     const echoCancellation = before?.settings.echoCancellation ?? want.echoCancellation !== false;
-    return new Track('audio', mic.label, { deviceId: mic.deviceId, echoCancellation }, this);
+    const settings: MediaTrackSettings = { deviceId: mic.deviceId, echoCancellation };
+    // (Safari never says how many channels there are)
+    if (/Version\/\S+ (Mobile\/\S+ )?Safari/.test(this.userAgent)) settings.channelCount = undefined;
+    return new Track('audio', mic.label, settings, this);
   }
 
   private camera(want: MediaTrackConstraints): Track {
