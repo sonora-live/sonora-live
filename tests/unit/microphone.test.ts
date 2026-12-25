@@ -631,3 +631,28 @@ it('the tuner, opened while another microphone is tried that cannot be had: it h
   await pass(10_000);
   expect((heard as MediaStreamTrack | null)?.readyState).toBe('live');
 });
+
+it('Firefox on Linux, and all stood still for a moment: the microphone, late from then on, is closed and opened again', async () => {
+  const userAgent = 'Mozilla/5.0 (X11; Linux x86_64; rv:157.0) Gecko/20100101 Firefox/157.0';
+  const { app, ana, tab } = await alone({}, { userAgent });
+  let stood = 0;
+  Object.defineProperty(FakeContext.engine, 'currentTime', { get: () => (performance.now() - stood) / 1000 });
+  const ben = await app.enter('Ben', ana.code);
+  await app.until(() => ana.sees('Ben') && ben.sees('Ana'), 20_000);
+  await pass(60_000);
+  const [before] = tab.open;
+  expect(tab.open).toEqual([before]);
+  stood = 120;
+  // (never two at once: beside the old one, the new one would be as late)
+  let most = 0;
+  for (let i = 0; i < 100; i++) {
+    await pass(100);
+    most = Math.max(most, tab.open.length);
+  }
+  expect(most).toBe(1);
+  expect(tab.open[0]).not.toBe(before);
+  const [after] = tab.open;
+  await pass(120_000);
+  expect(tab.open).toEqual([after]);
+  expect(ana.session.media.micLive.peek()).toBe(true);
+});

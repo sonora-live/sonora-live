@@ -30,6 +30,8 @@ import {
   type MicFacts,
 } from './mic-plan.ts';
 import { browser, isMobile, os, telephoneEcho } from '../app/platform.ts';
+import { log } from '../app/log.ts';
+import { LateMic } from './late-mic.ts';
 import { looksLikeHeadphones, outputName } from './output-name.ts';
 import type { Slot } from '../net/peer.ts';
 
@@ -97,6 +99,9 @@ export type ExtraState =
  * asks for holds for the first too, from then on.
  */
 const ONE_CAPTURE = isMobile || browser === 'safari';
+
+/** (src/media/late-mic.ts) */
+const LATE_AFTER_A_STOP = browser === 'firefox' && os === 'linux';
 
 /** a microphone something else had is tried again after this long */
 const AGAIN_MS = 1500;
@@ -443,6 +448,26 @@ export class LocalMedia {
       } finally {
         if (era === this.era) await this.open(now.mic);
       }
+    });
+  }
+
+  private readonly late = new LateMic();
+
+  /** Once a second in a lesson: is the microphone late since a moment in which all stood still (src/media/late-mic.ts)?
+   * Then it is opened again, and closed first: beside the old one, the new one would be as late. */
+  lookLate(): void {
+    if (!LATE_AFTER_A_STOP) return;
+    const now = this.mic.peek();
+    const { ctx } = engine;
+    const mic = now.is === 'open' && ctx?.state === 'running' ? now.mic : null;
+    if (!this.late.look(mic, (ctx?.currentTime ?? 0) * 1000, performance.now()) || !mic) return;
+    log('the microphone is late: opened again');
+    void this.run(async () => {
+      const m = this.mic.peek();
+      // (over, or opened again for something else meanwhile)
+      if (m.is !== 'open' || m.mic !== mic) return;
+      this.close(mic);
+      await this.open(mic);
     });
   }
 

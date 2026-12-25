@@ -925,6 +925,7 @@ export class Session {
     let tick = 0;
     visit.stats = setInterval(() => {
       void this.pollStats();
+      if (this.parts.links().length) this.media.lookLate();
       this.giveBackPlace();
       if (++tick % 6 === 0) {
         this.sendRoster();
