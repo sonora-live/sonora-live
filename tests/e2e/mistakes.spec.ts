@@ -1,9 +1,9 @@
 // A finger that presses twice, or the wrong thing: what comes to that place after the first press is not hit by the
 // second, and what was taken away can be had back.
 
-import { expect, test } from '@playwright/test';
-import { closeAll } from './media.ts';
-import { codeOf, connected, enter, person } from './people.ts';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { closeAll, media } from './media.ts';
+import { codeOf, connected, enter, person, urlFor } from './people.ts';
 
 test.afterEach(closeAll);
 
@@ -38,6 +38,105 @@ test('a button that opens a window, pressed twice: the window stays', async ({ b
   // (a press beside it closes it)
   await a.mouse.click(5, 300);
   await expect(a.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+});
+
+/** two taps at once with a finger, where that button is now */
+async function tapTwice(p: Page, button: Locator, gap = 200): Promise<void> {
+  const b = (await button.boundingBox())!;
+  for (let i = 0; i < 2; i++) {
+    await p.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+    await p.waitForTimeout(gap);
+  }
+}
+
+test('a child taps everything twice: what the first tap brings to that place is not chosen by the second', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const a = await person(browser, 'Clara', 'teacher');
+  await enter(a);
+  const child = async (width: number, height: number) => {
+    const ctx = await browser.newContext({
+      permissions: media(),
+      viewport: { width, height },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const p = await ctx.newPage();
+    await p.goto(urlFor('student', await codeOf(a)));
+    await enter(p);
+    await connected(p, 1);
+    // (nothing said over the buttons any more)
+    await expect(p.locator('.toast')).toHaveCount(0, { timeout: 20_000 });
+    return p;
+  };
+  type V = {
+    sonora: {
+      listening: { value: string };
+      media: { facing: { value: string } };
+      metronome: { shared: { value: { sub: number } } };
+    };
+  };
+  // a phone: the menu for the sound opens with "Headphones" under the finger, and the teacher would hear their own echo
+  const phone = await child(390, 844);
+  await phone.getByTestId('btn-more').tap();
+  const before = await phone.evaluate(() => (window as unknown as V).sonora.listening.value);
+  expect(before).toBe('speakers');
+  await tapTwice(phone, phone.getByRole('button', { name: 'Sound: speakers' }));
+  await expect(phone.getByTestId('sound-menu')).toBeVisible();
+  expect(await phone.evaluate(() => (window as unknown as V).sonora.listening.value)).toBe('speakers');
+  // (after a moment it is a choice)
+  await phone.waitForTimeout(500);
+  await phone.getByTestId('sound-menu').getByRole('menuitemradio', { name: 'Headphones' }).tap();
+  await expect.poll(() => phone.evaluate(() => (window as unknown as V).sonora.listening.value)).toBe('headphones');
+  await phone.close();
+  // a tablet: one's own picture slides to where the piano's ✕ was, with "Switch camera" on it
+  const tablet = await child(1180, 820);
+  await tablet.getByTestId('btn-music').tap();
+  await tablet.getByTestId('chip-keys').tap();
+  await expect(tablet.locator('.keyboard')).toBeVisible();
+  const facing = () => tablet.evaluate(() => (window as unknown as V).sonora.media.facing.value);
+  const front = await facing();
+  await tapTwice(tablet, tablet.getByRole('button', { name: 'Hide keyboard' }));
+  await expect(tablet.locator('.keyboard')).toHaveCount(0);
+  await tablet.waitForTimeout(500);
+  expect(await facing()).toBe(front);
+  // and the metronome’s tab opens with the eighths under it
+  await tapTwice(tablet, tablet.getByTestId('chip-metronome'));
+  await expect(tablet.getByTestId('metronome')).toBeVisible();
+  await tablet.waitForTimeout(500);
+  expect(await a.evaluate(() => (window as unknown as V).sonora.metronome.shared.value.sub)).toBe(1);
+  // on the same button every tap counts
+  const bpm = () =>
+    tablet.evaluate(
+      () =>
+        (window as unknown as V & { sonora: { metronome: { shared: { value: { bpm: number } } } } }).sonora.metronome
+          .shared.value.bpm,
+    );
+  const was = await bpm();
+  await tapTwice(tablet, tablet.getByRole('button', { name: 'Faster' }), 120);
+  await expect.poll(bpm).toBe(was + 2);
+});
+
+test('“New room” pressed instead of “Rejoin”: the way back to the teacher is on the screen', async ({ browser }) => {
+  const a = await person(browser, 'Clara', 'teacher');
+  await enter(a);
+  const code = await codeOf(a);
+  const b = await person(browser, 'Leo', 'student', code);
+  await enter(b);
+  await connected(a, 1);
+  await b.getByTestId('btn-leave').click();
+  await b.getByTestId('confirm-leave').click();
+  await b.getByRole('button', { name: 'New room' }).click();
+  expect(await codeOf(b)).not.toBe(code);
+  await expect(b.getByTestId('other-room')).toBeVisible();
+  // even once they wait in the wrong one
+  await enter(b);
+  await b.getByTestId('waiting').getByTestId('other-room').click();
+  await enter(b);
+  await connected(a, 1);
+  expect(await codeOf(b)).toBe(code);
+  await expect(b.getByTestId('other-room')).toHaveCount(0);
 });
 
 test('waiting alone: the wrong file is taken out again; what waits is not lost by leaving without a word', async ({

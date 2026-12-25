@@ -27,6 +27,7 @@ import { PictureWatch, type Picture } from '../media/picture.ts';
 import { listDevices, type DeviceLists } from '../media/local.ts';
 import { normalizeRoomCode, prettyCode } from '../net/code.ts';
 import { isEnter, LevelBars, NoneInUse, Qr, Seg, VideoView } from './common.tsx';
+import { OtherRoom } from './OtherRoom.tsx';
 import { SoundCheckButton } from './Check.tsx';
 import { initials } from '../media/initials.ts';
 import { GitHubIcon, Logo, RoleIcon, Wordmark } from './icons.tsx';
@@ -485,6 +486,7 @@ export function Lobby() {
             </div>
           ) : (
             <div style="display:flex;justify-content:center;gap:18px;flex-wrap:wrap">
+              <OtherRoom />
               <button class="link-btn" onClick={() => (joinOther.value = true)}>
                 {t('Have a code? Join another room')}
               </button>

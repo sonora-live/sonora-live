@@ -71,9 +71,6 @@ export function Rich({ text, links = [] }: { text: string; links?: string[] }) {
   return <>{out}</>;
 }
 
-/** The second press of a double click: it lands on whatever the first one brought to that place, and was not meant for it. */
-export const secondOfTwo = (e: MouseEvent): boolean => e.detail > 1;
-
 export function Sheet(props: {
   title: string;
   icon?: ComponentChildren;
@@ -107,7 +104,7 @@ export function Sheet(props: {
   }, []);
   return (
     <>
-      <div class="scrim" onClick={(e) => secondOfTwo(e) || props.onClose()} />
+      <div class="scrim" onClick={() => props.onClose()} />
       <section
         ref={box}
         class={`sheet ${props.wide ? 'wide' : ''}`}

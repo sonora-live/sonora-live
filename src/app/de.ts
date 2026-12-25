@@ -6,6 +6,7 @@ export const DE: Record<string, string> = {
   'Camera and microphone are off. The room stays open for the others.':
     'Kamera und Mikrofon sind aus. Der Raum bleibt für die anderen offen.',
   'Rejoin {code}': 'Zurück zu {code}',
+  'Back to room {code}': 'Zurück zum Raum {code}',
   'New room': 'Neuer Raum',
   'Something not right? Tell us': 'Stimmt was nicht? Sag es uns',
   Close: 'Schließen',

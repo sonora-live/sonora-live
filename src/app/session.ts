@@ -303,6 +303,8 @@ export class Session {
   readonly code = signal('');
   /** the code of a room made here that was not entered from here yet (the page may be loaded again before it is) */
   private readonly made = signal(madeHere());
+  /** the room a new one was asked for instead of: the way back, for whoever pressed the wrong button */
+  readonly otherRoom = signal<string | null>(null);
   /** the room is one's own, and new: not an invitation */
   readonly fresh = computed(() => this.code.value === this.made.value);
   /** in the lesson: this side came by a link or a code (the room was not made here) */
@@ -742,6 +744,7 @@ export class Session {
   useCode(code: string): void {
     // (the microphone is as that lesson was left, unless it was pressed since)
     const muted = !!this.lastLesson()?.micOff;
+    if (code !== this.code.peek()) this.otherRoom.value = null;
     this.code.value = code;
     const now = !!this.lastLesson()?.micOff;
     if (now !== muted && this.media.micOn.peek() === !muted) void this.media.setMicOn(!now);
@@ -751,9 +754,11 @@ export class Session {
 
   /** A brand-new room. */
   newRoom(): void {
+    const before = this.code.peek();
     const code = newRoomCode();
     this.keepMade(code);
     this.useCode(code);
+    this.otherRoom.value = before || null;
   }
 
   private keepMade(code: string | null): void {

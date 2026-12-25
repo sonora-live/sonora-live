@@ -9,6 +9,7 @@ import { setupPwa } from './app/pwa.ts';
 import { watchForUpdates } from './app/update.ts';
 import { App } from './ui/App.tsx';
 import { langReady } from './app/i18n.ts';
+import { dropStrayTaps } from './ui/taps.ts';
 import { followTranslator } from './ui/translator.ts';
 
 if (new URLSearchParams(location.search).has('lab')) {
@@ -18,6 +19,7 @@ if (new URLSearchParams(location.search).has('lab')) {
     document.getElementById('boot')?.remove();
   });
 } else {
+  dropStrayTaps();
   // a page served from a cache right after a release reloads before anything else (never while a recording is saved)
   watchForUpdates(() => (session.recorder.state.value === 'idle' ? session.phase.value : 'saving'));
   session.boot();

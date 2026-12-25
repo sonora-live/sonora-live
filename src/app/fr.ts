@@ -17,6 +17,7 @@ export const FR: Record<string, string> = spaced({
   'Camera and microphone are off. The room stays open for the others.':
     'La caméra et le micro sont coupés. La salle reste ouverte pour les autres.',
   'Rejoin {code}': 'Revenir dans {code}',
+  'Back to room {code}': 'Revenir à la salle {code}',
   'New room': 'Nouvelle salle',
   'Something not right? Tell us': 'Un souci ? Dites-le-nous',
   Close: 'Fermer',

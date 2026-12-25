@@ -6,7 +6,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { Camera, CircleStop, RefreshCw, RotateCcw, Smartphone, X } from 'lucide-preact';
 import { session } from '../app/session.ts';
 import { t } from '../app/i18n.ts';
-import { Qr, secondOfTwo, Sheet } from './common.tsx';
+import { Qr, Sheet } from './common.tsx';
 import { sheet } from './state.ts';
 
 export const MAX_PHONE_CAMS = 4;
@@ -46,7 +46,7 @@ export function PhoneCamSheet() {
               <li key={c.id}>
                 <Camera size={18} />
                 <span class="grow">{t('Phone {n}', { n: i + 1 })}</span>
-                <button class="btn btn-sm btn-ghost" onClick={(e) => secondOfTwo(e) || session.stopPhoneCam(c.id)}>
+                <button class="btn btn-sm btn-ghost" onClick={() => session.stopPhoneCam(c.id)}>
                   <X size={15} /> {t('Take away')}
                 </button>
               </li>

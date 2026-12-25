@@ -571,16 +571,16 @@ export function ScoreView() {
           >
             <Plus size={17} />
           </button>
-          {!entire && (
-            <button
-              class={`icon-btn sm ${size.value === 'auto' ? 'hide-xs' : ''}`}
-              onClick={() => (size.value = 'whole')}
-              aria-label={t('The whole page')}
-              title={t('The whole page')}
-            >
-              <Maximize2 size={16} />
-            </button>
-          )}
+          {/* (always there: when it came and went, it pushed "+" from under the finger, and undid the next press on it) */}
+          <button
+            class={`icon-btn sm ${size.value === 'auto' ? 'hide-xs' : ''}`}
+            onClick={() => (size.value = 'whole')}
+            disabled={entire}
+            aria-label={t('The whole page')}
+            title={t('The whole page')}
+          >
+            <Maximize2 size={16} />
+          </button>
           <button
             class="icon-btn sm"
             onClick={() => void score.save()}

@@ -15,6 +15,7 @@ import { session, roleLabel, watching, type PeerView } from '../app/session.ts';
 import { isMobile } from '../app/platform.ts';
 import { prettyCode } from '../net/code.ts';
 import { LevelBars, Qr, SignalBars, VideoView } from './common.tsx';
+import { OtherRoom } from './OtherRoom.tsx';
 import { Backdrop } from './Backdrop.tsx';
 import { sheet } from './state.ts';
 import { initials } from '../media/initials.ts';
@@ -347,6 +348,8 @@ export function Waiting() {
               <Share2 /> {t('Share')}
             </button>
           )}
+          {/* (not over what was put in the chat for whoever comes: it would be lost) */}
+          {!session.onlyHere.value && <OtherRoom />}
         </div>
       </div>
       <div class="qr-wrap">

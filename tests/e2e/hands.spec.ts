@@ -580,6 +580,23 @@ test('a score made larger on a laptop keeps its size, and the line one reads, wh
     .toBeLessThanOrEqual(1);
 });
 
+test('“+” of the score pressed again and again, the mouse where it is: larger each time', async ({ browser }) => {
+  // (a button came to the end of the row, pushed "+" away, and took its place: every other press undid the last)
+  const p = await person(browser, 'Clara', 'teacher');
+  await p.setViewportSize({ width: 1440, height: 900 });
+  await enter(p);
+  await openScore(p);
+  const width = () => p.evaluate(() => document.querySelector<HTMLElement>('.score-page-box')!.offsetWidth);
+  const plus = (await p.getByRole('button', { name: 'Zoom in' }).boundingBox())!;
+  let before = await width();
+  for (let i = 0; i < 3; i++) {
+    await p.mouse.click(plus.x + plus.width / 2, plus.y + plus.height / 2);
+    await expect.poll(width, { message: `press ${i + 1}` }).toBeGreaterThan(before);
+    before = await width();
+    await p.waitForTimeout(600);
+  }
+});
+
 test('the link of another lesson, opened where one was left: that lesson’s first page', async ({ browser }) => {
   const p = await person(browser, 'Clara', 'teacher');
   await enter(p);

@@ -38,7 +38,8 @@ import { installUpdate } from '../app/update.ts';
 import { settings, update } from '../app/settings.ts';
 import { isMobile } from '../app/platform.ts';
 import { prettyCode } from '../net/code.ts';
-import { secondOfTwo, SignalBars } from './common.tsx';
+import { SignalBars } from './common.tsx';
+import { strayTap } from './taps.ts';
 import { Logo, Wordmark } from './icons.tsx';
 import {
   closeAll,
@@ -277,14 +278,14 @@ function Banners() {
             <b>{t('{name} ({role}) is knocking', { name: k.name, role: roleLabel(k.role) })}</b>
             <small>{t('The room is limited to {n} people.', { n: policy.limit })}</small>
           </div>
-          <button class="btn btn-sm btn-primary" onClick={(e) => secondOfTwo(e) || session.letIn(k)}>
+          <button class="btn btn-sm btn-primary" onClick={() => session.letIn(k)}>
             {t('Let in')}
           </button>
           <button
             class="icon-btn"
             title={t('Leave them outside')}
             aria-label={t('Leave them outside')}
-            onClick={(e) => secondOfTwo(e) || session.dismissKnock(k)}
+            onClick={() => session.dismissKnock(k)}
           >
             <X />
           </button>
@@ -482,7 +483,7 @@ function ControlBar() {
   useEffect(() => {
     if (!open) return;
     const close = (e: PointerEvent) => {
-      if (!(e.target as HTMLElement).closest('.menu, .ctl, .timer-chip')) menu.value = null;
+      if (!(e.target as HTMLElement).closest('.menu, .ctl, .timer-chip') && !strayTap()) menu.value = null;
     };
     // the window is another: what it hung from may be elsewhere, and the menu beside the screen (on a phone, where the
     // menus hang from the bar, they stay: styles.css)
@@ -512,8 +513,9 @@ function ControlBar() {
       });
   };
 
+  // (each menu has a key: another one must not take over its buttons, taps.ts tells them apart)
   const soundMenu = (
-    <div class="menu sound-menu" role="menu" data-testid="sound-menu">
+    <div key="sound" class="menu sound-menu" role="menu" data-testid="sound-menu">
       {soundChoices().map((o) => (
         <button
           class="menu-item"
@@ -673,7 +675,7 @@ function ControlBar() {
               <span>{t('More')}</span>
             </button>
             {open === 'more' && (
-              <div class="menu" role="menu">
+              <div key="more" class="menu" role="menu">
                 <div class="emoji-row" style="justify-content:space-between">
                   {REACTIONS.slice(0, 5).map((e) => (
                     <button
