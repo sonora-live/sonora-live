@@ -168,7 +168,8 @@ export class FakeConnection {
   private restart = false;
   private heardAt = 0;
   /** what a reliable channel still has to deliver */
-  private late: { ch: FakeChannel; data: unknown }[] = [];
+  private late: { ch: FakeChannel; data: unknown; n: number }[] = [];
+  private counted = 0;
   private catchingUp = false;
   /** how many times paths were looked for, and the search of theirs that was answered */
   private search = 0;
@@ -501,18 +502,20 @@ export class FakeConnection {
   private catchUp(): void {
     this.catchingUp = this.reaches && this.late.length > 0;
     if (!this.catchingUp) return;
-    const { ch, data } = this.late.shift()!;
+    const { ch, data, n } = this.late.shift()!;
     ch.bufferedAmount -= sizeOf(data);
-    this.carry(ch, data, true);
+    this.carry(ch, data, true, n);
     outside(() => setTimeout(() => this.catchUp(), CATCH_UP_MS));
   }
 
-  carry(ch: FakeChannel, data: unknown, itsTurn = false): void {
+  carry(ch: FakeChannel, data: unknown, itsTurn = false, n = ++this.counted): void {
     const far = this.far;
     if (!far) return;
     const waits = () => {
       ch.bufferedAmount += sizeOf(data);
-      this.late.push({ ch, data });
+      // (what was on its way when the way broke goes before what was sent after it: a channel keeps the order)
+      const at = this.late.findIndex((x) => x.n > n);
+      this.late.splice(at < 0 ? this.late.length : at, 0, { ch, data, n });
     };
     const arrives = () => {
       if (this.far === far && this.reaches) {

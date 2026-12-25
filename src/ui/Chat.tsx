@@ -3,7 +3,7 @@
 // component that reads a signal, here the language, is skipped while its props are the same).
 
 import type { ComponentChildren } from 'preact';
-import { SideHead } from './SoundPanel.tsx';
+import { closePanel, SideHead } from './SoundPanel.tsx';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { find as findLinks } from 'linkifyjs';
 import { Download, FileMusic, FileText, Lock, Paperclip, SendHorizontal, Smile, X } from 'lucide-preact';
@@ -14,7 +14,7 @@ import { toast } from '../app/notify.ts';
 import { isEnter, isEscape, size } from './common.tsx';
 import { emojiData, pickerWords } from './emoji.ts';
 import { isWords } from './drop.ts';
-import { draft, keepPanel, onTop, takesWriting } from './state.ts';
+import { draft, keepPanel, onTop, takesWriting, wideScreen } from './state.ts';
 
 /** quick reactions: they float over the video for everyone */
 function Linkified({ text }: { text: string }) {
@@ -118,7 +118,13 @@ function FileBubble({ m }: { m: ChatMessage }) {
         <a class="file-open" {...opens}>
           {body}
         </a>
-        <a class="icon-btn" href={f.url} download={f.name} title={t('Save')} aria-label={t('Save')}>
+        <a
+          class="icon-btn"
+          href={f.url}
+          download={f.name}
+          title={t('Save')}
+          aria-label={t('Save {name}', { name: f.name })}
+        >
           <Download color="var(--muted)" />
         </a>
       </div>
@@ -444,7 +450,11 @@ function Composer({ files, onSend }: { files: (fl: FileList | null | undefined) 
             if (isEnter(e) && !e.shiftKey) {
               e.preventDefault();
               send();
-            } else if (isEscape(e) && !emoji) ta.current?.blur(); // (the shortcuts are there again)
+            } else if (isEscape(e) && !emoji) {
+              // (the shortcuts are there again; and the lesson, where the chat lies over it)
+              if (wideScreen.peek()) ta.current?.blur();
+              else closePanel();
+            }
           }}
           onPaste={(e) => {
             const fl = e.clipboardData?.files;

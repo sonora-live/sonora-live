@@ -146,8 +146,10 @@ export function pressedWithSpace(t: EventTarget | null): boolean {
   return !!t && reached.has(t) && !!(t as HTMLElement).matches?.(PRESSED);
 }
 
-/** `t` uses the arrow keys itself (a slider, a list): they are not shortcuts there. */
+/** `t` uses the arrow keys itself (a slider, a list): they are not shortcuts there. (In the list of the score's pages
+ * they turn the page all the same: on a Mac a list does nothing with ← and →.) */
 export function usesArrows(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
+  if (el?.closest?.('.score-page-pick')) return false;
   return !!el && (el.tagName === 'SELECT' || (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'range'));
 }

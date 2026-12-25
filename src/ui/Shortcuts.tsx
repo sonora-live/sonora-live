@@ -10,7 +10,8 @@ import { settings } from '../app/settings.ts';
 import { t } from '../app/i18n.ts';
 import { Sheet } from './common.tsx';
 import { turnCamera, turnMicrophone } from './devices.ts';
-import { menu, sheet, toggleChat, tool } from './state.ts';
+import { menu, onTop, panel, sheet, toggleChat, tool, wideScreen } from './state.ts';
+import { closePanel } from './SoundPanel.tsx';
 import { shown, toggleMusic } from './Music.tsx';
 import { isLeftOver, letterOf, pressedIn, pressedWithSpace, typesText, usesArrows } from './keys.ts';
 import { leaveMenu, stepThrough } from './focus.ts';
@@ -63,6 +64,18 @@ const LIST: { group: () => string; items: Shortcut[] }[] = [
  * tick; clicked, they do not: after a click on Mute, Space would open the microphone in the middle of the lesson. */
 const forTheTrack = (on: EventTarget | null): boolean => !!session.backing.track.peek() && !pressedWithSpace(on);
 
+/** the panel lies over the lesson, not beside it */
+const overLesson = () => !!panel.peek() && !wideScreen.peek();
+
+/** Tab, while the panel lies over the lesson: through what is to be seen, the notices and whoever knocks included, and not
+ * through the buttons under it. */
+function tabOverLesson(e: KeyboardEvent): boolean {
+  if (e.key !== 'Tab' || e.defaultPrevented || !overLesson() || sheet.peek() || menu.peek() || onTop.peek())
+    return false;
+  stepThrough(document.querySelectorAll('.chat, .banner-stack, .toasts'), e.shiftKey ? -1 : 1);
+  return true;
+}
+
 /** What a key does in the lesson (true: it was a shortcut, or nothing). */
 export function handleKey(e: KeyboardEvent): boolean {
   if (e.defaultPrevented) return false;
@@ -77,6 +90,11 @@ export function handleKey(e: KeyboardEvent): boolean {
   if (isLeftOver(e)) return true;
   // a sheet open: Escape is its own; the rest waits
   if (sheet.peek()) return false;
+  // the chat lies over the lesson (a phone, a page enlarged twice): it is closed as a sheet is
+  if (e.key === 'Escape' && overLesson() && !onTop.peek()) {
+    closePanel();
+    return true;
+  }
   const score = scoreShown.peek();
   const mod = e.ctrlKey || e.metaKey;
   if (mod) {
@@ -90,7 +108,7 @@ export function handleKey(e: KeyboardEvent): boolean {
   // a menu, or the colours: the arrows go through it, and turn no page behind it
   const open = document.querySelector('.menu, .score-colors');
   if (open && /^Arrow/.test(e.key) && !usesArrows(on)) {
-    stepThrough(open, e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1);
+    stepThrough([open], e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1);
     return true;
   }
   if (e.key === '?') {
@@ -153,7 +171,7 @@ export function handleKey(e: KeyboardEvent): boolean {
 export function useShortcuts(): void {
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (handleKey(e)) e.preventDefault();
+      if (tabOverLesson(e) || handleKey(e)) e.preventDefault();
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);

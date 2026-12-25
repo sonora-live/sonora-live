@@ -11,6 +11,7 @@ import { fileName, withoutVideo } from '../app/recorder.ts';
 import { clockOf } from '../media/backing-core.ts';
 import { t, when } from '../app/i18n.ts';
 import { Seg, size, ToggleRow } from './common.tsx';
+import { backTo } from './focus.ts';
 import { menu } from './state.ts';
 import { HeldNote } from './Host.tsx';
 
@@ -30,7 +31,7 @@ export function RecChip() {
     return (
       <button
         class="rec-chip mine"
-        onClick={() => void rec.stop()}
+        onClick={() => void rec.stop().then(backTo('rec'))}
         disabled={st !== 'recording'}
         aria-label={st === 'saving' ? undefined : t('Recording · {time}', { time: length(rec.elapsed.value) })}
         title={t('Stop recording and save the file')}
@@ -108,8 +109,11 @@ export function RecordMenu() {
           <button
             class="btn btn-primary rec-start"
             onClick={() => {
+              const back = backTo('rec');
               void rec.start().then((ok) => {
-                if (ok) menu.value = null;
+                if (!ok) return;
+                menu.value = null;
+                back();
               });
             }}
             data-testid="rec-start"
@@ -256,7 +260,7 @@ export function RecordingsSection() {
                     <button
                       class="icon-btn"
                       title={t('Save again')}
-                      aria-label={t('Save again')}
+                      aria-label={t('Save {name} again', { name: fileName(k.head) })}
                       onClick={() => void rec.save(k)}
                       disabled={rec.resaving.value.has(k.id)}
                     >
@@ -265,7 +269,7 @@ export function RecordingsSection() {
                     <button
                       class="icon-btn"
                       title={t('Delete')}
-                      aria-label={t('Delete')}
+                      aria-label={t('Delete {name}', { name: fileName(k.head) })}
                       onClick={() => (k.saved ? void rec.remove(k) : setSure(k.id))}
                       disabled={rec.resaving.value.has(k.id)}
                       data-testid="rec-delete"

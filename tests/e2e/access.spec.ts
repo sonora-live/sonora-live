@@ -118,6 +118,69 @@ test('a teacher who does not see the screen hears who comes, knocks, records and
   await once(clara, /^You left the lesson$/);
 });
 
+test('with the keys alone on a page enlarged twice: nothing under the chat is reached, who knocks is, and Escape goes back', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const p = await person(browser, 'Clara', 'teacher');
+  await p.setViewportSize({ width: 640, height: 400 });
+  await enter(p);
+  const code = await codeOf(p);
+  const leo = await person(browser, 'Leo', 'student', code);
+  await enter(leo);
+  await connected(p, 1);
+  const button = (id: string) => p.getByTestId(id);
+  await button('btn-chat').focus();
+  await p.keyboard.press('Enter');
+  const box = p.getByTestId('chat').getByRole('textbox');
+  await expect(box).toBeFocused();
+  const mia = await person(browser, 'Mia', 'student', code);
+  await enter(mia);
+  await expect(p.getByTestId('knock')).toBeVisible({ timeout: 20_000 });
+  // all the way round: what has the focus is what is seen there
+  const names: string[] = [];
+  for (let i = 0; i < 40; i++) {
+    await p.keyboard.press('Tab');
+    if (await box.evaluate((e) => e === document.activeElement)) break;
+    const { name, seen } = await p.evaluate(() => {
+      const e = document.activeElement as HTMLElement;
+      const r = e.getBoundingClientRect();
+      const there = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return { name: (e.ariaLabel || e.innerText).trim(), seen: e !== document.body && e.contains(there) };
+    });
+    expect(seen, name).toBe(true);
+    names.push(name);
+  }
+  await expect(box).toBeFocused();
+  expect(names).toContain('Let in');
+  expect(names).not.toContain('Leave');
+  await p.keyboard.press('Shift+Tab');
+  await expect(box).not.toBeFocused();
+  await p.keyboard.press('Escape');
+  await expect(p.getByTestId('chat')).toHaveCount(0);
+  await expect(button('btn-chat')).toBeFocused();
+  // (from the box as well)
+  await p.keyboard.press('Enter');
+  await expect(box).toBeFocused();
+  await p.keyboard.type('Wait');
+  await p.keyboard.press('Escape');
+  await expect(p.getByTestId('chat')).toHaveCount(0);
+  await expect(button('btn-chat')).toBeFocused();
+
+  // a recording begins and ends: one is at its button again, not at the top of the page
+  await button('btn-rec').focus();
+  await p.keyboard.press('Enter');
+  await button('rec-start').focus();
+  await p.keyboard.press('Enter');
+  await expect(button('rec-chip')).toBeVisible({ timeout: 20_000 });
+  await expect(button('btn-rec')).toBeFocused();
+  await p.waitForTimeout(1500);
+  await button('rec-chip').focus();
+  await p.keyboard.press('Enter');
+  await expect(button('rec-chip')).toHaveCount(0, { timeout: 20_000 });
+  await expect(button('btn-rec')).toBeFocused();
+});
+
 test('in the system’s contrast colours the metronome’s lights are lit, and a switch is seen', async ({ browser }) => {
   for (const colorScheme of ['light', 'dark'] as const) {
     const p = await person(browser, 'Clara', 'teacher');

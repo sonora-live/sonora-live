@@ -925,7 +925,8 @@ export class Session {
     let tick = 0;
     visit.stats = setInterval(() => {
       void this.pollStats();
-      if (this.parts.links().length) this.media.lookLate();
+      // (also while one waits alone: it would be late for whoever comes)
+      this.media.lookLate();
       this.giveBackPlace();
       if (++tick % 6 === 0) {
         this.sendRoster();
@@ -1899,9 +1900,10 @@ export class Session {
       if (this.phase.peek() !== 'room' || !levels.peek()) return;
       const now = performance.now();
       // −34 dB and above: someone is playing or talking
-      if (this.parts.links().some((l) => l.audioLevel() > 0.02)) farUntil = now + 500;
+      const plays = (id: string) => !!this.peers.peek().find((p) => p.id === id)?.remote?.screenSound;
+      if (this.parts.links().some((l) => l.audioLevel(plays(l.id)) > 0.02)) farUntil = now + 500;
       engine.setFar(now < farUntil);
-    }, 100);
+    }, 200);
     const outputs = () => void this.media.checkOutput();
     navigator.mediaDevices?.addEventListener?.('devicechange', outputs);
     // quality changes apply at once

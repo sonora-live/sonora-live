@@ -14,6 +14,12 @@ import { focusOn } from './focus.ts';
 import { initials } from '../media/initials.ts';
 import { panel, showPanel, type PanelTab } from './state.ts';
 
+/** Close the panel; with the keys, one is back at the button that opens it. */
+export function closePanel(): void {
+  showPanel(null);
+  focusOn('chat');
+}
+
 /** The panel's header: the two tabs, and close. */
 export function SideHead({ extra }: { extra?: ComponentChildren }) {
   const tab = panel.value;
@@ -52,14 +58,7 @@ export function SideHead({ extra }: { extra?: ComponentChildren }) {
         </button>
       </div>
       <div class="chat-extra">{extra}</div>
-      <button
-        class="icon-btn"
-        aria-label={t('Close')}
-        onClick={() => {
-          showPanel(null);
-          focusOn('chat');
-        }}
-      >
+      <button class="icon-btn" aria-label={t('Close')} onClick={closePanel}>
         <X />
       </button>
     </header>

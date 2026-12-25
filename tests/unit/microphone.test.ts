@@ -656,3 +656,20 @@ it('Firefox on Linux, and all stood still for a moment: the microphone, late fro
   expect(tab.open).toEqual([after]);
   expect(ana.session.media.micLive.peek()).toBe(true);
 });
+
+it('Firefox on Linux, and it stood still while she waited alone: she is in time for whoever comes', async () => {
+  const userAgent = 'Mozilla/5.0 (X11; Linux x86_64; rv:157.0) Gecko/20100101 Firefox/157.0';
+  const { app, ana, tab } = await alone({}, { userAgent });
+  let stood = 0;
+  Object.defineProperty(FakeContext.engine, 'currentTime', { get: () => (performance.now() - stood) / 1000 });
+  await pass(30_000);
+  const [before] = tab.open;
+  stood = 120;
+  await pass(30_000);
+  const [after] = tab.open;
+  expect(after).not.toBe(before);
+  const ben = await app.enter('Ben', ana.code);
+  await app.until(() => ana.sees('Ben') && ben.sees('Ana'), 20_000);
+  await pass(120_000);
+  expect(tab.open).toEqual([after]);
+});

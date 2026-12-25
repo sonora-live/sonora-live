@@ -38,9 +38,10 @@ const stops = (box: Element): HTMLElement[] =>
     (x) => !(x as HTMLButtonElement).disabled && x.getClientRects().length > 0,
   );
 
-/** An arrow was pressed while a menu is open: to the next thing in it (or the one before), from the last to the first. */
-export function stepThrough(box: Element, by: 1 | -1): void {
-  const list = stops(box);
+/** To the next thing in there (or the one before), from the last to the first: an arrow was pressed while a menu is open,
+ * or Tab where only these boxes are to be seen. */
+export function stepThrough(boxes: Iterable<Element>, by: 1 | -1): void {
+  const list = [...boxes].flatMap(stops);
   const at = list.indexOf(document.activeElement as HTMLElement);
   list[at < 0 ? (by > 0 ? 0 : list.length - 1) : (at + by + list.length) % list.length]?.focus();
 }
@@ -59,6 +60,18 @@ export function keepTabIn(box: HTMLElement, e: KeyboardEvent): void {
   if (to === null) return;
   e.preventDefault();
   list[to]?.focus();
+}
+
+/** What is pressed now goes away with what it does (Start, in the menu under Record): then the keyboard, if it was there, is
+ * at the button that opens `what`. To be called before; and what it returns, after. */
+export function backTo(what: string): () => void {
+  const byKeys = document.activeElement?.matches(':focus-visible');
+  return () =>
+    requestAnimationFrame(() => {
+      if (!byKeys || document.activeElement !== document.body) return;
+      const all = document.querySelectorAll<HTMLElement>(`[data-opens~="${what}"]`);
+      [...all].find((x) => x.getClientRects().length)?.focus();
+    });
 }
 
 /** `a` comes after `b` in the page */

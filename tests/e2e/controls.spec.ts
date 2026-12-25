@@ -645,12 +645,15 @@ test('on a phone held sideways, a music tool open: who knocks, and that one is n
   }
   await letIn.click();
   await connected(a, 2);
-  // a call takes the microphone
-  await a.evaluate(() => {
-    const { media } = (window as any).sonora;
-    media.mic.value = { ...media.mic.value, silent: 'here' };
-  });
-  await a.getByTestId('mic-trouble').getByRole('button', { name: 'Try again' }).click({ timeout: 20_000 });
+  // a call takes the microphone. (Said again if need be: in Firefox on Linux, a busy machine that stood still has it opened
+  // again by itself, and it is not silent then: late-mic.ts)
+  await expect(async () => {
+    await a.evaluate(() => {
+      const { media } = (window as any).sonora;
+      media.mic.value = { ...media.mic.value, silent: 'here' };
+    });
+    await a.getByTestId('mic-trouble').getByRole('button', { name: 'Try again' }).click({ timeout: 8000 });
+  }).toPass({ timeout: 40_000 });
   await expect(a.getByTestId('mic-trouble')).toHaveCount(0);
 });
 

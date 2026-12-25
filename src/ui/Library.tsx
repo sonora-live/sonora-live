@@ -111,7 +111,7 @@ export function LibrarySection() {
                 <button
                   class="icon-btn"
                   title={t('Delete')}
-                  aria-label={t('Delete')}
+                  aria-label={t('Delete {name}', { name: it.name })}
                   onClick={(e) => {
                     const row = (e.currentTarget as HTMLElement).closest('li')!;
                     const byKeys = (e.currentTarget as HTMLElement).matches(':focus-visible');

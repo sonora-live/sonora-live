@@ -499,6 +499,10 @@ export function ScoreView() {
                 disabled={!can}
                 aria-label={t('Go to page')}
                 title={t('Go to page')}
+                // (reached with the keys in a bar that is scrolled: all of it is to be seen)
+                onFocus={(e) =>
+                  (e.currentTarget as HTMLElement).scrollIntoView({ block: 'nearest', inline: 'nearest' })
+                }
                 onChange={(e) => {
                   const list = e.currentTarget as HTMLSelectElement;
                   score.setPage(Number(list.value));

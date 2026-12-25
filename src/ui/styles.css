@@ -331,7 +331,7 @@ a {
 .select:focus {
   border-color: rgba(245, 181, 68, 0.7);
   box-shadow: 0 0 0 4px rgba(245, 181, 68, 0.12);
-  background: #121017;
+  background-color: #121017;
 }
 
 .select {
@@ -881,7 +881,6 @@ a {
   width: 3px;
   border-radius: 2px;
   background: rgba(255, 255, 255, 0.25);
-  transition: background 0.08s;
 }
 
 .bars i.on {

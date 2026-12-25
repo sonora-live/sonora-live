@@ -222,7 +222,7 @@ export function MusicStrip() {
               type="button"
               class={`music-chip ${c.on ? 'on' : ''}`}
               aria-pressed={c.on}
-              aria-label={c.label}
+              aria-label={[c.label, c.badge, c.busy && t('in use')].filter(Boolean).join(', ')}
               title={c.label}
               onClick={c.toggle}
               data-testid={`chip-${c.id}`}
@@ -230,7 +230,7 @@ export function MusicStrip() {
               <c.icon size={16} />
               <span>{c.label}</span>
               {c.badge && <b class="chip-badge">{c.badge}</b>}
-              {c.busy && <i class="chip-dot" aria-label={t('in use')} />}
+              {c.busy && <i class="chip-dot" />}
             </button>
           ))}
         </div>

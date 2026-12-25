@@ -647,6 +647,7 @@ function ControlBar() {
                 aria-label={
                   recording ? t('Recording · {time}', { time: length(session.recorder.elapsed.value) }) : undefined
                 }
+                data-opens="rec"
                 data-testid="btn-rec"
               >
                 <Circle fill={recording ? 'currentColor' : 'none'} />
@@ -674,6 +675,7 @@ function ControlBar() {
             <button
               class="ctl show-sm"
               onClick={() => toggleMenu('more')}
+              data-opens="rec"
               data-testid="btn-more"
               aria-haspopup="menu"
               aria-expanded={open === 'more' || open === 'sound-more' || open === 'rec-more'}

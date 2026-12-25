@@ -652,13 +652,12 @@ export class PeerLink {
     }
   }
 
-  /** How loud their sound is now (0..1, from the last packets; no stats round trip). */
-  audioLevel(): number {
+  /** How loud their sound is now (0..1, from the last packets; no stats round trip). `screen`: the sound of their shared
+   * screen as well. (The page waits for the browser's audio thread at each of these questions: none for nothing.) */
+  audioLevel(screen: boolean): number {
     let level = 0;
-    for (const r of this.pc.getReceivers()) {
-      if (r.track?.kind !== 'audio') continue;
-      for (const s of r.getSynchronizationSources?.() ?? []) level = Math.max(level, s.audioLevel ?? 0);
-    }
+    for (const t of [this.tx.audio, screen ? this.tx.screenAudio : undefined])
+      for (const s of t?.receiver.getSynchronizationSources?.() ?? []) level = Math.max(level, s.audioLevel ?? 0);
     return level;
   }
 
