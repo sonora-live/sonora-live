@@ -7,6 +7,9 @@
 // same button it counts: "+" five times is five. And only what a hand presses is judged: not what the app clicks itself (a
 // file to save, long after a double click on "Save"), nor what a key does.
 //
+// The other thing nobody meant: someone else stops the metronome, its panel goes, and the finger on its way to "slower"
+// falls on the track's Play. What has just come to a place without a press here is not there for a finger yet: holdMoved().
+//
 // (Not by the browser's own count, `event.detail`: on an iPhone or iPad it is always 1.)
 // (A browser test that presses two things at one place within half a second is held back like anybody else. A key pressed
 // in between tells that both were meant.)
@@ -68,6 +71,50 @@ const press = (e: MouseEvent): Press => ({
   on: (e.target as Element | null)?.closest?.(CONTROL) ?? null,
 });
 
+/** when something was last pressed here, or a key */
+let acted = -Infinity;
+/** What a press here changes is on the screen this soon. */
+const OWN_MS = 150;
+/** Nobody has seen yet what came or moved so short a time ago (ms): the press was for what was there before. */
+const UNSEEN_MS = 400;
+/** What moved less is still under the finger (px). */
+const MOVED_PX = 10;
+
+/** From now on: when `area` grows or shrinks and it was not a press here that did it, whatever came or moved in it lets no
+ * finger press it for a moment (data-unseen, styles.css). Returns what ends that. */
+export function holdMoved(area: HTMLElement): () => void {
+  const places = () => new Map([...area.querySelectorAll(CONTROL)].map((el) => [el, el.getBoundingClientRect()]));
+  /** where everything was when all was quiet */
+  let before: ReturnType<typeof places> = new Map();
+  let quiet: ReturnType<typeof setTimeout> | undefined;
+  const settle = () => {
+    for (const el of area.querySelectorAll('[data-unseen]')) el.removeAttribute('data-unseen');
+    before = places();
+  };
+  const look = () => {
+    clearTimeout(quiet);
+    quiet = setTimeout(settle, UNSEEN_MS);
+    if (performance.now() - acted < OWN_MS) return;
+    for (const [el, now] of places()) {
+      const was = before.get(el);
+      const moved = !was || Math.hypot(now.x - was.x, now.y - was.y) > MOVED_PX;
+      // (a slider somebody has in the hand goes on)
+      el.toggleAttribute('data-unseen', moved && !el.matches(':active'));
+    }
+  };
+  look();
+  // (what comes or goes is seen at once: a finger may be quicker than the next picture)
+  const parts = new MutationObserver(look);
+  parts.observe(area, { childList: true });
+  const sizes = new ResizeObserver(look);
+  sizes.observe(area);
+  return () => {
+    parts.disconnect();
+    sizes.disconnect();
+    clearTimeout(quiet);
+  };
+}
+
 let stray = false;
 /** The finger that is on the screen now came down for the second tap: it does not close what the first one opened. */
 export const strayTap = (): boolean => stray;
@@ -77,11 +124,20 @@ export function dropStrayTaps(): void {
   const taps = new Taps();
   // (the times are those of the finger: a slow phone hears of it later, and shows what the first tap did still later)
   window.addEventListener('pointerdown', (e) => (stray = taps.touched(press(e))), true);
-  window.addEventListener('keydown', () => taps.key(), true);
+  window.addEventListener(
+    'keydown',
+    () => {
+      acted = performance.now();
+      taps.key();
+    },
+    true,
+  );
   window.addEventListener(
     'click',
     (e) => {
-      if (!e.isTrusted || !taps.clicked(press(e))) return;
+      if (!e.isTrusted) return;
+      acted = performance.now();
+      if (!taps.clicked(press(e))) return;
       e.preventDefault();
       e.stopImmediatePropagation();
     },

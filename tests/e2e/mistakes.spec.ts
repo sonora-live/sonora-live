@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { closeAll, media } from './media.ts';
 import { codeOf, connected, enter, person, urlFor } from './people.ts';
+import { burstsWav, openScore, openTool } from './sim.ts';
 
 test.afterEach(closeAll);
 
@@ -62,6 +63,96 @@ test('“Save the score” pressed twice before leaving: the file is there', asy
   const file = a.waitForEvent('download', { timeout: 15_000 });
   await a.getByTestId('leave-save-score').dblclick();
   expect((await file).suggestedFilename()).toMatch(/\.pdf$/);
+});
+
+type Tools = {
+  sonora: {
+    metronome: { start(): void; stop(): void; shared: { value: { running: boolean; bpm: number } } };
+    backing: { shared: { value: { playing: boolean } } };
+  };
+};
+/** the middle of it */
+async function middle(button: Locator): Promise<[number, number]> {
+  const b = (await button.boundingBox())!;
+  return [b.x + b.width / 2, b.y + b.height / 2];
+}
+
+test('the metronome is stopped by the other one while a finger is on its way to its buttons: the track does not start', async ({
+  browser,
+}) => {
+  const a = await person(browser, 'Clara', 'teacher');
+  await enter(a);
+  const b = await person(browser, 'Leo', 'student', await codeOf(a));
+  await enter(b);
+  await connected(b, 1);
+  await openTool(b, 'track');
+  await b
+    .getByTestId('backing-track')
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'Etude.wav', mimeType: 'audio/wav', buffer: burstsWav(30) });
+  await expect(b.getByTestId('track-play')).toBeVisible();
+  const metronome = (what: 'start' | 'stop') =>
+    a.evaluate((what) => (window as unknown as Tools).sonora.metronome[what](), what);
+  const now = () =>
+    b.evaluate(() => {
+      const { metronome, backing } = (window as unknown as Tools).sonora;
+      return { bpm: metronome.shared.value.bpm, track: backing.shared.value.playing };
+    });
+  const quiet = { bpm: (await now()).bpm, track: false };
+  const panel = b.getByTestId('metro-play');
+  for (const [width, height] of [
+    [390, 844],
+    [820, 1180],
+  ]) {
+    await b.setViewportSize({ width, height });
+    await metronome('start');
+    await expect(panel).toBeVisible();
+    await b.waitForTimeout(700);
+    const slower = await middle(b.locator('.metro').getByRole('button', { name: 'Slower' }));
+    await metronome('stop');
+    await panel.waitFor({ state: 'detached' });
+    await b.mouse.click(...slower);
+    await b.waitForTimeout(700);
+    expect(await now(), `${width} × ${height}, it was stopped`).toEqual(quiet);
+    // and the other way round: its panel comes, over the track's buttons
+    const play = await middle(b.getByTestId('track-play'));
+    await metronome('start');
+    await panel.waitFor();
+    await b.mouse.click(...play);
+    await b.waitForTimeout(700);
+    expect(await now(), `${width} × ${height}, it was started`).toEqual(quiet);
+    // (a moment later one sees what is there, and it works)
+    await b.locator('.metro').getByRole('button', { name: 'Faster' }).click();
+    await expect.poll(async () => (await now()).bpm).toBe(++quiet.bpm);
+    await metronome('stop');
+    await expect(panel).toHaveCount(0);
+    await b.waitForTimeout(700);
+  }
+});
+
+test('someone knocks while a finger is on its way to the score’s tools: it reaches them, and nobody is let in', async ({
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const a = await person(browser, 'Clara', 'teacher');
+  await enter(a);
+  const b = await person(browser, 'Leo', 'student', await codeOf(a));
+  await enter(b);
+  await connected(a, 1);
+  await a.setViewportSize({ width: 1180, height: 820 });
+  await openScore(a);
+  const larger = await middle(a.getByRole('button', { name: 'Zoom in' }));
+  const page = a.locator('.score-page-box');
+  const before = (await page.boundingBox())!.width;
+  const c = await person(browser, 'Mia', 'student', await codeOf(a));
+  await enter(c);
+  await a.getByTestId('knock').waitFor({ timeout: 20_000 });
+  await a.mouse.click(...larger);
+  await expect.poll(async () => (await page.boundingBox())!.width).toBeGreaterThan(before + 20);
+  await expect(a.getByTestId('knock')).toBeVisible();
+  // (seen by now, it lets them in)
+  await a.getByTestId('knock').getByRole('button', { name: 'Let in' }).click();
+  await connected(a, 2);
 });
 
 /** two taps at once with a finger, where that button is now */

@@ -255,8 +255,11 @@ export function ScoreView() {
 
   // the space the page has
   const win = useRef<WindowSeen | null>(null);
+  /** how large what is seen of it was then */
+  const view = useRef({ w: 0, h: 0 });
   const measure = () => {
     const el = wrap.current!;
+    view.current = { w: el.clientWidth, h: el.clientHeight };
     const { clientWidth, clientHeight } = document.documentElement;
     const keyboard = matchMedia('(pointer: coarse)').matches && typesText(focused());
     const typing = { keyboard, note: !!writing.peek() };
@@ -264,7 +267,10 @@ export function ScoreView() {
     setBox((b) =>
       b.w === el.clientWidth && b.h === h && b.tallest === tallest ? b : { w: el.clientWidth, h, tallest },
     );
-    // the keyboard is out: what one writes stays in sight
+    seeWords(el);
+  };
+  /** The keyboard is out, or the device was turned: what one writes stays in sight. */
+  const seeWords = (el: HTMLElement) => {
     const field = el.querySelector('.score-text')?.getBoundingClientRect();
     const seen = el.getBoundingClientRect();
     if (field && field.bottom > seen.bottom) el.scrollTop += field.bottom - seen.bottom + 8;
@@ -299,23 +305,33 @@ export function ScoreView() {
   const place = useRef({ x: 0.5, y: 0, width });
   const scrolled = () => {
     const el = wrap.current!;
-    const { width } = place.current;
-    place.current = { x: (el.scrollLeft + el.clientWidth / 2) / width, y: el.scrollTop / width, width };
+    // (the device was just turned, and the page not yet: nobody scrolled, the browser ran out of page)
+    if (el.clientWidth !== view.current.w || el.clientHeight !== view.current.h) return;
+    const { x, y, width } = place.current;
+    // (all of it is seen, on a phone turned upright: that is no place, and where one was reading is found again)
+    place.current = {
+      x: el.scrollWidth > el.clientWidth ? (el.scrollLeft + el.clientWidth / 2) / width : x,
+      y: el.scrollHeight > el.clientHeight ? el.scrollTop / width : y,
+      width,
+    };
   };
   useLayoutEffect(() => {
     const el = wrap.current;
     const was = place.current;
     place.current = { ...was, width };
-    if (!el || was.width === width) return;
+    if (!el) return;
     el.scrollTop = was.y * width;
     el.scrollLeft = was.x * width - el.clientWidth / 2;
-  }, [width]);
+    seeWords(el);
+    // (turned and back, a page of the same width was seen whole in between, and is at its top)
+  }, [width, box.h]);
 
   // the ink goes with the picture, and nobody writes on a page that is not there yet
   const seen = paper && paper.doc === doc ? paper.page : null;
   const turning = seen !== page;
   // a new page is read from its top
   useLayoutEffect(() => {
+    place.current.y = 0;
     if (wrap.current) wrap.current.scrollTop = 0;
   }, [doc, seen]);
 

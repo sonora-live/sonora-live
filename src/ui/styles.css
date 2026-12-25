@@ -68,6 +68,22 @@ body {
 /* (on the page itself, where browsers look for it: nobody swipes out of a lesson, or pulls it down to load it again) */
 html {
   overscroll-behavior: none;
+  /* (an iPhone held sideways would enlarge the small words, each paragraph by itself) */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* what has just come under a finger by itself (src/ui/taps.ts) */
+[data-unseen] {
+  pointer-events: none !important;
+}
+
+/* A message lies over other things, and nobody has seen it at first: a press that was on its way reaches what is below. */
+@keyframes unseen {
+  0%,
+  99% {
+    pointer-events: none;
+  }
 }
 
 body {
@@ -1743,9 +1759,11 @@ a {
   display: grid;
   gap: 8px;
   width: min(620px, calc(100% - 24px));
+  pointer-events: none;
 }
 
 .banner {
+  pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -1754,7 +1772,9 @@ a {
   background: rgba(33, 30, 41, 0.97);
   border: 1px solid var(--line-2);
   box-shadow: var(--shadow-lg);
-  animation: drop 0.35s var(--spring);
+  animation:
+    drop 0.35s var(--spring),
+    unseen 0.4s linear;
 }
 
 .banner .grow {
@@ -2639,7 +2659,9 @@ body:has(.lobby) .toasts:not(.bottom) {
   background: #24212c;
   border: 1px solid var(--line-2);
   box-shadow: var(--shadow-lg);
-  animation: slidein 0.32s var(--spring);
+  animation:
+    slidein 0.32s var(--spring),
+    unseen 0.4s linear;
 }
 
 @keyframes slidein {

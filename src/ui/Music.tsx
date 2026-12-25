@@ -38,6 +38,7 @@ import {
 import { engine } from '../media/engine.ts';
 import { BackingPlayer } from './BackingTrack.tsx';
 import { ScorePicker, scoreHidden, scoreShown } from './Score.tsx';
+import { holdMoved } from './taps.ts';
 
 /** the score panel (to open one) is out */
 const scorePickOpen = signal(false);
@@ -153,7 +154,10 @@ export function MusicStrip() {
     const root = document.documentElement;
     const ro = new ResizeObserver(() => root.style.setProperty('--music-h', `${el.offsetHeight}px`));
     ro.observe(el);
+    // (someone else starts or stops something, and its panel comes or goes)
+    const free = holdMoved(el);
     return () => {
+      free();
       ro.disconnect();
       root.style.removeProperty('--music-h');
     };

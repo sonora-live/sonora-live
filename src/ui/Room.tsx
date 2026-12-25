@@ -39,7 +39,7 @@ import { settings, update } from '../app/settings.ts';
 import { isMobile } from '../app/platform.ts';
 import { prettyCode } from '../net/code.ts';
 import { SignalBars } from './common.tsx';
-import { strayTap } from './taps.ts';
+import { holdMoved, strayTap } from './taps.ts';
 import { Logo, Wordmark } from './icons.tsx';
 import {
   closeAll,
@@ -266,8 +266,11 @@ function Banners() {
   const needsTap = session.needsTap.value;
   const relayFailed = session.relayFailed.value && session.relayUp.value === 0;
   const policy = session.policy.value;
+  // (who knocked first gives up, and the "Let in" of the next one moves up to that place)
+  const stack = useRef<HTMLDivElement>(null);
+  useEffect(() => holdMoved(stack.current!), []);
   return (
-    <div class="banner-stack" aria-live="polite">
+    <div class="banner-stack" ref={stack} aria-live="polite">
       <RecoverBanner />
       <MicTrouble />
       {relayFailed && <NoMeetingPoint />}

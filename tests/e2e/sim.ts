@@ -2,6 +2,7 @@
 // relay of server/netsim.ts), and a microphone the test feeds (a singer, a piano, the echo of the speakers),
 // recorded and compared in the page.
 
+import { readFileSync } from 'node:fs';
 import { expect, type Browser, type Page } from '@playwright/test';
 import { media } from './media.ts';
 import { enter } from './people.ts';
@@ -214,6 +215,19 @@ export async function lagBetween(
     },
     { seconds, a, b },
   );
+}
+
+/** a PDF of three scanned pages */
+export const scans = readFileSync(new URL('files/scanned-score.pdf', import.meta.url));
+
+/** Opens them, in a lesson whose Music strip is closed. */
+export async function openScore(p: Page): Promise<void> {
+  await p.getByTestId('btn-music').click();
+  await p.getByTestId('chip-score').click();
+  const chooser = p.waitForEvent('filechooser');
+  await p.getByTestId('score-open').click();
+  await (await chooser).setFiles({ name: 'Scan.pdf', mimeType: 'application/pdf', buffer: scans });
+  await expect(p.getByTestId('score-page')).toHaveText('1 of 3', { timeout: 20_000 });
 }
 
 /** Open a tool of the Music strip (keys, track, metronome, tuner), opening the strip if needed. */

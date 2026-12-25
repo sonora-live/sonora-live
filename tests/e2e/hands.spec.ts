@@ -4,15 +4,12 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { crc32, deflateSync } from 'node:zlib';
-import { readFileSync } from 'node:fs';
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { closeAll, media } from './media.ts';
 import { codeOf, connected, enter, person, Q } from './people.ts';
-import { burstsWav, openTool } from './sim.ts';
+import { burstsWav, openScore, openTool, scans } from './sim.ts';
 
 test.afterEach(closeAll);
-
-const scans = readFileSync(new URL('files/scanned-score.pdf', import.meta.url));
 
 /** A phone or tablet with a score open, alone in the lesson. */
 async function withScore(browser: Browser, width: number, height: number): Promise<Page> {
@@ -27,15 +24,6 @@ async function withScore(browser: Browser, width: number, height: number): Promi
   await enter(p);
   await openScore(p);
   return p;
-}
-
-async function openScore(p: Page): Promise<void> {
-  await p.getByTestId('btn-music').click();
-  await p.getByTestId('chip-score').click();
-  const chooser = p.waitForEvent('filechooser');
-  await p.getByTestId('score-open').click();
-  await (await chooser).setFiles({ name: 'Scan.pdf', mimeType: 'application/pdf', buffer: scans });
-  await expect(p.getByTestId('score-page')).toHaveText('1 of 3', { timeout: 20_000 });
 }
 
 test('a file with a long name and no space in it: what is said of it stays on the screen', async ({ browser }) => {
@@ -420,6 +408,44 @@ test('a word on a photo of a page, on a phone: the page stays as large, and the 
     ),
   );
   expect(words).toEqual(Array(10).fill('mehr'));
+});
+
+test('a phone is turned upright to see the whole page, and back: one reads on where one was', async ({ browser }) => {
+  const p = await withScore(browser, 844, 390);
+  /** what is at the top: how far down the page, in % */
+  const place = () =>
+    p.locator('.score-scroll').evaluate((el) => {
+      const page = el.querySelector('.score-page-box')!.getBoundingClientRect();
+      return Math.round((100 * (el.getBoundingClientRect().top - page.top)) / page.height);
+    });
+  // (and on a tablet, enlarged by hand: as wide both ways)
+  for (const [width, height, larger] of [
+    [844, 390, 0],
+    [1180, 820, 2],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await p.waitForTimeout(400);
+    for (let i = 0; i < larger; i++) await p.getByRole('button', { name: 'Zoom in' }).click();
+    await p.waitForTimeout(300);
+    await p.locator('.score-scroll').evaluate((el) => (el.scrollTop = 0.6 * (el.scrollHeight - el.clientHeight)));
+    await p.waitForTimeout(300);
+    const before = await place();
+    expect(before).toBeGreaterThan(15);
+    await p.setViewportSize({ width: height, height: width });
+    await p.waitForTimeout(500);
+    expect(await place()).toBeLessThanOrEqual(0);
+    await p.setViewportSize({ width, height });
+    await p.waitForTimeout(500);
+    expect(Math.abs((await place()) - before), `${width} × ${height}`).toBeLessThanOrEqual(1);
+    // a page turned while upright is read from its top
+    await p.setViewportSize({ width: height, height: width });
+    await p.waitForTimeout(500);
+    await p.getByRole('button', { name: 'Next page' }).click();
+    await p.waitForTimeout(1500);
+    await p.setViewportSize({ width, height });
+    await p.waitForTimeout(500);
+    expect(await place()).toBeLessThanOrEqual(0);
+  }
 });
 
 test('two people beside a score: one’s own picture hides neither of them', async ({ browser }) => {
