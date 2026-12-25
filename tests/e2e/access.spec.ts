@@ -113,6 +113,8 @@ test('a teacher who does not see the screen hears who comes, knocks, records and
   await leo.getByRole('button', { name: 'Leave the lesson' }).click();
   await once(clara, /Leo left/);
   await clara.getByTestId('btn-leave').click();
+  // (Leo's file is still in the chat: she is asked)
+  await clara.getByRole('button', { name: 'Leave the lesson' }).click();
   await once(clara, /^You left the lesson$/);
 });
 

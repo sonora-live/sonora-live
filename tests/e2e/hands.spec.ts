@@ -872,7 +872,9 @@ test('a large photo comes in the chat, its size known before all of it is here: 
       p.evaluate(async () => {
         const { chat } = (window as unknown as { sonora: { chat: Chat } }).sonora;
         const list = document.querySelector('.chat-list')!;
-        chat.updateFile('second', { state: 'done', url: 'data:,' });
+        // (a picture of one point: one that cannot be shown would become a file card)
+        const url = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+        chat.updateFile('second', { state: 'done', url });
         while (list.querySelectorAll('.file-img').length < 2) await Promise.resolve();
         void list.scrollHeight;
         list.querySelectorAll<HTMLElement>('.file-img')[1].style.cssText = 'height: 240px; width: 180px';
