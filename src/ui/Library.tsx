@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 import { FileMusic, FileText, Trash2 } from 'lucide-preact';
-import { t, tn } from '../app/i18n.ts';
+import { day, t, tn } from '../app/i18n.ts';
 import { keyboardIsAt, offerUndo, toast } from '../app/notify.ts';
 import { size } from './common.tsx';
 import {
@@ -27,21 +27,31 @@ function useLibrary(): LibItem[] {
   return libraryItems.value;
 }
 
-/** Recent files of one kind, as chips: a tap opens one (for everyone). */
-export function Recent({ kind, onOpen, max = 6 }: { kind: LibKind; onOpen: (f: File) => void; max?: number }) {
-  const items = useLibrary()
-    .filter((x) => x.kind === kind)
-    .slice(0, max);
+/** without its ending, as a chip has it */
+const title = (x: LibItem) => x.name.replace(/\.[a-z0-9]+$/i, '');
+
+/** so many are offered at first: the others one tap away (a teacher with twelve pupils, a score each, needs the oldest) */
+const RECENT = 6;
+
+/** The files of one kind, the last used first, as chips: a tap opens one (for everyone). */
+export function Recent({ kind, onOpen }: { kind: LibKind; onOpen: (f: File) => void }) {
+  const [all, setAll] = useState(false);
+  const items = useLibrary().filter((x) => x.kind === kind);
   if (!items.length) return null;
   const Icon = kind === 'track' ? FileMusic : FileText;
+  const more = items.length > RECENT;
+  // (photos of a page often have the same name, all of them: then the day tells which)
+  const named = new Map<string, number>();
+  for (const x of items) named.set(title(x), (named.get(title(x)) ?? 0) + 1);
   return (
-    <div class="recent" data-testid={`recent-${kind}`}>
+    <div class={`recent ${all && more ? 'all' : ''}`} data-testid={`recent-${kind}`}>
       <span class="recent-lbl">{t('Recent')}</span>
-      {items.map((it) => (
+      {(all ? items : items.slice(0, RECENT)).map((it) => (
         <button
           type="button"
           class="recent-chip"
-          title={it.name}
+          key={it.id}
+          title={`${it.name} · ${day(it.used)}`}
           onClick={() =>
             void fetchItem(it).then((f) => {
               if (f) onOpen(f);
@@ -50,9 +60,15 @@ export function Recent({ kind, onOpen, max = 6 }: { kind: LibKind; onOpen: (f: F
           }
         >
           <Icon size={14} />
-          <span>{it.name.replace(/\.[a-z0-9]+$/i, '')}</span>
+          <span>{title(it)}</span>
+          {named.get(title(it))! > 1 && <small>{day(it.used)}</small>}
         </button>
       ))}
+      {more && (
+        <button type="button" class="btn btn-sm btn-ghost" key="more" onClick={() => setAll(!all)}>
+          {all ? t('Show fewer') : t('Show all {n}', { n: items.length })}
+        </button>
+      )}
     </div>
   );
 }

@@ -4452,6 +4452,13 @@ emoji-picker {
   margin: 2px 0 8px;
 }
 
+/* (hundreds of them, after some terms: the lesson stays in sight above) */
+.recent.all {
+  max-height: min(220px, 40vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .recent-lbl {
   font-size: 12px;
   font-weight: 600;
@@ -4476,8 +4483,14 @@ emoji-picker {
   font-weight: 500;
 }
 
-.recent-chip svg {
+.recent-chip svg,
+.recent-chip small {
   flex: none;
+}
+
+.recent-chip small {
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .recent-chip span {

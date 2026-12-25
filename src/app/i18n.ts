@@ -149,6 +149,14 @@ export function clock(ms: number): string {
   return Number.isNaN(d.getTime()) ? '' : timeOfDay().format(d);
 }
 
+const dayOnly = dateFormat({ day: 'numeric', month: 'short' });
+
+/** The day alone, of the last months: "12 Dec". */
+export function day(ms: number): string {
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? '' : dayOnly().format(d);
+}
+
 const dayAndTime = dateFormat({ dateStyle: 'medium', timeStyle: 'short' });
 
 /** A date and a time, the same way. */

@@ -249,6 +249,46 @@ test('the internet is gone when a scan is opened: the page says so, and is there
   await everyPageHasNotes(p);
 });
 
+test('twelve pupils, a score each, week after week: the first one’s of last week is opened again', async ({
+  browser,
+}) => {
+  const p = await alone(browser);
+  await p.evaluate(async (pdf) => {
+    const db = await new Promise<IDBDatabase>((ok, no) => {
+      const ask = indexedDB.open('sonora-library', 1);
+      ask.onupgradeneeded = () => {
+        ask.result.createObjectStore('items', { keyPath: 'id' });
+        ask.result.createObjectStore('blobs');
+      };
+      ask.onsuccess = () => ok(ask.result);
+      ask.onerror = () => no(ask.error);
+    });
+    const change = db.transaction(['items', 'blobs'], 'readwrite');
+    const blob = new Blob([Uint8Array.from(atob(pdf), (c) => c.charCodeAt(0))], { type: 'application/pdf' });
+    for (let i = 1; i <= 12; i++) {
+      const used = Date.now() - 7 * 86_400_000 + i * 3_600_000;
+      const id = `score-${i}`;
+      // (two of them photographed with the same phone)
+      const name = i > 2 ? `Pupil ${i}.pdf` : 'image.pdf';
+      const item = { id, kind: 'score', name, size: blob.size, mime: blob.type, added: used, used };
+      change.objectStore('items').put(item);
+      change.objectStore('blobs').put(blob, id);
+    }
+    await new Promise((ok) => (change.oncomplete = ok));
+    db.close();
+  }, scans.toString('base64'));
+  await p.getByTestId('btn-music').click();
+  await p.getByTestId('chip-score').click();
+  const chips = p.getByTestId('recent-score').locator('.recent-chip');
+  await expect(chips).toHaveCount(6);
+  await p.getByTestId('recent-score').getByRole('button', { name: 'Show all 12' }).click();
+  await expect(chips).toHaveCount(12);
+  // (the same name twice: with its day)
+  await expect(chips.last()).toHaveText(/^image\d+ \w+$|^image\w+ \d+$/);
+  await chips.last().click();
+  await expect(p.getByTestId('score-page')).toHaveText('1 of 3', { timeout: 20_000 });
+});
+
 test('the teacher looks at another tab while the pages are turned: they are drawn, for the recording', async ({
   browser,
 }) => {
