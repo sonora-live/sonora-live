@@ -50,12 +50,13 @@ describe('latency guard', () => {
 
 describe('the music on a line that has become too narrow for it', () => {
   const HIGH = 192_000;
+  type Line = (sound: number, t: number) => number;
   /** `line(sound)`: the round trip on it while so much is sent, measured every 2 s; the picture is whatever there is */
-  function played(g: LatencyGuard, from: number, seconds: number, line: (sound: number) => number, bps?: number) {
+  function played(g: LatencyGuard, from: number, seconds: number, line: Line, bps?: number) {
     const sent: number[] = [];
     for (let t = from; t < from + seconds; t++) {
       g.look(bps);
-      if (t % 2 === 0) g.sample(line(g.soundOf(HIGH)), t * 1000, WANT);
+      if (t % 2 === 0) g.sample(line(g.soundOf(HIGH), t), t * 1000, WANT);
       sent.push(g.soundOf(HIGH));
     }
     return sent;
@@ -82,6 +83,27 @@ describe('the music on a line that has become too narrow for it', () => {
     const after = played(g, 320, 30, good, 900_000);
     expect(after.indexOf(HIGH)).toBeLessThanOrEqual(12);
     expect(after.at(-1)).toBe(HIGH);
+  });
+
+  it('is as asked again at once when the Wi-Fi only stuttered', () => {
+    const g = new LatencyGuard();
+    played(g, 0, 20, good, 5_000_000);
+    // (what Chrome says after a hiccup of a tenth of a second, while the camera is covered)
+    const line = [230, 260, 320, 350, 390, 410, 545, 545, 5000, 5000].map((kbps) => kbps * 1000);
+    const sent = line.flatMap((bps, i) => played(g, 20 + i, 1, good, bps));
+    expect(sent.lastIndexOf(96_000)).toBeLessThanOrEqual(5);
+    expect(sent.at(-1)).toBe(HIGH);
+    // and the next one is met in the same way, also when its round trip was measured
+    expect(played(g, 30, 3, (_, t) => (t === 30 ? 200 : 30), 230_000).at(-1)).toBe(96_000);
+    expect(played(g, 33, 2, good, 5_000_000).at(-1)).toBe(HIGH);
+  });
+
+  it('is as asked again too where the browser goes on thinking little of the line, but nothing waits on it', () => {
+    const g = new LatencyGuard();
+    played(g, 0, 20, good, 5_000_000);
+    expect(played(g, 20, 3, good, 230_000).at(-1)).toBe(96_000);
+    const sent = played(g, 23, 60, good, 335_000);
+    expect(sent.lastIndexOf(96_000)).toBeLessThan(15);
   });
 
   it('without a picture, or in a browser that says nothing of the line: tried larger less and less often', () => {
@@ -133,9 +155,18 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
   /** what is asked for the sound, bit/s */
   let asSound = 0;
   /** what else the browser says, for the tests of a narrow line */
-  const none = { lost: false, picture: 0, reports: 0, room: 0, file: 0, address: '' };
+  const none = { lost: false, picture: 0, reports: 0, room: 0, file: 0, address: '', relay: false };
   let more = { ...none };
+  /** which connection the file goes over (0: any), of so many */
+  let [fileFor, made] = [0, 0];
+  const theirs = () => ({
+    id: 'd',
+    type: 'remote-candidate',
+    address: more.address,
+    candidateType: more.relay ? 'relay' : 'srflx',
+  });
   class Connection {
+    private readonly nth = ++made;
     signalingState = 'stable';
     connectionState = 'connected';
     localDescription = { type: 'offer', sdp: '' };
@@ -190,8 +221,11 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
           },
         ],
         ...(safari16 ? [['b', unused] as const] : []),
-        ...(more.address ? [['d', { id: 'd', type: 'remote-candidate', address: more.address }] as const] : []),
-        ['f', { id: 'f', type: 'data-channel', label: 'file', bytesSent: more.file }],
+        ...(more.address ? [['d', theirs()] as const] : []),
+        [
+          'f',
+          { id: 'f', type: 'data-channel', label: 'file', bytesSent: fileFor && fileFor !== this.nth ? 0 : more.file },
+        ],
         ['v', { id: 'v', type: 'outbound-rtp', kind: 'video', bytesSent: sound * 30_000, packetsSent: sound * 30 }],
         [
           'w',
@@ -231,6 +265,7 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
     vi.unstubAllGlobals();
     vi.useRealTimers();
     more = { ...none };
+    fileFor = 0;
   });
 
   function connected() {
@@ -305,6 +340,20 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
     link.close();
   });
 
+  it('through a relay, whose address is the same whatever is behind it: another line is another line', async () => {
+    [way, rtt] = ['relayed', 40];
+    more = { ...none, address: '192.0.2.99', relay: true };
+    const { link, wait } = connected();
+    await wait(10);
+    more = { ...more, lost: true, picture: 580, reports: 1 };
+    await wait(15);
+    expect(asSound).toBeLessThan(128_000);
+    [way, more] = ['relayed, once more', { ...none, address: '192.0.2.99', relay: true }];
+    await wait(2.5);
+    expect(asSound).toBe(128_000);
+    link.close();
+  });
+
   it('a file is sent: that it leaves the line little room does not make the sound smaller, a narrow line does', async () => {
     [way, rtt] = ['wifi', 40];
     more.room = 900_000;
@@ -323,6 +372,24 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
     await wait(10);
     expect(asSound).toBe(96_000);
     link.close();
+  });
+
+  it('a third person gets the score: nor does that make the sound smaller for the second', async () => {
+    [way, rtt] = ['wifi', 40];
+    more.room = 900_000;
+    const [second, third] = [connected(), connected()];
+    fileFor = made;
+    const both = async (s: number) => {
+      for (let i = 0; i < s; i += 2.5) await Promise.all([third.link.stats(), second.wait(2.5)]);
+    };
+    await both(10);
+    more = { ...more, room: 280_000, file: 1 };
+    asSound = 0;
+    await both(30);
+    // (nothing new was asked for)
+    expect(asSound).toBe(0);
+    second.link.close();
+    third.link.close();
   });
 
   it('their Wi-Fi is gone for three seconds: what plays in time with their sound does not jump, and jump back', async () => {

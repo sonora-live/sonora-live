@@ -13,7 +13,8 @@
 //    a server has told it (`asked`), which may be after the connection opened, or never. Those of a closed connection
 //    cannot be read (Firefox).
 //  - The statistics say which path is in use: from device to device within a home, over the internet otherwise; and that
-//    something comes, while there is a way.
+//    something comes, while there is a way; in a lesson where nobody sends sound or picture (`quiet`), only what is said
+//    on a channel, and that it has come.
 //  - Who starts the encryption is agreed once. Firefox answers "either of us" with "I do" also when it has been the other
 //    way round all along, and Chromium refuses such an answer.
 // It says nothing about media, codecs or real networks: that is what the browser tests are for.
@@ -38,6 +39,8 @@ export class DirectPaths {
   measuring = 0;
   /** the other end is seen at an address it has not named, and the browser does not say which (Firefox) */
   hides = false;
+  /** nobody's microphone or camera sends anything */
+  quiet = false;
   /** no direct path between any two people (and no relay) */
   blocked = false;
   readonly RTCPeerConnection: typeof RTCPeerConnection;
@@ -255,7 +258,7 @@ export class FakeConnection {
     if (this.connectionState !== 'connected') return new Map();
     const candidateType = this.page.lan && this.page.lan === this.far?.page.lan ? 'host' : 'srflx';
     // (sound comes all the time, while there is a way)
-    if (this.reaches) this.bytesReceived = Date.now();
+    if (this.reaches && !this.net.quiet) this.bytesReceived = Date.now();
     const { bytesReceived } = this;
     const pair = {
       type: 'candidate-pair',
@@ -507,12 +510,14 @@ export class FakeConnection {
       this.late.push({ ch, data });
     };
     const arrives = () => {
-      if (this.far === far && this.reaches)
+      if (this.far === far && this.reaches) {
+        this.bytesReceived++;
+        far.bytesReceived++;
         far.page.event(() => {
           const there = far.channels.find((c) => c.label === ch.label);
           if (there?.readyState === 'open') there.onmessage?.({ data });
         });
-      else if (ch.reliable) waits();
+      } else if (ch.reliable) waits();
     };
     // (what waits goes first: the channels keep the order)
     if (this.reaches && (itsTurn || !this.late.some((x) => x.ch === ch)))

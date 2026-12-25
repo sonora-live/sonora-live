@@ -5,7 +5,8 @@
 //
 // On a line so narrow that a queue still stands when the picture is at its least, the sound itself fills it, and half a
 // second late it comes in pieces. It is sent smaller then (Opus at 96 kbit/s is still music), one step after the other,
-// and tried larger again after calm time. A line that is still narrow then is asked less and less often.
+// and tried larger again after calm time. A line that is still narrow then is asked less and less often. (Where only the
+// browser took the line for narrow, after a hiccup of the Wi-Fi, it is as asked again as soon as that is over.)
 
 /** a round trip this much above its usual value means a queue is building on the path */
 export const QUEUE_MS = 60;
@@ -31,6 +32,15 @@ const WIDE_BPS = 500_000;
 const ROOM_BPS = 400_000;
 const NARROW_BPS = 300_000;
 
+const asAsked = () => ({
+  step: 0,
+  stands: -1,
+  calm: -1,
+  tried: -Infinity,
+  wait: TRY_AFTER_MS,
+  why: 'queue' as 'queue' | 'line' | 'both',
+});
+
 export class LatencyGuard {
   /** video bitrate allowed now (Infinity: whatever was asked) */
   cap = Infinity;
@@ -40,9 +50,10 @@ export class LatencyGuard {
   /**
    * The sound: at step 0 as it was asked for, at 1 and 2 as in SOUND_BPS. `stands`: since when there is a queue though the
    * picture is at its least, `calm`: since when there is none, `tried`: when it was last made larger, `wait`: how long
-   * it has to be calm before that.
+   * it has to be calm before that. `why` it is not at step 0: for a queue, or because the browser took the line for a
+   * narrow one, and there was no queue ('line'), or one was seen as well ('both').
    */
-  private sound = { step: 0, stands: -1, calm: -1, tried: -Infinity, wait: TRY_AFTER_MS };
+  private sound = asAsked();
   /** what the browser takes the line for, bit/s; it was wide once, and for how many looks in a row it has been narrow */
   private line = { bps: Infinity, wide: false, narrow: 0 };
 
@@ -59,7 +70,7 @@ export class LatencyGuard {
     this.log = [];
     this.calmSince = null;
     if (same) return false;
-    this.sound = { step: 0, stands: -1, calm: -1, tried: -Infinity, wait: TRY_AFTER_MS };
+    this.sound = asAsked();
     this.line = { bps: Infinity, wide: false, narrow: 0 };
     this.cap = Infinity;
     return held;
@@ -68,17 +79,21 @@ export class LatencyGuard {
   /**
    * What the browser takes the line for, once a second (undefined: it does not say, or sends no picture to find out by).
    * One that has become narrow it knows after a second or two; the round trip, whose measurements wait in the same queue,
-   * may take ten. (The first seconds of a connection start low.) True when what may be sent changed.
+   * may take ten. (The first seconds of a connection start low. And of a line that stuttered for a moment it thinks little
+   * for a while, if the picture is so small, of a covered camera, that it learns nothing from it.) True when what may be
+   * sent changed.
    */
   look(bps = Infinity): boolean {
     const { line, sound } = this;
     line.bps = bps;
     line.wide ||= bps > WIDE_BPS && bps < Infinity;
     line.narrow = line.wide && bps < NARROW_BPS ? line.narrow + 1 : 0;
-    if (line.narrow < 2 || sound.step) return false;
-    line.wide = false;
+    const over = sound.step === 1 && sound.why !== 'queue' && line.wide;
+    if (!over && (line.narrow < 2 || sound.step)) return false;
+    line.wide = over;
     sound.calm = sound.stands = -1;
-    sound.step = 1;
+    sound.step = over ? 0 : 1;
+    sound.why = this.cap === Infinity ? 'line' : 'both';
     return true;
   }
 
@@ -117,12 +132,15 @@ export class LatencyGuard {
     if (!queued) {
       s.stands = -1;
       if (s.calm < 0) s.calm = now;
-      if (!s.step || now - s.calm < s.wait || this.line.bps < ROOM_BPS) return false;
+      // (there was never a queue: what is sent now is too little for the browser to learn better)
+      if (!s.step || now - s.calm < s.wait || (this.line.bps < ROOM_BPS && s.why !== 'line')) return false;
       s.step--;
+      s.why = 'queue';
       s.calm = s.tried = now;
       return true;
     }
     s.calm = -1;
+    if (s.why === 'line') s.why = 'both';
     // (just made larger: that is what fills it, wherever the picture is)
     const tried = now - s.tried < TRIED_MS;
     if (s.step === SOUND_BPS.length || (this.cap > MIN_VIDEO_BPS && !tried)) return false;
@@ -131,6 +149,7 @@ export class LatencyGuard {
     s.wait = tried ? Math.min(2 * s.wait, TRY_AFTER_MAX_MS) : TRY_AFTER_MS;
     s.stands = -1;
     s.tried = -Infinity;
+    s.why = 'queue';
     s.step++;
     return true;
   }

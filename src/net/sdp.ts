@@ -147,10 +147,11 @@ export function roleOf(sdp: string | undefined): string | undefined {
 }
 
 /**
- * Their offer on a connection that is encrypted already, with their part in that instead of "either". Firefox answers
- * "either" in a new search for paths with "I start", also where it has been the one who waits: Chrome refuses such an
- * answer ("Failed to set SSL role"), and the search never came to an end. `server`: we are the one who waits.
+ * An offer on a connection that is encrypted already, with the part of the one who makes it instead of "either". Firefox
+ * answers "either" in a new search for paths with "I start", also where it has been the one who waits: Chrome refuses such
+ * an answer ("Failed to set SSL role"), and the search never came to an end. `starts`: whoever makes it is the one who
+ * starts (null: not known yet).
  */
-export function keepRole(offer: string, server: boolean | null): string {
-  return server === null ? offer : offer.replace(/^a=setup:actpass/gm, `a=setup:${server ? 'active' : 'passive'}`);
+export function keepRole(offer: string, starts: boolean | null): string {
+  return starts === null ? offer : offer.replace(/^a=setup:actpass/gm, `a=setup:${starts ? 'active' : 'passive'}`);
 }

@@ -6,13 +6,26 @@ import { Pace } from '../../src/app/pace.ts';
 
 const MB = 1024 * 1024;
 
+interface Line {
+  /** the other side says what has come */
+  says?: boolean;
+  /** each packet takes up to so much longer, each way, whatever is sent (mobile data, a busy Wi-Fi); at `t` ms */
+  jitter?: (t: number) => number;
+}
+
 /**
  * `size` bytes over a line of `kbps` with `rtt` ms there and back. What the file adds to the way of the sound, for each
- * chunk (ms), and how long it takes (s). `says`: the other side says what has come.
+ * chunk (ms), and how long it takes (s).
  */
-function send(size: number, kbps: (t: number) => number, rtt: number, says = true) {
+function send(size: number, kbps: (t: number) => number, rtt: number, { says = true, jitter = () => 0 }: Line = {}) {
   let now = 0;
   const pace = new Pace(() => now);
+  // (the packets keep their order: what is late holds up what follows)
+  let seed = 7;
+  const random = () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;
+  const last = [0, 0];
+  const way = (from: number, which: number) =>
+    (last[which] = Math.max(last[which], from + rtt / 2 + random() * jitter(from)));
   const events: { at: number; does: () => void }[] = [];
   const queue: { t: number; ms: number }[] = [];
   let [given, come, free, done] = [0, 0, 0, 0];
@@ -23,9 +36,8 @@ function send(size: number, kbps: (t: number) => number, rtt: number, says = tru
       pace.sending(n);
       queue.push({ t: now, ms: Math.max(0, free - now) });
       free = Math.max(free, now) + (n * 8) / kbps(now);
-      const there = free + rtt / 2;
       events.push({
-        at: there + rtt / 2 + (given % 7),
+        at: way(way(free, 0), 1) + (given % 7),
         does: () => {
           come += n;
           done = now;
@@ -75,6 +87,23 @@ describe('a file sent while someone plays', () => {
   });
 
   it('to a page of a day ago, which does not say what has come: as it always went', () => {
-    expect(send(6 * MB, () => 50_000, 30, false).seconds).toBeLessThan(6);
+    expect(send(6 * MB, () => 50_000, 30, { says: false }).seconds).toBeLessThan(6);
+  });
+
+  it('on mobile data, where each packet takes longer by itself: it does not creep because of that', () => {
+    // a recording: 5 MB, a second or two by the line itself
+    for (const most of [10, 20, 30])
+      expect(send(5 * MB, () => 50_000, 40, { jitter: () => most }).seconds, `${most} ms`).toBeLessThan(15);
+    // also where that only begins while it is on its way
+    const later = (t: number) => (t < 1000 ? 0 : 20);
+    expect(send(20 * MB, () => 50_000, 20, { jitter: later }).seconds).toBeLessThan(15);
+    // a photographed page
+    expect(send(MB / 3, () => 20_000, 40, { jitter: () => 10 }).seconds).toBeLessThan(2);
+  });
+
+  it('on a narrow line that is unsteady as well, their sound still waits little for it', () => {
+    const { seconds, during } = send(6 * MB, () => 2000, 40, { jitter: () => 10 });
+    expect(mean(during(2000))).toBeLessThan(60);
+    expect(seconds).toBeLessThan(40);
   });
 });

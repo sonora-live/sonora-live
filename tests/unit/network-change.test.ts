@@ -2,6 +2,8 @@
 // for a while: how long nobody hears anybody.
 
 import { afterEach, describe, expect, it } from 'vitest';
+import type { PeerLink } from '../../src/net/peer.ts';
+import { roleOf } from '../../src/net/sdp.ts';
 import { App, type Visitor } from './support/app.ts';
 import { pass } from './support/pages.ts';
 
@@ -68,6 +70,29 @@ it('one is in Firefox: they find each other again however often the network of e
   }
 });
 
+it('a new search says who started the encryption: a page of a day ago, in Firefox, would answer with the wrong one', async () => {
+  const { app, ana, ben } = await lesson(1);
+  const offers: string[] = [];
+  for (const v of [ana, ben]) {
+    const [link] = (v.session as unknown as { parts: { links(): PeerLink[] } }).parts.links();
+    const { onSignal } = link;
+    link.onSignal = (d) => {
+      if (d.description?.type === 'offer') offers.push(`${v.name}: ${roleOf(d.description.sdp)}`);
+      onSignal(d);
+    };
+  }
+  for (const who of [ana, ben, ana, ben]) {
+    await goes(app, who, 2000);
+    who.tell('window', 'online');
+    await heard(app, ana, ben);
+    await pass(20_000);
+  }
+  expect(new Set(offers).size).toBeGreaterThan(0);
+  expect(offers.join()).not.toContain('actpass');
+  // (one of them starts, the other waits, however often)
+  expect(new Set(offers).size).toBeLessThanOrEqual(2);
+});
+
 for (const browser of ['Chrome', 'Firefox'])
   it(`while they hear each other, a network that comes and goes changes nothing (${browser})`, async () => {
     const { app, ana, ben } = await lesson(1);
@@ -80,6 +105,24 @@ for (const browser of ['Chrome', 'Firefox'])
     expect(app.paths.of(ana.page)).toEqual([before]);
     expect(before.localDescription?.sdp).toBe(said);
   });
+
+it('nobody sends sound or picture, and nothing happens: that is no broken connection', async () => {
+  const { app, ana, ben } = await lesson(1);
+  app.paths.quiet = true;
+  const [before] = app.paths.of(ana.page);
+  const said = before.localDescription?.sdp;
+  await pass(10 * 60_000);
+  expect(await heard(app, ana, ben)).toBe(0);
+  expect(app.paths.of(ana.page)).toEqual([before]);
+  expect(before.localDescription?.sdp).toBe(said);
+});
+
+it('a score sent on a good line is there at once: what has come of it is told', async () => {
+  const { app, ana, ben } = await lesson(1);
+  ana.do((s) => s.sendFile(new File([new Uint8Array(300_000)], 'etude.pdf', { type: 'application/pdf' })));
+  const there = () => ben.do((s) => s.chat.messages.peek().some((m) => m.file?.state === 'done'));
+  expect(await app.until(there, 10_000)).toBeLessThan(1000);
+});
 
 it('the internet behind the router is gone for five minutes, and no browser notices: back within seconds of it', async () => {
   const waits: number[] = [];

@@ -37,6 +37,7 @@ import type { PeerView } from '../app/participants.ts';
 import { installUpdate } from '../app/update.ts';
 import { settings, update } from '../app/settings.ts';
 import { isMobile } from '../app/platform.ts';
+import { looksLikeHeadphones } from '../media/output-name.ts';
 import { prettyCode } from '../net/code.ts';
 import { SignalBars } from './common.tsx';
 import { holdMoved, strayTap } from './taps.ts';
@@ -459,9 +460,10 @@ function listeningNote(): string {
   if (s.echo !== 'auto') return t('Chosen for every output (Settings → Sound).');
   if (session.media.answer.value)
     return t('For this visit only: this browser does not say whether headphones are plugged in.');
-  if (!label) return t('Guessed: browsers do not say whether it is headphones. Choose to be sure.');
-  return s.outputs[label]
-    ? t('Remembered for {name}.', { name: label })
+  if (s.outputs[label]) return t('Remembered for {name}.', { name: label });
+  // (on an iPhone the name is that of a microphone, and nothing is concluded from it)
+  return !label || (looksLikeHeadphones(label) && !session.media.headphones.value)
+    ? t('Guessed: browsers do not say whether it is headphones. Choose to be sure.')
     : t('Guessed from its name ({name}): browsers do not say whether it is headphones. Choose to be sure.', {
         name: label,
       });

@@ -117,14 +117,16 @@ const RESERVE_AFTER_MS = 2000;
 const RESERVE_ANYWAY_MS = 8000;
 /** the browser has found out by then what the line has room for again, now that no file goes any more */
 const AFTER_FILE_MS = 10_000;
+/** when a part of a file was last on its way, to anybody: they all share what this side can send */
+let fileAt = -Infinity;
 /** a connection open for this long knows the addresses it will ever know (src/net/nearby.ts) */
 const SETTLED_MS = 3000;
 
 /** Which way a path goes: our addresses, at home and seen from outside, and theirs. After a change of network it is
  * another one, after a search on the same network not ('': the browser does not say). */
 function wayOf(all: Map<string, Record<string, unknown>>, theirs?: Record<string, unknown>): string {
-  // (Firefox hides one that it learnt by itself)
-  if (!theirs?.address || theirs.address === '(redacted)') return '';
+  // (Firefox hides one that it learnt by itself, and a relay's says nothing of the way behind it)
+  if (!theirs?.address || theirs.address === '(redacted)' || theirs.candidateType === 'relay') return '';
   const ours = [...all.values()].filter((v) => v.type === 'local-candidate' && v.candidateType !== 'relay');
   return [...new Set(ours.map((v) => String(v.address))), String(theirs.address)].sort().join(' ');
 }
@@ -211,8 +213,6 @@ export class PeerLink {
   private readonly heldUp = new HeldUp();
   /** the bytes given to the MIDI channel, how many of them have left, and when that was last seen to change */
   private notes = { given: 0, left: 0, at: 0 };
-  /** when a part of a file was last on its way */
-  private fileAt = -Infinity;
   /** between which addresses it goes (`wayOf`) */
   private way = '';
   /** the path in use goes through a TURN relay (the picture is kept small then) */
@@ -437,7 +437,9 @@ export class PeerLink {
     const d = this.pc.localDescription;
     if (!d) return;
     const stereo = this.stereo || !this.playsAll;
-    this.signalOut({ description: { type: d.type, sdp: tuneOpus(d.sdp, { ...this.tuning, stereo }) }, n: this.said });
+    // (whose role is whose stays: a page of a day ago, in Firefox, would choose the other one in its answer)
+    const said = keepRole(d.sdp, this.server === null ? null : !this.server);
+    this.signalOut({ description: { type: d.type, sdp: tuneOpus(said, { ...this.tuning, stereo }) }, n: this.said });
   }
 
   /** Signals leave tagged with this connection's id and, once known, the other side's. */
@@ -991,8 +993,8 @@ export class PeerLink {
     }
     // the guard takes each new measurement once (a value read again at the next poll is not a new sample). What the line
     // has room for the browser only finds out by sending a picture; and while a file goes, it says what that one leaves
-    if (delta('file', { bytes: fileBytes })?.bytes) this.fileAt = now;
-    const tells = out.videoOut?.kbps && now - this.fileAt > AFTER_FILE_MS;
+    if (delta('file', { bytes: fileBytes })?.bytes) fileAt = now;
+    const tells = out.videoOut?.kbps && now - fileAt > AFTER_FILE_MS;
     const room = tells ? pair?.availableOutgoingBitrate : undefined;
     if (this.guard.look(typeof room === 'number' ? room : undefined)) void this.applyParams();
     for (const rtt of fresh) this.guardLatency(rtt);
