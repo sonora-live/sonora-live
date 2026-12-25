@@ -41,6 +41,8 @@ export class DirectPaths {
   hides = false;
   /** nobody's microphone or camera sends anything */
   quiet = false;
+  /** the others send by another way than the one this page's browser has chosen */
+  crosswise: (page: Page) => boolean = () => false;
   /** no direct path between any two people (and no relay) */
   blocked = false;
   readonly RTCPeerConnection: typeof RTCPeerConnection;
@@ -260,17 +262,19 @@ export class FakeConnection {
     // (sound comes all the time, while there is a way)
     if (this.reaches && !this.net.quiet) this.bytesReceived = Date.now();
     const { bytesReceived } = this;
+    const crosswise = this.net.crosswise(this.page);
     const pair = {
       type: 'candidate-pair',
       id: 'pair',
       localCandidateId: 'here',
       remoteCandidateId: 'there',
-      bytesReceived,
+      bytesReceived: crosswise ? 0 : bytesReceived,
       currentRoundTripTime: (2 * this.net.latency) / 1000,
       responsesReceived: ++this.answers,
     };
     // (Firefox before version 153 marks the pair in use. The other way, IPv6, is nominated as well)
-    const other = { ...pair, id: 'other', bytesReceived: 0, nominated: true, state: 'succeeded', selected: false };
+    const theirs = crosswise ? bytesReceived : 0;
+    const other = { ...pair, id: 'other', bytesReceived: theirs, nominated: true, state: 'succeeded', selected: false };
     return new Map<string, unknown>([
       ...(this.net.firefox(this.page)
         ? [
@@ -280,6 +284,7 @@ export class FakeConnection {
         : [
             ['way', { type: 'transport', id: 'way', selectedCandidatePairId: 'pair' }] as const,
             ['pair', pair] as const,
+            ['other', other] as const,
           ]),
       ['here', { type: 'local-candidate', id: 'here', candidateType }],
       ['there', { type: 'remote-candidate', id: 'there', ...this.there(candidateType) }],

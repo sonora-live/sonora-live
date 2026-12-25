@@ -106,6 +106,17 @@ for (const browser of ['Chrome', 'Firefox'])
     expect(before.localDescription?.sdp).toBe(said);
   });
 
+it('what comes from him takes another way than what goes to him (IPv4 and IPv6): nothing is broken', async () => {
+  const { app, ana, ben } = await lesson(1);
+  app.paths.crosswise = (page) => page.name === 'Ana';
+  const [before] = app.paths.of(ana.page);
+  const said = before.localDescription?.sdp;
+  await pass(60_000);
+  expect(await heard(app, ana, ben)).toBe(0);
+  expect(app.paths.of(ana.page)).toEqual([before]);
+  expect(before.localDescription?.sdp).toBe(said);
+});
+
 it('nobody sends sound or picture, and nothing happens: that is no broken connection', async () => {
   const { app, ana, ben } = await lesson(1);
   app.paths.quiet = true;

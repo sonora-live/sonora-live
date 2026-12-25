@@ -122,6 +122,11 @@ let fileAt = -Infinity;
 /** a connection open for this long knows the addresses it will ever know (src/net/nearby.ts) */
 const SETTLED_MS = 3000;
 
+/** How much has come from them, by whichever way. (Theirs to us need not be ours to them. Of IPv4 and IPv6, or Wi-Fi and
+ * cable, Firefox keeps the one it prefers when Chrome has chosen the other, and nothing at all comes by ours.) */
+const cameIn = (all: Map<string, Record<string, unknown>>): number =>
+  [...all.values()].reduce((n, v) => (v.type === 'candidate-pair' ? n + Number(v.bytesReceived ?? 0) : n), 0);
+
 /** Which way a path goes: our addresses, at home and seen from outside, and theirs. After a change of network it is
  * another one, after a search on the same network not ('': the browser does not say). */
 function wayOf(all: Map<string, Record<string, unknown>>, theirs?: Record<string, unknown>): string {
@@ -774,7 +779,7 @@ export class PeerLink {
    *     └──────────────────────┴────── something came ───────────────┘
    *
    * While something comes the paths are left alone: Firefox may hear nothing for two or three seconds after a search.
-   * `mark`: the way, and how much came by it.
+   * `mark`: the way, and how much came (`cameIn`).
    */
   private coming: { is: ComingState; mark: string; at: number } = { is: 'coming', mark: '', at: 0 };
 
@@ -898,7 +903,7 @@ export class PeerLink {
       this.atHome = out.via ? out.via === 'local' : undefined;
       out.relayed = out.via === 'relay';
       out.path = String(lc?.protocol ?? 'udp').toUpperCase();
-      if (typeof pair.bytesReceived === 'number') this.look(`${path} ${pair.bytesReceived}`, now);
+      if (typeof pair.bytesReceived === 'number') this.look(`${path} ${cameIn(all)}`, now);
     }
     // the person's sound and picture (not those of their shared screen or second camera): their media sections only.
     // (Safari says which one it is since version 17. Before that: the one that carries something)
