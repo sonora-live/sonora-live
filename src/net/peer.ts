@@ -334,7 +334,7 @@ export class PeerLink {
         const msg = JSON.parse(String(e.data));
         if (!msg || typeof msg !== 'object') return;
         // (what it says of a moment is that much older: `sentAgo` in src/app/sync.ts)
-        msg.heldUp = typeof msg.sent === 'number' ? this.heldUp.of(msg.sent, Date.now()) : 0;
+        msg.heldUp = Number.isFinite(msg.sent) ? this.heldUp.of(msg.sent, Date.now()) : 0;
         this.onControl(msg);
       } catch {
         // malformed: ignore

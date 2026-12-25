@@ -273,7 +273,7 @@ export class Score {
     if (!s) return;
     const ink = { ...s, pts: quantize(simplify(s.pts, 0.0004)) };
     this.liveNextAt = performance.now() + Math.max(LIVE_EVERY_MS, (ink.pts.length * 7) / LIVE_PER_MS);
-    this.host.send({ t: 'sc-ink', score: this.shared.peek().id, op: 'live', ink }, undefined, true);
+    this.tellInk({ op: 'live', ink }, undefined, true);
   }
 
   private endLive(): void {
@@ -283,8 +283,8 @@ export class Score {
   }
 
   /** Ink goes with its score's id: what crosses a change of score on the way does not land on the next one. */
-  private tellInk(msg: Record<string, unknown>, to?: string): void {
-    this.host.send({ t: 'sc-ink', score: this.shared.peek().id, ...msg }, to);
+  private tellInk(msg: Record<string, unknown>, to?: string, fleeting?: boolean): void {
+    this.host.send({ t: 'sc-ink', score: this.shared.peek().id, ...msg }, to, fleeting);
   }
 
   /** How much ink there is, and how much was taken away: the same on every side when all of it arrived. */

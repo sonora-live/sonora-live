@@ -168,12 +168,15 @@ describe('how much later than usual a message came', () => {
     for (t += 32_000; t < 200_000; t += 1000) expect(h.of(t - 7_000_000, t + 60)).toBe(0);
   });
 
-  it('a clock that is set anew (theirs goes back by a minute) is not taken for an outage for long', () => {
+  it.each([
+    [5000, 5],
+    [3_600_000, 0],
+  ])('a clock that is set anew (theirs goes back by %d ms) is not taken for an outage for long', (back, messages) => {
     const h = new HeldUp();
     for (let t = 0; t < 20_000; t += 1000) h.of(t, t + 30);
     const late = [];
-    for (let t = 20_000; t < 40_000; t += 1000) late.push(h.of(t - 60_000, t + 30));
-    expect(late.filter(Boolean).length).toBeLessThan(6);
+    for (let t = 20_000; t < 40_000; t += 1000) late.push(h.of(t - back, t + 30));
+    expect(late.filter(Boolean).length).toBeLessThanOrEqual(messages);
     expect(late.at(-1)).toBe(0);
   });
 });

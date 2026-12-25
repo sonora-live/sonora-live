@@ -12,6 +12,8 @@ const USUAL_MS = 30_000;
 /** messages this far apart, late by the same (within SAME_MS): one of the clocks was set anew */
 const APART_MS = 3000;
 const SAME_MS = 100;
+/** and so it was when one is as late as this: a connection that is silent for so long is given up */
+const LONGEST_MS = 60_000;
 
 export class HeldUp {
   private least = Infinity;
@@ -34,13 +36,13 @@ export class HeldUp {
       this.late = null;
       return 0;
     }
-    const { late } = this;
-    if (!late || Math.abs(late.by - by) > SAME_MS) this.late = { at: now, by };
-    else if (now - late.at > APART_MS) {
+    const late = this.late && Math.abs(this.late.by - by) <= SAME_MS ? this.late : { at: now, by };
+    if (by > LONGEST_MS || now - late.at > APART_MS) {
       this.least = this.before = took;
       this.late = null;
       return 0;
     }
+    this.late = late;
     return by;
   }
 }
