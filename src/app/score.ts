@@ -273,7 +273,7 @@ export class Score {
     if (!s) return;
     const ink = { ...s, pts: quantize(simplify(s.pts, 0.0004)) };
     this.liveNextAt = performance.now() + Math.max(LIVE_EVERY_MS, (ink.pts.length * 7) / LIVE_PER_MS);
-    this.tellInk({ op: 'live', ink });
+    this.host.send({ t: 'sc-ink', score: this.shared.peek().id, op: 'live', ink }, undefined, true);
   }
 
   private endLive(): void {

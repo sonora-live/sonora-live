@@ -333,6 +333,8 @@ connection by themselves; a room that an outage cut in two halves becomes one ag
   being rebuilt; signaling uses the direct channel when it works and the brokers otherwise. A browser takes six seconds
   or more to notice that nothing comes any more, and tells no page when a phone goes from the Wi-Fi to its own network:
   the app looks once a second, and has the sound back after about three.
+  What was said meanwhile arrives late, all at once: each message tells when it was sent, so the track, the metronome and
+  the video go on where they are; and notes played into a gone network are left out rather than heard in one heap.
 - Remote sound plays from a plain `<audio>` element: nothing between the network and your ears (but for someone whose
   background noise you chose to reduce).
 

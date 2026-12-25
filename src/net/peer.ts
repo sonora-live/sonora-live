@@ -18,6 +18,7 @@
 // a connection that drops (Wi-Fi change, a laptop waking up) is restarted instead of rebuilt.
 
 import { LatencyGuard } from './guard.ts';
+import { HeldUp } from './held-up.ts';
 import { sameNetwork, viaOf } from './nearby.ts';
 import { hearOpus, readOpus, tuneOpus, type OpusTuning, keepRole, roleOf } from './sdp.ts';
 
@@ -81,6 +82,8 @@ const REPORT_MS = 6000;
 const RESTART_AFTER_MS = 2500;
 /** something they are asked for is here by then, if there is a way */
 const ANSWERS_MS = 400;
+/** nothing has left for this long: it is the network, not a busy moment */
+const STUCK_MS = 250;
 const GIVE_UP_MS = 45_000;
 /** a connection that never opens is given up after this */
 const CONNECT_TIMEOUT_MS = 25_000;
@@ -120,7 +123,8 @@ const SETTLED_MS = 3000;
 /** Which way a path goes: our addresses, at home and seen from outside, and theirs. After a change of network it is
  * another one, after a search on the same network not ('': the browser does not say). */
 function wayOf(all: Map<string, Record<string, unknown>>, theirs?: Record<string, unknown>): string {
-  if (!theirs?.address) return '';
+  // (Firefox hides one that it learnt by itself)
+  if (!theirs?.address || theirs.address === '(redacted)') return '';
   const ours = [...all.values()].filter((v) => v.type === 'local-candidate' && v.candidateType !== 'relay');
   return [...new Set(ours.map((v) => String(v.address))), String(theirs.address)].sort().join(' ');
 }
@@ -204,6 +208,9 @@ export class PeerLink {
   private pairResponses = -1;
   /** the last round trips on the path in use */
   private trips: { path: string; ms: number[]; since: number } = { path: '', ms: [], since: -Infinity };
+  private readonly heldUp = new HeldUp();
+  /** the bytes given to the MIDI channel, how many of them have left, and when that was last seen to change */
+  private notes = { given: 0, left: 0, at: 0 };
   /** when a part of a file was last on its way */
   private fileAt = -Infinity;
   /** between which addresses it goes (`wayOf`) */
@@ -325,7 +332,10 @@ export class PeerLink {
     this.ctl.onmessage = (e) => {
       try {
         const msg = JSON.parse(String(e.data));
-        if (msg && typeof msg === 'object') this.onControl(msg);
+        if (!msg || typeof msg !== 'object') return;
+        // (what it says of a moment is that much older: `sentAgo` in src/app/sync.ts)
+        msg.heldUp = typeof msg.sent === 'number' ? this.heldUp.of(msg.sent, Date.now()) : 0;
+        this.onControl(msg);
       } catch {
         // malformed: ignore
       }
@@ -596,7 +606,7 @@ export class PeerLink {
    * `evenThen`: it waits, and is the first thing they hear.
    */
   sendControl(msg: Record<string, unknown>, evenThen = false): void {
-    const text = JSON.stringify(msg);
+    const text = JSON.stringify({ ...msg, sent: Date.now() });
     if (this.ctl.readyState === 'open') {
       try {
         this.ctl.send(text);
@@ -606,10 +616,26 @@ export class PeerLink {
     } else if (evenThen && this.ctl.readyState === 'connecting') this.first.push(text);
   }
 
-  sendMidi(data: Uint8Array): void {
+  /** What was said last has not left yet: what holds only at this moment (a stroke as far as it is drawn) is not worth
+   * saying now. It would wait, once for each moment, and keep all else waiting. */
+  get behind(): boolean {
+    return this.ctl.bufferedAmount > 0;
+  }
+
+  /**
+   * Not while nothing leaves any more (the network is gone): the browser would keep each note, and play them to them all at
+   * once when it is back. `state`: which keys are held as things stand, said whatever happens.
+   */
+  sendMidi(data: Uint8Array, state = false): void {
     if (this.midi.readyState !== 'open') return;
+    const waits = this.midi.bufferedAmount;
+    const now = performance.now();
+    if (!waits || this.notes.given - waits !== this.notes.left)
+      this.notes = { ...this.notes, left: this.notes.given - waits, at: now };
+    else if (!state && now - this.notes.at > STUCK_MS) return;
     try {
       this.midi.send(data as Uint8Array<ArrayBuffer>);
+      this.notes.given += data.byteLength;
     } catch {
       // buffer full: the next packet repeats these events
     }
@@ -835,7 +861,9 @@ export class PeerLink {
       if (v.type === 'transport' && v.selectedCandidatePairId) pair = all.get(String(v.selectedCandidatePairId));
     }
     if (!pair) {
-      for (const v of all.values()) if (v.type === 'candidate-pair' && v.nominated && v.state === 'succeeded') pair = v;
+      // (Firefox before version 153 says which one it is in this way. Of two ways, IPv4 and IPv6, both are nominated)
+      const pairs = [...all.values()].filter((v) => v.type === 'candidate-pair');
+      pair = pairs.find((v) => v.selected) ?? pairs.findLast((v) => v.nominated && v.state === 'succeeded');
     }
     if (pair) {
       if (typeof pair.currentRoundTripTime === 'number') out.rtt = Math.round(pair.currentRoundTripTime * 1000);

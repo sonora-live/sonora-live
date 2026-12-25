@@ -1,0 +1,179 @@
+// The network of one of two people is gone for some seconds in the middle of a piece, and back: what they play together goes
+// on where it is, on both sides. (The browser keeps what was sent meanwhile and hands it over late, all at once.)
+
+import { afterEach, describe, expect, it } from 'vitest';
+import { HeldUp } from '../../src/net/held-up.ts';
+import { App, type Visitor } from './support/app.ts';
+import { pass } from './support/pages.ts';
+
+afterEach(() => App.over());
+
+async function lesson() {
+  const app = new App(3);
+  const ana = await app.enter('Ana');
+  const ben = await app.enter('Ben', ana.code);
+  await app.until(() => ana.sees('Ben') && ben.sees('Ana'), 20_000);
+  await pass(5000);
+  return { app, ana, ben };
+}
+const now = (v: Visitor) => v.page.run(() => performance.now());
+/** where the metronome is on someone's side, ms */
+const beat = (v: Visitor) => {
+  const m = v.session.metronome.shared.peek();
+  return (m.beat * 60_000) / m.bpm + now(v) - m.anchor;
+};
+/** where the video is, ms */
+const video = (v: Visitor) => {
+  const y = v.session.video.shared.peek();
+  return y.pos * 1000 + (now(v) - y.anchor) * y.rate;
+};
+/** Time goes by. The one the others are in time with says where it is, as it does where there is sound (none here). */
+async function playing(who: Visitor, ms: number) {
+  for (let t = 0; t < ms; t += 100) {
+    await pass(100);
+    who.do((x) => {
+      const [m, y] = [x.metronome.shared.peek(), x.video.shared.peek()];
+      x.metronome['state'].report({ beat: (beat(who) * m.bpm) / 60_000 });
+      x.video['state'].report({ id: y.id, pos: video(who) / 1000 });
+    });
+  }
+}
+/** The network of `who` is gone for `ms`; `meanwhile` happens in the middle of it. */
+async function outage(who: Visitor, ref: Visitor, ms: number, meanwhile = () => {}) {
+  who.page.online = false;
+  await playing(ref, ms / 2);
+  meanwhile();
+  await playing(ref, ms / 2);
+  who.page.online = true;
+}
+
+describe('the network of one of them is gone for a while', () => {
+  for (const s of [4, 12, 30])
+    it(`${s} s: the beat and the video do not jump back when it returns`, async () => {
+      const { ana, ben } = await lesson();
+      ana.do((x) => {
+        x.metronome.start();
+        x.video.open('dQw4w9WgXcQ');
+      });
+      await pass(1000);
+      ana.do((x) => x.video.play());
+      await playing(ana, 20_000);
+      let far = 0;
+      const look = () => (far = Math.max(far, Math.abs(beat(ana) - beat(ben)), Math.abs(video(ana) - video(ben))));
+      await outage(ben, ana, s * 1000, look);
+      for (let i = 0; i < 100; i++) {
+        await playing(ana, 100);
+        look();
+      }
+      expect(far).toBeLessThan(150);
+    });
+
+  for (const who of ['cut off', 'other'] as const)
+    it(`the ${who} one changes the tempo and moves the video meanwhile: both agree as soon as it is back`, async () => {
+      const { ana, ben } = await lesson();
+      ana.do((x) => {
+        x.metronome.start();
+        x.video.open('dQw4w9WgXcQ');
+      });
+      await pass(1000);
+      ana.do((x) => x.video.play());
+      await playing(ana, 20_000);
+      await outage(ben, ana, 24_000, () =>
+        (who === 'other' ? ana : ben).do((x) => {
+          x.metronome.setBpm(63);
+          x.video.seek(100);
+        }),
+      );
+      await pass(1000);
+      for (let i = 0; i < 80; i++) {
+        await playing(ana, 100);
+        for (const v of [ana, ben]) expect(v.session.metronome.shared.peek().bpm).toBe(63);
+        expect(Math.abs(beat(ana) - beat(ben))).toBeLessThan(150);
+        expect(Math.abs(video(ana) - video(ben))).toBeLessThan(150);
+      }
+      // (it went on from there meanwhile)
+      expect(video(ana)).toBeGreaterThan(100_000 + 12_000);
+    });
+
+  it('what was played on the piano meanwhile does not sound all at once afterwards, and what follows is heard', async () => {
+    const { ana, ben } = await lesson();
+    const heard: number[] = [];
+    ben.do((x) => {
+      const { piano } = x.midi;
+      const was = piano.midi.bind(piano);
+      piano.midi = (m, ...rest) => {
+        if ((m[0] & 0xf0) === 0x90 && m[2] > 0) heard.push(m[1]);
+        return was(m, ...rest);
+      };
+    });
+    /** four notes a second, each a key higher */
+    const play = async (from: number, notes: number) => {
+      for (let i = 0; i < notes; i++) {
+        ana.do((x) => x.midi.fromScreen([0x90, from + i, 80]));
+        await pass(150);
+        ana.do((x) => x.midi.fromScreen([0x80, from + i, 0]));
+        await pass(100);
+      }
+    };
+    await play(30, 8);
+    expect(heard).toEqual([30, 31, 32, 33, 34, 35, 36, 37]);
+    heard.length = 0;
+    ben.page.online = false;
+    await play(40, 40);
+    ben.page.online = true;
+    await pass(1000);
+    expect(heard.length).toBeLessThan(4);
+    heard.length = 0;
+    await play(90, 8);
+    await pass(500);
+    expect(heard).toEqual([90, 91, 92, 93, 94, 95, 96, 97]);
+  });
+
+  it('a long line drawn on the score meanwhile does not keep waiting once for each moment it grew', async () => {
+    const { app, ana, ben } = await lesson();
+    ana.do((x) => x.score.load(new File([new Uint8Array([1, 2, 3])], 'a.png', { type: 'image/png' })));
+    await pass(3000);
+    const s = {
+      id: 'line',
+      by: ben.do((x) => x.selfId),
+      page: 0,
+      tool: 'pen' as const,
+      color: '#e5484d',
+      width: 0.003,
+    };
+    const line = { ...s, pts: [] as number[] };
+    ben.page.online = false;
+    for (let i = 0; i < 400; i++) {
+      line.pts.push(Math.random(), Math.random());
+      ben.do((x) => x.score.drawing(line));
+      await pass(25);
+    }
+    const [c] = app.paths.of(ben.page);
+    expect(c.channels.find((x) => x.label === 'ctl')!.bufferedAmount).toBeLessThan(20_000);
+    ben.do((x) => x.score.add(line));
+    ben.page.online = true;
+    await pass(3000);
+    expect(ana.session.score.ink.peek().map((k) => k.id)).toEqual(['line']);
+  });
+});
+
+describe('how much later than usual a message came', () => {
+  it('nothing for the wobble of an ordinary network, all of it after an outage, and nothing again', () => {
+    const h = new HeldUp();
+    let t = 0;
+    for (; t < 60_000; t += 1000) expect(h.of(t - 7_000_000, t + 40 + (t % 3000) / 10)).toBe(0);
+    // sent every 2 s for half a minute, all here at once
+    for (let sent = t; sent < t + 30_000; sent += 2000)
+      expect(h.of(sent - 7_000_000, t + 31_000)).toBeCloseTo(t + 31_000 - 40 - sent, 6);
+    for (t += 32_000; t < 200_000; t += 1000) expect(h.of(t - 7_000_000, t + 60)).toBe(0);
+  });
+
+  it('a clock that is set anew (theirs goes back by a minute) is not taken for an outage for long', () => {
+    const h = new HeldUp();
+    for (let t = 0; t < 20_000; t += 1000) h.of(t, t + 30);
+    const late = [];
+    for (let t = 20_000; t < 40_000; t += 1000) late.push(h.of(t - 60_000, t + 30));
+    expect(late.filter(Boolean).length).toBeLessThan(6);
+    expect(late.at(-1)).toBe(0);
+  });
+});

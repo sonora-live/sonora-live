@@ -21,7 +21,7 @@ import {
 import type { BackingTrack } from './backing.ts';
 import { settings, update } from './settings.ts';
 import { arriving, leaving, SharedState, type Stamp, type ToolHost } from './shared-state.ts';
-import { oneWay, SoundDelay, startsWith, wayFrom } from './sync.ts';
+import { sentAgo, SoundDelay, startsWith, wayFrom } from './sync.ts';
 
 /** a start begins this long after it is given, so it begins everywhere together; or, on headphones that play late,
  * this long after the first moment they can */
@@ -231,7 +231,7 @@ export class Metronome {
     return {
       running: msg.running === true,
       beat: Math.abs(beat) < MAX_BEAT ? beat : 0,
-      anchor: arriving(msg.lead, oneWay(this.host.peers(), from)),
+      anchor: arriving(msg.lead, sentAgo(this.host.peers(), from, msg)),
       bpm: clampBpm(Number(msg.bpm)),
       beats: Math.max(1, Math.min(12, Math.round(Number(msg.beats)) || 4)),
       sub: sub === 2 || sub === 3 || sub === 4 ? sub : 1,

@@ -35,8 +35,9 @@ export interface ToolHost {
   /** this side only listens */
   observer(): boolean;
   peers(): PeerView[];
-  /** a control message to everyone, or to one person */
-  send(msg: Record<string, unknown>, to?: string): void;
+  /** a control message to everyone, or to one person (`fleeting`: it holds only now, and is not said to someone whom
+   * nothing reaches at the moment) */
+  send(msg: Record<string, unknown>, to?: string, fleeting?: boolean): void;
   /** a line in the chat, and said to whoever does not see the screen (`shown`: not said, a message on it says the same) */
   note(text: string, shown?: boolean): void;
   /** `id` may change the shared tools (not when the host holds them) */
@@ -203,12 +204,18 @@ export class SharedState<T extends object> {
     const t = performance.now();
     if (!now && t - this.reportedAt < REPORT_MS) return;
     this.reportedAt = t;
-    this.host.send({ t: `${this.kind.name}-at`, ver: this.now.peek().ver, which: this.which, ...where });
+    this.host.send(
+      { t: `${this.kind.name}-at`, ver: this.now.peek().ver, which: this.which, ...where },
+      undefined,
+      true,
+    );
   }
 
   /** A report about the state as it is now (one that crossed a change on the way is about the state before; or about
-   * the change that lost, when two made one at the same moment. A page of before 2027 says only the number). */
+   * the change that lost, when two made one at the same moment. A page of before 2027 says only the number), made just
+   * now: one that waited for a network that was gone says where they were then, and a newer one follows. */
   isCurrent(msg: Record<string, unknown>): boolean {
+    if (msg.heldUp) return false;
     return Number(msg.ver) === this.now.peek().ver && (msg.which === undefined || msg.which === this.which);
   }
 
@@ -244,7 +251,7 @@ export function leaving(tl: Timeline): { pos: number; lead: number } {
   return { pos: lead > 0 || !tl.playing ? tl.pos : timelinePos(tl, now), lead: Math.round(lead) };
 }
 
-/** The moment, on this side's clock, that a message with this `lead` speaks of (it took `oneWayMs` to arrive). */
-export function arriving(lead: unknown, oneWayMs: number): number {
-  return performance.now() + Math.max(0, Math.min(MAX_LEAD_MS, Number(lead) || 0)) - oneWayMs;
+/** The moment, on this side's clock, that a message with this `lead` speaks of (sent so long ago: `sentAgo`). */
+export function arriving(lead: unknown, agoMs: number): number {
+  return performance.now() + Math.max(0, Math.min(MAX_LEAD_MS, Number(lead) || 0)) - agoMs;
 }

@@ -35,7 +35,7 @@ import {
   type Timeline,
 } from '../media/backing-core.ts';
 import { newId } from './chat.ts';
-import { oneWay, SoundDelay, startsWith, wayFrom } from './sync.ts';
+import { sentAgo, SoundDelay, startsWith, wayFrom } from './sync.ts';
 import { toast } from './notify.ts';
 import { settings, update } from './settings.ts';
 import { t } from './i18n.ts';
@@ -417,7 +417,7 @@ export class BackingTrack {
       owner: typeof msg.owner === 'string' ? msg.owner : from,
       playing: msg.playing === true,
       pos: Number.isFinite(pos) && pos >= 0 ? pos : 0,
-      anchor: arriving(msg.lead, oneWay(this.host.peers(), from)),
+      anchor: arriving(msg.lead, sentAgo(this.host.peers(), from, msg)),
       rate: rate > 0.2 && rate <= 4 ? rate : 1,
       semis: clampSemis(Number(msg.semis)),
       loop: loop && typeof loop === 'object' ? cleanLoop({ a: Number(loop.a), b: Number(loop.b) }, 0) : null,

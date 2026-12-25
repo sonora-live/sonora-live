@@ -18,7 +18,11 @@ function wayOf(p: PeerView | undefined): number | null {
 export function wayFrom(peers: PeerView[], id: string): number | null {
   return wayOf(peers.find((p) => p.id === id));
 }
-export const oneWay = (peers: PeerView[], id: string): number => wayFrom(peers, id) ?? 0;
+
+/** How long ago they sent this message (ms): its way, as far as it is known, and what it waited for a network that was
+ * gone (src/net/held-up.ts). */
+export const sentAgo = (peers: PeerView[], id: string, msg: Record<string, unknown>): number =>
+  (wayFrom(peers, id) ?? 0) + (Number(msg.heldUp) || 0);
 
 /** This listener reduces the steady background noise in their sound. */
 export const cleansNoise = (info: MemberInfo): boolean => settings.peek().cleanNoise.includes(keptUnder(info));

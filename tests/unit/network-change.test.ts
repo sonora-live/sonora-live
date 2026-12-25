@@ -68,16 +68,18 @@ it('one is in Firefox: they find each other again however often the network of e
   }
 });
 
-it('while they hear each other, a network that comes and goes changes nothing', async () => {
-  const { app, ana, ben } = await lesson(1);
-  const [before] = app.paths.of(ana.page);
-  const said = before.localDescription?.sdp;
-  ana.tell('window', 'online');
-  await pass(60_000);
-  expect(await heard(app, ana, ben)).toBe(0);
-  expect(app.paths.of(ana.page)).toEqual([before]);
-  expect(before.localDescription?.sdp).toBe(said);
-});
+for (const browser of ['Chrome', 'Firefox'])
+  it(`while they hear each other, a network that comes and goes changes nothing (${browser})`, async () => {
+    const { app, ana, ben } = await lesson(1);
+    app.paths.firefox = () => browser === 'Firefox';
+    const [before] = app.paths.of(ana.page);
+    const said = before.localDescription?.sdp;
+    ana.tell('window', 'online');
+    await pass(60_000);
+    expect(await heard(app, ana, ben)).toBe(0);
+    expect(app.paths.of(ana.page)).toEqual([before]);
+    expect(before.localDescription?.sdp).toBe(said);
+  });
 
 it('the internet behind the router is gone for five minutes, and no browser notices: back within seconds of it', async () => {
   const waits: number[] = [];

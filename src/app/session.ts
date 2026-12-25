@@ -252,8 +252,8 @@ export class Session {
     selfId: () => this.selfId,
     observer: () => watching(),
     peers: () => this.peers.peek(),
-    send: (msg, to) => {
-      for (const l of this.parts.links()) if (!to || l.id === to) l.sendControl(msg);
+    send: (msg, to, fleeting) => {
+      for (const l of this.parts.links()) if ((!to || l.id === to) && !(fleeting && l.behind)) l.sendControl(msg);
     },
     sendFile: (meta, blob, to) => this.sendShared('track', meta, blob, to),
     askFile: (to, what, id) => {
@@ -1296,7 +1296,7 @@ export class Session {
       log('link', info.id.slice(0, 4), s);
       this.parts.linkState(link, s);
       // (back after a break: what was released meanwhile never reached them, and nothing on this channel is sent again)
-      if (s === 'connected') link.sendMidi(this.midi.helloPacket());
+      if (s === 'connected') link.sendMidi(this.midi.helloPacket(), true);
     };
     link.onTrack = (slot, track) => {
       if (current()) this.onRemoteTrack(info.id, slot, track);
@@ -1313,7 +1313,7 @@ export class Session {
     // (what is to repair it goes through the brokers: they are asked now, not once the offer has got no answer)
     link.onSilent = () => this.relay.check();
     link.onLost = () => this.parts.lost(link);
-    link.onMidiOpen = () => link.sendMidi(this.midi.helloPacket());
+    link.onMidiOpen = () => link.sendMidi(this.midi.helloPacket(), true);
     return link;
   }
 

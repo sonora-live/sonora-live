@@ -82,8 +82,14 @@ export class DirectPaths {
   }
 }
 
+/** after a break: from one message that waited to the next */
+const CATCH_UP_MS = 20;
+const sizeOf = (data: unknown) =>
+  typeof data === 'string' ? data.length : ((data as { byteLength?: number }).byteLength ?? 0);
+
 class FakeChannel {
   readyState: RTCDataChannelState = 'connecting';
+  /** what waits for a way to them. (An unreliable channel keeps it as well: it only does not send anything twice) */
   bufferedAmount = 0;
   bufferedAmountLowThreshold = 0;
   binaryType = '';
@@ -96,7 +102,7 @@ class FakeChannel {
   constructor(
     private owner: FakeConnection,
     readonly label: string,
-    private reliable: boolean,
+    readonly reliable: boolean,
   ) {}
 
   // (who sends a file waits here for room: it does not come)
@@ -106,10 +112,7 @@ class FakeChannel {
   send(data: unknown): void {
     if (this.readyState !== 'open') throw new DOMException('not open', 'InvalidStateError');
     this.sent.push(data);
-    this.owner.carry(this.reliable, (far) => {
-      const ch = far.channels.find((c) => c.label === this.label);
-      if (ch?.readyState === 'open') ch.onmessage?.({ data });
-    });
+    this.owner.carry(this, data);
   }
 }
 
@@ -160,7 +163,8 @@ export class FakeConnection {
   private restart = false;
   private heardAt = 0;
   /** what a reliable channel still has to deliver */
-  private late: ((far: FakeConnection) => void)[] = [];
+  private late: { ch: FakeChannel; data: unknown }[] = [];
+  private catchingUp = false;
   /** how many times paths were looked for, and the search of theirs that was answered */
   private search = 0;
   private answered = '';
@@ -242,6 +246,7 @@ export class FakeConnection {
   }
 
   private bytesReceived = 0;
+  private answers = 0;
   async getStats(): Promise<Map<string, unknown>> {
     if (this.net.measuring) {
       await new Promise((r) => setTimeout(r, this.net.measuring));
@@ -252,12 +257,27 @@ export class FakeConnection {
     // (sound comes all the time, while there is a way)
     if (this.reaches) this.bytesReceived = Date.now();
     const { bytesReceived } = this;
+    const pair = {
+      type: 'candidate-pair',
+      id: 'pair',
+      localCandidateId: 'here',
+      remoteCandidateId: 'there',
+      bytesReceived,
+      currentRoundTripTime: (2 * this.net.latency) / 1000,
+      responsesReceived: ++this.answers,
+    };
+    // (Firefox before version 153 marks the pair in use. The other way, IPv6, is nominated as well)
+    const other = { ...pair, id: 'other', bytesReceived: 0, nominated: true, state: 'succeeded', selected: false };
     return new Map<string, unknown>([
-      ['way', { type: 'transport', id: 'way', selectedCandidatePairId: 'pair' }],
-      [
-        'pair',
-        { type: 'candidate-pair', id: 'pair', localCandidateId: 'here', remoteCandidateId: 'there', bytesReceived },
-      ],
+      ...(this.net.firefox(this.page)
+        ? [
+            ['pair', { ...pair, nominated: true, state: 'succeeded', selected: true }] as const,
+            ['other', other] as const,
+          ]
+        : [
+            ['way', { type: 'transport', id: 'way', selectedCandidatePairId: 'pair' }] as const,
+            ['pair', pair] as const,
+          ]),
       ['here', { type: 'local-candidate', id: 'here', candidateType }],
       ['there', { type: 'remote-candidate', id: 'there', ...this.there(candidateType) }],
     ]);
@@ -436,7 +456,7 @@ export class FakeConnection {
     }
     if (this.reaches) {
       this.heardAt = now;
-      for (const deliver of this.late.splice(0)) this.carry(true, deliver);
+      if (this.late.length && !this.catchingUp) this.catchUp();
       if (this.connectionState === 'connected' || this.connectionState === 'failed') return;
       this.become('connected');
       for (const c of this.channels)
@@ -469,16 +489,35 @@ export class FakeConnection {
     }
   }
 
-  carry(reliable: boolean, deliver: (far: FakeConnection) => void): void {
+  /** What waited goes out, one after the other: a browser begins slowly after a break. */
+  private catchUp(): void {
+    this.catchingUp = this.reaches && this.late.length > 0;
+    if (!this.catchingUp) return;
+    const { ch, data } = this.late.shift()!;
+    ch.bufferedAmount -= sizeOf(data);
+    this.carry(ch, data, true);
+    outside(() => setTimeout(() => this.catchUp(), CATCH_UP_MS));
+  }
+
+  carry(ch: FakeChannel, data: unknown, itsTurn = false): void {
     const far = this.far;
     if (!far) return;
-    const arrives = () => {
-      if (this.far === far && this.reaches) far.page.event(() => deliver(far));
-      else if (reliable) this.late.push(deliver);
+    const waits = () => {
+      ch.bufferedAmount += sizeOf(data);
+      this.late.push({ ch, data });
     };
-    // (what waits goes first: a reliable channel keeps the order)
-    if (this.reaches && !(reliable && this.late.length)) outside(() => setTimeout(arrives, this.net.latency));
-    else if (reliable) this.late.push(deliver);
+    const arrives = () => {
+      if (this.far === far && this.reaches)
+        far.page.event(() => {
+          const there = far.channels.find((c) => c.label === ch.label);
+          if (there?.readyState === 'open') there.onmessage?.({ data });
+        });
+      else if (ch.reliable) waits();
+    };
+    // (what waits goes first: the channels keep the order)
+    if (this.reaches && (itsTurn || !this.late.some((x) => x.ch === ch)))
+      outside(() => setTimeout(arrives, this.net.latency));
+    else waits();
   }
 
   close(): void {

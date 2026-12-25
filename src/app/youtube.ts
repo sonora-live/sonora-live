@@ -11,7 +11,7 @@
 
 import { computed, signal } from '@preact/signals';
 import { localTarget, timelinePos, type Timeline } from '../media/backing-core.ts';
-import { oneWay, SoundDelay } from './sync.ts';
+import { sentAgo, SoundDelay } from './sync.ts';
 import { aloneHere, arriving, leaving, SharedState, type Stamp, type ToolHost } from './shared-state.ts';
 import { t } from './i18n.ts';
 
@@ -283,7 +283,7 @@ export class SharedVideo {
       id,
       playing: msg.playing === true,
       pos: Number.isFinite(pos) && pos >= 0 ? pos : 0,
-      anchor: arriving(msg.lead, oneWay(this.host.peers(), from)),
+      anchor: arriving(msg.lead, sentAgo(this.host.peers(), from, msg)),
       rate: YT_RATES.includes(rate) ? rate : 1,
       ref: typeof msg.ref === 'string' ? msg.ref : String(msg.by),
     };
@@ -320,7 +320,7 @@ export class SharedVideo {
     const pos = Number(msg.pos);
     if (!Number.isFinite(pos) || pos < 0) return;
     const now = performance.now();
-    const next = { pos, anchor: now - oneWay(this.host.peers(), from) };
+    const next = { pos, anchor: now - sentAgo(this.host.peers(), from, msg) };
     this.refLoads = msg.loads === true ? now + LOADS_MS : 0;
     if (Math.abs(timelinePos(this.timeline({ ...s, ...next }), now) - timelinePos(this.timeline(s), now)) > FOLLOW_S)
       this.state.settle(next);
