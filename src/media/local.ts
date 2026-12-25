@@ -101,7 +101,7 @@ export type ExtraState =
 const ONE_CAPTURE = isMobile || browser === 'safari';
 
 /** (src/media/late-mic.ts) */
-const LATE_AFTER_A_STOP = browser === 'firefox' && os === 'linux';
+const MAY_BE_LATE = browser === 'firefox' && os === 'linux';
 
 /** a microphone something else had is tried again after this long */
 const AGAIN_MS = 1500;
@@ -124,6 +124,19 @@ export type BlurState = 'off' | 'starting' | 'on' | 'failed' | 'slow';
 interface NoMic {
   why: MediaProblem;
   gone: boolean;
+}
+
+/** Firefox's audio thread is told at its next step what was closed and opened meanwhile. Both in one step, and it goes on
+ * with what it has, late as it is: until some steps have gone by (a few hundredths of a second). */
+async function letGo(): Promise<void> {
+  const { ctx } = engine;
+  const until = performance.now() + 300;
+  let last = ctx?.currentTime;
+  for (let steps = 0; steps < 3 && performance.now() < until;) {
+    await new Promise((r) => setTimeout(r, 20));
+    if (ctx?.currentTime !== last) steps++;
+    last = ctx?.currentTime;
+  }
 }
 
 /** The microphone alone, or the reason why not. */
@@ -283,6 +296,12 @@ export class LocalMedia {
       if (back) this.retryLost('mic', ['busy', 'other']);
     });
     engine.onFailure = () => void this.settle();
+    if (MAY_BE_LATE)
+      effect(() => {
+        if (this.mic.value.is !== 'open') return;
+        const looks = setInterval(() => this.lookLate(), 1000);
+        return () => clearInterval(looks);
+      });
   }
 
   /** a track the peers should send now changed */
@@ -339,6 +358,7 @@ export class LocalMedia {
       this.asking.value = true;
       let mic: OpenMic | NoMic | null = null;
       let cam: MediaStreamTrack | MediaProblem | null = null;
+      this.ranBefore = engine.running.peek();
       try {
         const s = await navigator.mediaDevices.getUserMedia({
           audio: wantMic ? audioConstraints(asked.mode, opts.micId || undefined, asked.echo) : false,
@@ -410,6 +430,9 @@ export class LocalMedia {
   private async open(was: OpenMic | null): Promise<MediaProblem | null> {
     const era = this.era;
     this.mic.value = { is: 'opening', was };
+    if (MAY_BE_LATE && was?.track.readyState === 'ended') await letGo();
+    if (era !== this.era) return null;
+    this.ranBefore = engine.running.peek();
     const next = await openMicrophone(capturePlan(this.allFacts()), this.micId);
     if (era !== this.era) {
       if ('track' in next) next.track.stop();
@@ -452,11 +475,12 @@ export class LocalMedia {
   }
 
   private readonly late = new LateMic();
+  /** the sound ran already when the microphone was asked for, the last time */
+  private ranBefore = false;
 
-  /** Once a second in a lesson: is the microphone late since a moment in which all stood still (src/media/late-mic.ts)?
-   * Then it is opened again, and closed first: beside the old one, the new one would be as late. */
-  lookLate(): void {
-    if (!LATE_AFTER_A_STOP) return;
+  /** Once a second, from the moment it is open: is the microphone late (src/media/late-mic.ts)? Then it is opened again, and
+   * closed first: beside the old one, the new one would be as late. */
+  private lookLate(): void {
     const now = this.mic.peek();
     const { ctx } = engine;
     const mic = now.is === 'open' && ctx?.state === 'running' ? now.mic : null;
@@ -513,6 +537,7 @@ export class LocalMedia {
     });
     for (const e of ['mute', 'unmute']) m.track.addEventListener(e, () => this.lookSilent('mic'));
     this.takeBack();
+    if (MAY_BE_LATE && !this.ranBefore) this.late.openedFirst(m);
     this.mic.value = { is: 'open', mic: m, silent: 'no' };
     this.lookSilent('mic');
     this.handOut();

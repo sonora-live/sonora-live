@@ -657,6 +657,27 @@ it('Firefox on Linux, and all stood still for a moment: the microphone, late fro
   expect(ana.session.media.micLive.peek()).toBe(true);
 });
 
+it('Firefox on Linux, her microphone was asked for before any sound ran: opened again once, before anybody is there', async () => {
+  const userAgent = 'Mozilla/5.0 (X11; Linux x86_64; rv:157.0) Gecko/20100101 Firefox/157.0';
+  const app = new App();
+  audioGlobals();
+  const ana = await app.enter(
+    'Ana',
+    '',
+    { calibration: KNOWN },
+    { AudioContext: FakeContext, mics: [LAPTOP], userAgent },
+  );
+  const { tab } = ana;
+  Object.defineProperty(FakeContext.engine, 'currentTime', { get: () => performance.now() / 1000 });
+  const [first] = tab.open;
+  await pass(5000);
+  const [second] = tab.open;
+  expect(second).not.toBe(first);
+  await pass(300_000);
+  expect(tab.open).toEqual([second]);
+  expect(ana.session.media.micLive.peek()).toBe(true);
+});
+
 it('Firefox on Linux, and it stood still while she waited alone: she is in time for whoever comes', async () => {
   const userAgent = 'Mozilla/5.0 (X11; Linux x86_64; rv:157.0) Gecko/20100101 Firefox/157.0';
   const { app, ana, tab } = await alone({}, { userAgent });

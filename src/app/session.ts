@@ -925,8 +925,6 @@ export class Session {
     let tick = 0;
     visit.stats = setInterval(() => {
       void this.pollStats();
-      // (also while one waits alone: it would be late for whoever comes)
-      this.media.lookLate();
       this.giveBackPlace();
       if (++tick % 6 === 0) {
         this.sendRoster();

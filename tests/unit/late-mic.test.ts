@@ -33,6 +33,40 @@ describe('the microphone in Firefox on Linux', () => {
     expect(found[0]).toBeLessThan(110);
   });
 
+  it('it stood still while the lesson began, with one look before it (two real ones): known at once, and only once', () => {
+    // what the clock of the sound was behind the page's, second by second from when the two were connected
+    const real = [
+      [17, 93, 76, 80, 84, 78, 87, 88, 75, 80, 85, 91, 78, 87, 92, 78, 82, 86, 92, 76, 80, 85, 77, 81, 86, 96, 81, 89],
+      [
+        3, 99, 101, 88, 89, 96, 97, 101, 91, 97, 104, 91, 97, 101, 86, 89, 97, 100, 85, 89, 94, 100, 90, 95, 96, 88, 92,
+        96,
+      ],
+    ];
+    for (const behind of real) {
+      const late = new LateMic();
+      const found: number[] = [];
+      // (the second after it was opened does not count)
+      [0, ...behind].forEach((ms, s) => late.look(one, s * 1000 - ms, s * 1000) && found.push(s - 1));
+      expect(found).toHaveLength(1);
+      expect(found[0]).toBeLessThanOrEqual(4);
+    }
+  });
+
+  it('opened before any sound ran: it is late from the start, and a stop a moment later does not wait for a minute', () => {
+    const late = new LateMic();
+    late.openedFirst(one);
+    let mic = one;
+    const found: number[] = [];
+    for (let s = 0; s < 120; s++)
+      if (late.look(mic, s * 1000 - (s >= 12 ? 120 : 0), s * 1000)) {
+        found.push(s);
+        mic = {};
+      }
+    expect(found).toHaveLength(2);
+    expect(found[0]).toBe(1);
+    expect(found[1]).toBeLessThan(20);
+  });
+
   it('nothing stood still, for two hours: it is left alone, though the sound card is slower than the computer', () => {
     expect(lesson(7200, () => 0, { loses: 6 })).toEqual([]);
   });

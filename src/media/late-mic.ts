@@ -1,17 +1,22 @@
-// Firefox on Linux: after a moment in which the computer stood still, for a tenth of a second or two, all that the
-// microphone hears comes that much later, to the end of the lesson. What came in meanwhile waits in a buffer that is never
-// made shorter again (cubeb-pulse, `stream.rs`). Measured: 14 ms late as a rule, 100 after a stop of 120 ms, 190 after two;
-// closed and opened again, 15.
+// Firefox on Linux: a microphone that is late, by 100 to 190 ms, to the end of the lesson. What it hears waits in a buffer for
+// the sound output to take it, step by step, and what there is too much of stays in it for good (cubeb-pulse, `stream.rs`:
+// it means to throw it away at the start, and looks at another buffer). Two ways to get there:
 //
-// It does not say so. But its sound output stood still in the same moment, and the audio context's clock with it.
+// - The microphone was open before any sound ran: the output began a moment after it. Half of all lessons began so (his
+//   ears heard her after 310 ms instead of 165). Nothing shows it: such a one is taken to be late.
+// - The computer stood still, for a tenth of a second or two. The audio context's clock stood still in the same moment.
+//
+// Closed and opened again while the sound runs, it is in time.
 
 /** so many looks, a second apart, before and after. The least of them counts: Firefox's clock goes on 10 to 20 ms at a
- * time, and gives an older time when the page is busy */
+ * time, and gives an older time when the page is busy. (Before, fewer will do: with one, a stop may be missed, but none is
+ * seen where there was none. It is while a lesson begins that a computer has most to do) */
 const LOOKS = 4;
 /** so far apart is no wobble, ms */
 const STOOD_MS = 40;
-/** a microphone just opened: the clock may stand still for that alone */
-const NEW_MS = 3000;
+/** a microphone just opened: what the sound output does for that alone is no stop. (Not longer: it is opened again as a lesson
+ * begins, and a computer stands still soon after) */
+const NEW_MS = 1000;
 /** not more often than this: opening it again is a gap in the sound, too */
 const REST_MS = 60_000;
 
@@ -21,25 +26,33 @@ export class LateMic {
   private behind: number[] = [];
   /** it is late (not said yet, if the last time was a moment ago) */
   private late = false;
+  private first: object | null = null;
   private last = -Infinity;
 
+  /** This microphone was asked for while no sound ran. */
+  openedFirst(mic: object): void {
+    this.first = mic;
+  }
+
   /** One look, once a second: the microphone in use (null: none, or the context does not run), the context's time and the
-   * page's (ms). True: it stood still, and the microphone is late from now on. */
+   * page's (ms). True: the microphone is late, from now on. */
   look(mic: object | null, sound: number, page: number): boolean {
     if (mic !== this.of) {
       this.of = mic;
       this.since = page;
       this.behind = [];
-      this.late = false;
+      this.late = !!mic && mic === this.first;
     }
     if (!mic || page - this.since < NEW_MS) return false;
     this.behind.push(page - sound);
-    if (this.behind.length <= 2 * LOOKS) return false;
-    this.behind.shift();
-    const by = Math.min(...this.behind.slice(LOOKS)) - Math.min(...this.behind.slice(0, LOOKS));
-    this.late ||= by >= STOOD_MS;
+    if (this.behind.length > LOOKS) {
+      if (this.behind.length > 2 * LOOKS) this.behind.shift();
+      const by = Math.min(...this.behind.slice(-LOOKS)) - Math.min(...this.behind.slice(0, -LOOKS));
+      this.late ||= by >= STOOD_MS;
+    }
     if (!this.late || page - this.last < REST_MS) return false;
-    this.last = page;
+    // (what is put right at the start does not make a stop wait: a lesson begins with both)
+    if (mic !== this.first) this.last = page;
     this.late = false;
     this.behind = [];
     return true;
