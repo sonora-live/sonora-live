@@ -290,8 +290,11 @@ describe('a sound card at 192 kHz', () => {
     const engines = FakeContext.all.filter((c) => c.options?.latencyHint);
     expect(engines.filter((c) => c.sampleRate !== 48_000).map((c) => c.state)).toEqual(['closed']);
   });
-  it('in Firefox at the card’s own rate: no microphone could be used at another', async () => {
-    expect(await rateFor('Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0')).toBe(192_000);
+  it('in Firefox before 148 at the card’s own rate: no microphone could be used at another', async () => {
+    const firefox = (v: number) => `Mozilla/5.0 (X11; Linux x86_64; rv:${v}.0) Gecko/20100101 Firefox/${v}.0`;
+    expect(await rateFor(firefox(147))).toBe(192_000);
+    App.over();
+    expect(await rateFor(firefox(148))).toBe(48_000);
   });
 });
 

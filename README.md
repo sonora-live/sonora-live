@@ -57,7 +57,8 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
   bar always shows the answer (Headphones, Speakers, or Voice only). Headphones means studio sound: nothing processed
   at all, the lowest delay. Browsers do not tell headphones from speakers, so the first answer is a guess from the
   output's name; once chosen, it is remembered for that output (an audio interface, the laptop's speakers) and
-  switches by itself when you plug in or out.
+  switches by itself when you plug in or out. Where the name does not say which of the two it is (some phones and
+  laptops), your answer holds for that visit only: the others would hear themselves the day you play on the loudspeaker.
 - **Echo cancelling on speakers**, in two ways. The browser's own, the default on computers, removes echo reliably
   (its noise suppression and automatic gain stay off). The _music-safe_ one, the default on phones, tablets and in
   Safari, whose own echo cancelling is made for telephone calls and can take a piano out altogether: the app subtracts what the
@@ -239,7 +240,7 @@ depends on what the browser allows:
 | **Android** · Chrome | ✅ | ✅ with a USB OTG adapter | ✅ in the browser |
 | **ChromeOS** | ✅ | ✅ | ✅ in the browser |
 | **Linux** · Chrome, Edge | ✅ | ✅ | ✅ paired with BlueZ (or Web Bluetooth flag) |
-| **Firefox** (Windows, macOS, Linux) | ✅ | ✅ | paired in the system (macOS, Linux) |
+| **Firefox** (Windows, macOS, Linux) | ✅ | ✅ switched on before Firefox is started | paired in the system (macOS, Linux) |
 | **Safari** (macOS) | ✅ | use Chrome or Edge | use Chrome or Edge |
 | **iPhone, iPad** | ✅ | with the free [Web MIDI Browser](https://apps.apple.com/app/id953846217) app | with [Web MIDI Browser](https://apps.apple.com/app/id953846217) or [Bluefy](https://apps.apple.com/app/id1492822055) |
 

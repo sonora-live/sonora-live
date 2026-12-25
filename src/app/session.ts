@@ -3,7 +3,7 @@
 
 import { computed, effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
 import { AUDIO_QUALITY, VIDEO_QUALITY, type SoundMode } from '../media/constraints.ts';
-import { chosenSpeaker, LocalMedia } from '../media/local.ts';
+import { chosenSpeaker, LocalMedia, type Listening } from '../media/local.ts';
 import { engine } from '../media/engine.ts';
 import { FileReceiver, FileSender, shortName, type FileHead } from './files.ts';
 import { musicSafe } from '../media/mic-plan.ts';
@@ -435,25 +435,19 @@ export class Session {
   /** the music-safe echo canceller is the one chosen, by hand or by default here (`telephoneEcho`) */
   readonly musicSafe = computed(() => musicSafe(settings.value.canceller, telephoneEcho));
   /** how this side listens, as the control bar shows it (detected by the output's name until chosen) */
-  readonly listening = computed<'headphones' | 'speakers'>(() => (this.pureEcho.value ? 'speakers' : 'headphones'));
+  readonly listening = computed<Listening>(() => (this.pureEcho.value ? 'speakers' : 'headphones'));
 
   /**
    * The one choice most people need. Headphones: studio sound, nothing processed (no echo cancelling, no automatic
    * level; noise suppression and automatic gain are never on for music). Speakers: the others' sound is taken out
    * of the microphone, and a quiet laptop microphone is brought up. Either leaves voice-only mode. Remembered for
-   * the output in use (browsers do not tell headphones from speakers: its name is all there is to go by).
+   * the output in use, by its name (browsers do not tell headphones from speakers): plugging in or out switches by
+   * itself. Without a name it holds for this visit (src/media/output-name.ts).
    */
-  setListening(m: 'headphones' | 'speakers'): void {
-    const s = settings.peek();
-    const sound = instrumentAgain();
-    const label = this.media.outputLabel.peek();
-    if (label) {
-      // remembered for this output: plugging in or out switches by itself
-      update({ outputs: { ...s.outputs, [label]: m }, echo: 'auto', sound });
-      void this.media.checkOutput();
-    } else {
-      update({ echo: m === 'headphones' ? 'off' : 'on', sound });
-    }
+  setListening(m: Listening): void {
+    // (in this order: at no moment the contrary)
+    this.media.sayOutput(m);
+    update({ echo: 'auto', sound: instrumentAgain() });
   }
 
   private relay: Relay;
@@ -591,7 +585,8 @@ export class Session {
       for (const l of this.parts.links()) if (!this.isPhone(l.id)) l.sendMidi(p);
     };
     this.media.onTrack = (slot, track) => this.sendTrack(slot, track);
-    this.media.knownOutput = (label) => settings.peek().outputs[label];
+    this.media.knownOutput = (name) => settings.peek().outputs[name];
+    this.media.rememberOutput = (name, is) => update({ outputs: { ...settings.peek().outputs, [name]: is } });
   }
 
   get selfId(): string {
@@ -1566,6 +1561,7 @@ export class Session {
     resumeMeters();
     this.voices.replay();
     wakePictures();
+    this.media.lookAtOutput();
     // (Safari on an iPhone, before version 17, allows this only from a tap)
     void this.lockScreen();
   }
@@ -2242,9 +2238,11 @@ export class Session {
   /** The preview is shown as in a mirror (not the back camera's: what it films would be the wrong way round). */
   readonly mirrored = computed(() => settings.value.mirror && this.media.facing.value === 'user');
 
-  /** The sound check's key for this output and microphone. */
-  private deviceKey(): string {
-    return `${this.media.outputLabel.peek()}|${this.media.audio.peek()?.label ?? ''}`;
+  /** The sound check's key for this output and microphone. (An output without a name is the loudspeaker, or headphones:
+   * what was measured with these is not to delay the other.) */
+  private deviceKey(on: Listening = this.listening.peek()): string {
+    const out = this.media.outputLabel.peek() || (on === 'headphones' ? on : '');
+    return `${out}|${this.media.audio.peek()?.label ?? ''}`;
   }
 
   /** How much later than the browser says this side hears and captures (ms), as the sound check measured. */
@@ -2292,7 +2290,7 @@ export class Session {
     if (!ctx || !out) throw new NoSound('no audio context');
     const micId = this.media.audio.peek()?.getSettings().deviceId || settings.peek().micId || undefined;
     // (of what it is measured on: headphones may be plugged in before it is over)
-    const key = this.deviceKey();
+    const key = this.deviceKey(mode === 'headphones' ? mode : 'speakers');
     const r = await this.media.apart(() => runSoundCheck(ctx, out, micId));
     let extraMs: number | null = null;
     if (r.heard && r.roundTripMs !== null) {

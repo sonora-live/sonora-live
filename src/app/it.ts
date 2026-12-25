@@ -263,7 +263,13 @@ export const IT: Record<string, string> = {
   '{browser} cannot connect to MIDI instruments. Open this room in Chrome, Edge or Firefox to use yours. You still hear and see what the others play.':
     '{browser} non può collegarsi agli strumenti MIDI. Apri questa stanza in Chrome, Edge o Firefox per usare il tuo. Vedi e senti comunque ciò che suonano gli altri.',
   'Your instrument': 'Il tuo strumento',
+  'Firefox is looking for your instrument, for up to 15 seconds. If it asks, allow it.':
+    'Firefox sta cercando il tuo strumento, per 15 secondi al massimo. Se lo chiede, consentilo.',
   "Allow MIDI access in the browser's prompt…": 'Consenti l’accesso MIDI nella richiesta del browser…',
+  '{browser} cannot connect to MIDI instruments. Open this room in Chrome to use yours. You still hear and see what the others play.':
+    '{browser} non può collegarsi agli strumenti MIDI. Apri questa stanza in Chrome per usare il tuo. Vedi e senti comunque ciò che suonano gli altri.',
+  'Firefox found no instrument, or was not allowed to use it. Connect your instrument and switch it on, restart Firefox, open this room again and accept the add-on Firefox offers: this is how it allows MIDI.':
+    'Firefox non ha trovato nessuno strumento, o non poteva usarlo. Collega il tuo strumento e accendilo, riavvia Firefox, apri di nuovo questa stanza e accetta il componente aggiuntivo che Firefox propone: è così che consente il MIDI.',
   'MIDI access was blocked. Allow it from the icon in the address bar (site settings → MIDI devices), then tap Refresh.':
     'L’accesso MIDI è stato bloccato. Consentilo dall’icona nella barra degli indirizzi (impostazioni sito → dispositivi MIDI), poi tocca Aggiorna.',
   'MIDI instruments': 'Strumenti MIDI',
@@ -703,6 +709,9 @@ export const IT: Record<string, string> = {
   'Chosen for every output (Settings → Sound).': 'Scelto per tutte le uscite (Impostazioni → Audio).',
   'Guessed: browsers do not say whether it is headphones. Choose to be sure.':
     'Ipotesi: i browser non dicono se sono cuffie. Indicalo tu per andare sul sicuro.',
+  'For this visit only: this browser does not say whether headphones are plugged in.':
+    'Solo per questa visita: questo browser non dice se le cuffie sono collegate.',
+  'as you said': 'come hai detto',
   'Remembered for {name}.': 'Ricordato per {name}.',
   'Guessed from its name ({name}): browsers do not say whether it is headphones. Choose to be sure.':
     'Ipotesi dal nome ({name}): i browser non dicono se sono cuffie. Indicalo tu per andare sul sicuro.',

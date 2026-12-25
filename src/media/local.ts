@@ -29,8 +29,12 @@ import {
   type Capture,
   type MicFacts,
 } from './mic-plan.ts';
-import { browser, isMobile, telephoneEcho } from '../app/platform.ts';
+import { browser, isMobile, os, telephoneEcho } from '../app/platform.ts';
+import { looksLikeHeadphones, outputName } from './output-name.ts';
 import type { Slot } from '../net/peer.ts';
+
+/** what the sound plays on here */
+export type Listening = 'headphones' | 'speakers';
 
 /** `denied`: this site may not use it; `system`: the browser itself may not (Windows' or the Mac's privacy settings) */
 export type MediaProblem = 'denied' | 'system' | 'none' | 'busy' | 'insecure' | 'unsupported' | 'other';
@@ -100,6 +104,8 @@ const AGAIN_MS = 1500;
 const PRESSED_MS = 500;
 /** back on the page, an audio engine that was interrupted has this long to run again */
 const BACK_MS = 2000;
+/** the outputs are looked at with a tap when the last look is this old */
+const LOOK_AGAIN_MS = 3000;
 /** a microphone silenced by the system for this long is said to be (phones silence it for moments) */
 const SILENT_MS = 3000;
 
@@ -216,10 +222,13 @@ export class LocalMedia {
     const id = this.wantedOutput.value;
     return this.outputs.value.some((d) => d.deviceId === id) ? id : '';
   });
-  /** the output in use, by name ('' before permission) */
+  /** the output in use, by name ('' before permission, and where nothing tells: src/media/output-name.ts) */
   readonly outputLabel = signal('');
-  /** what the person said this output is (remembered by name), if anything */
-  knownOutput: (label: string) => 'headphones' | 'speakers' | undefined = () => undefined;
+  /** what the person said this output is, remembered by its name */
+  knownOutput: (name: string) => Listening | undefined = () => undefined;
+  rememberOutput: (name: string, is: Listening) => void = () => {};
+  /** what they said of an output without a name: for this visit, and until something is unplugged */
+  readonly answer = signal<Listening | null>(null);
   readonly facing = signal<'user' | 'environment'>('user');
   /** waiting for the browser's permission prompt (or the devices) to answer */
   readonly asking = signal(false);
@@ -653,12 +662,30 @@ export class LocalMedia {
   }
 
   private outputLook = 0;
-  /** the way the sound took at the last look, as far as the browser tells */
-  private way = '';
+  private lookedAt = -Infinity;
+  /** the way the sound took at the last look, as far as the browser tells (a line for each device it may be) */
+  private way: string[] = [];
+  /** the browser named the devices at the last look: it does once permission is given */
+  private named = false;
+  /** what the person has just said it is, for the next look: what was plugged in a moment ago may not be known yet */
+  private said: Listening | null = null;
+
+  /** The person says what the sound plays on. */
+  sayOutput(is: Listening): void {
+    this.said = is;
+    this.headphones.value = is === 'headphones';
+    void this.checkOutput();
+  }
+
+  /** From any tap: Chrome on Android tells nobody before version 145 that headphones were plugged in or pulled out. */
+  lookAtOutput(): void {
+    if (os === 'android' && performance.now() - this.lookedAt > LOOK_AGAIN_MS) void this.checkOutput();
+  }
 
   /** Which outputs there are, and are those headphones? (Again after permission, a device plugged in or out.) */
   async checkOutput(): Promise<void> {
     const look = ++this.outputLook;
+    this.lookedAt = performance.now();
     const { mics, speakers } = await listDevices();
     // (a later look has the later answer, whichever arrives first)
     if (look !== this.outputLook) return;
@@ -666,18 +693,29 @@ export class LocalMedia {
     const chosen = speakers.find((d) => d.deviceId === this.output.peek());
     const system = speakers.find((d) => d.deviceId === 'default');
     const out = chosen ?? system ?? speakers[0];
-    const label = out?.label ?? '';
     // headphones pulled out: the echo is there from one moment to the next, and the app's canceller has just learned
     // that there is none. (Chrome names the system's output, "Default - MacBook Speakers": a webcam's microphone, plugged
     // in, changes nothing. Where no name says which output it is, as on a phone, any other device may have brought it,
     // as a headset's microphone does)
     const known = chosen || (system?.label.includes(' - ') && system);
-    const way = (known ? [known] : [...mics, ...speakers]).map((d) => `${d.deviceId} ${d.label}`).join('\n');
-    if (this.way && way !== this.way) engine.anotherWay();
+    const way = (known ? [known] : [...mics, ...speakers]).map((d) => `${d.deviceId} ${d.label}`);
+    const before = this.way;
     this.way = way;
-    this.outputLabel.value = label;
-    const told = label ? this.knownOutput(label) : undefined;
-    this.headphones.value = told ? told === 'headphones' : !!out && looksLikeHeadphones(label);
+    const gone = before.some((d) => !way.includes(d));
+    if (before.length && (gone || way.length > before.length)) engine.anotherWay();
+    const wasNamed = this.named;
+    this.named = [...mics, ...speakers].some((d) => d.label);
+    const name = outputName(out, mics);
+    // (said before permission, when no output had a name: it was of this one)
+    const said = this.said ?? (wasNamed ? null : this.answer.peek());
+    this.said = null;
+    if (name && said) this.rememberOutput(name, said);
+    // what is gone may have been the headphones
+    if (name || (wasNamed && gone)) this.answer.value = null;
+    if (!name && said) this.answer.value = said;
+    this.outputLabel.value = name;
+    const told = name ? this.knownOutput(name) : this.answer.peek();
+    this.headphones.value = told ? told === 'headphones' : looksLikeHeadphones(out?.label ?? '');
   }
 
   // =========================================================================================== back again
@@ -1123,14 +1161,3 @@ export const canPickSpeaker =
 
 /** The output chosen in the app, where it can be ('' = the system's). */
 export const chosenSpeaker = (id: string): string => (canPickSpeaker ? id : '');
-
-/**
- * Names that say the output is headphones. Strict: a speaker taken for headphones would turn echo cancelling
- * off, while headphones taken for a speaker only keep it on (it does little harm there). A Bluetooth name
- * alone does not tell (speakers have them too).
- */
-export function looksLikeHeadphones(label: string): boolean {
-  return /head ?phone|headset|ear ?phone|earbud|in-ear|airpods|buds\d*\b|casque|[ée]couteur|kopfh[öo]rer|auricular|cuffie/i.test(
-    label,
-  );
-}

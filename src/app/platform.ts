@@ -1,6 +1,5 @@
-// Which system and browser this is, for the help we show (MIDI and Bluetooth support differ a lot).
-
-import { t } from './i18n.ts';
+// Which system and browser this is: what they can do, and the help we show, differ a lot. (It needs nothing else of the app:
+// everything may ask it, the settings too.)
 
 export type OS = 'windows' | 'macos' | 'ios' | 'android' | 'linux' | 'chromeos' | 'other';
 export type Browser = 'chrome' | 'edge' | 'firefox' | 'safari' | 'samsung' | 'opera' | 'other';
@@ -63,21 +62,6 @@ export function isAppleWebKit(): boolean {
   if (/iPad|iPhone|iPod/.test(ua)) return true;
   if (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) return true; // iPadOS
   return /Safari\//.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Edg|OPR|Android/.test(ua);
-}
-
-const BROWSER_NAMES: Record<Browser, string> = {
-  chrome: 'Chrome',
-  edge: 'Edge',
-  firefox: 'Firefox',
-  safari: 'Safari',
-  samsung: 'Samsung Internet',
-  opera: 'Opera',
-  other: '',
-};
-
-/** This browser's name, for sentences ("this browser" when unknown). */
-export function browserName(): string {
-  return BROWSER_NAMES[browser] || t('this browser');
 }
 
 /** Running as an installed app (home screen / desktop PWA)? */

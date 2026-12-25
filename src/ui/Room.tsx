@@ -454,6 +454,8 @@ function listeningNote(): string {
   const s = settings.value;
   const label = session.media.outputLabel.value;
   if (s.echo !== 'auto') return t('Chosen for every output (Settings → Sound).');
+  if (session.media.answer.value)
+    return t('For this visit only: this browser does not say whether headphones are plugged in.');
   if (!label) return t('Guessed: browsers do not say whether it is headphones. Choose to be sure.');
   return s.outputs[label]
     ? t('Remembered for {name}.', { name: label })

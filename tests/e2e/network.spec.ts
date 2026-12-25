@@ -148,8 +148,9 @@ for (const jitter of [0, 10, 30]) {
     expect(r.matched).toBe(sent.length);
     expect(r.held).toBe(0);
     // a steady rhythm: each gap within a few ms of the one played, whatever the network's jitter (it was ±13 ms
-    // at 10 ms of jitter and ±22 ms at 30 ms, before the sender's clock was used; the rest is the test machine)
-    expect(r.rhythm).toBeLessThan(8);
+    // at 10 ms of jitter and ±22 ms at 30 ms, before the sender's clock was used; the rest is the test machine: two
+    // Firefoxes on it measure 4 to 8 with any jitter, or none)
+    expect(r.rhythm).toBeLessThan(/firefox/.test(test.info().project.name) ? 11 : 8);
     await a.context().close();
     await b.context().close();
   });

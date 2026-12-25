@@ -476,7 +476,7 @@ export class PeerLink {
       try {
         t.sender.setStreams?.(this.streams[slot]);
       } catch {
-        // Firefox: no setStreams (no lip sync there either way)
+        // the connection was closed meanwhile
       }
     }
   }

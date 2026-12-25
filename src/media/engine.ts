@@ -46,7 +46,6 @@ import denoiseWorkletUrl from './denoise.worklet.ts?worker&url';
 import levelWorkletUrl from './level.worklet.ts?worker&url';
 import LevelWorker from './level.worker.ts?worker';
 import aecWasmUrl from './aec.wasm?url';
-import { browser } from '../app/platform.ts';
 import { channelsOf } from './constraints.ts';
 import type { EngineState, MicChain } from './mic-plan.ts';
 import { startsAgain } from './restart.ts';
@@ -97,12 +96,13 @@ interface Voice {
  * 96 kHz (a studio interface set to 192): the echo canceller's work grows with the rate, and there it needs more than
  * the time of a block, while everything sent is 48 kHz anyway. And below 44.1 kHz: a Bluetooth headset whose microphone is
  * in use, on a telephone's 16 or 24 kHz. A context keeps the rate it was born with: the headset taken off, the track, the
- * piano and what is sent would be dull until the page is loaded again. (Firefox takes no microphone into a context of
- * another rate than the device's.)
+ * piano and what is sent would be dull until the page is loaded again. (Firefox before 148 takes no microphone into a
+ * context of another rate than the device's.)
  */
 function openContext(AC: typeof AudioContext): AudioContext {
   const own = new AC({ latencyHint: 'interactive' });
-  if ((own.sampleRate >= MIN_RATE && own.sampleRate <= MAX_RATE) || browser === 'firefox') return own;
+  const firefox = +(/Firefox\/(\d+)/.exec(navigator.userAgent)?.[1] ?? Infinity);
+  if ((own.sampleRate >= MIN_RATE && own.sampleRate <= MAX_RATE) || firefox < 148) return own;
   void own.close().catch(() => {});
   return new AC({ latencyHint: 'interactive', sampleRate: 48_000 });
 }

@@ -5,10 +5,25 @@ import { useSignalEffect } from '@preact/signals';
 import { useRef } from 'preact/hooks';
 import { capital, t } from '../app/i18n.ts';
 import { dismiss, toast } from '../app/notify.ts';
-import { browserName, insideApp, os } from '../app/platform.ts';
+import { browser, insideApp, os } from '../app/platform.ts';
 import { session } from '../app/session.ts';
 import { settings, update } from '../app/settings.ts';
 import type { MediaProblem } from '../media/local.ts';
+
+const BROWSER_NAMES: Record<typeof browser, string> = {
+  chrome: 'Chrome',
+  edge: 'Edge',
+  firefox: 'Firefox',
+  safari: 'Safari',
+  samsung: 'Samsung Internet',
+  opera: 'Opera',
+  other: '',
+};
+
+/** This browser's name, for sentences ("this browser" when unknown). */
+export function browserName(): string {
+  return BROWSER_NAMES[browser] || t('this browser');
+}
 
 /** Why there is no camera, or no microphone, and what to do. */
 export function problemText(p: MediaProblem, what: 'camera' | 'microphone'): string {

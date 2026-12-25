@@ -583,6 +583,8 @@ describe('the settings of someone’s sound', () => {
       ana.do(() => update({ sound: 'voice' }));
       ana.do((s) => s.setListening(listening));
       expect(ana.settings.peek().sound).toBe('pure');
+      await pass(1000);
+      expect(ana.session.listening.peek()).toBe(listening);
     }
   });
 

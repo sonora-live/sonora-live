@@ -115,8 +115,6 @@ function AudioTab({ devices }: { devices: DeviceLists }) {
   const media = session.media;
   const mode = session.soundMode.value;
   const clipping = session.meter.clipping.value;
-  const speakerLabel =
-    devices.speakers.find((d) => d.deviceId === s.speakerId)?.label ?? devices.speakers[0]?.label ?? '';
   return (
     <>
       <div class="section">
@@ -199,7 +197,7 @@ function AudioTab({ devices }: { devices: DeviceLists }) {
               text={
                 media.headphones.value
                   ? t('Now: <b>headphones</b> ({name}). Nothing reaches your microphone, so nothing is taken out.', {
-                      name: speakerLabel,
+                      name: media.outputLabel.value || t('as you said'),
                     })
                   : t('Now: <b>speakers</b>. Choose Headphones if you wear some: then nothing is processed.')
               }

@@ -263,7 +263,13 @@ export const PT: Record<string, string> = {
   '{browser} cannot connect to MIDI instruments. Open this room in Chrome, Edge or Firefox to use yours. You still hear and see what the others play.':
     'O {browser} não consegue se conectar a instrumentos MIDI. Abra esta sala no Chrome, Edge ou Firefox para usar o seu. Você continua vendo e ouvindo o que os outros tocam.',
   'Your instrument': 'Seu instrumento',
+  'Firefox is looking for your instrument, for up to 15 seconds. If it asks, allow it.':
+    'O Firefox está procurando seu instrumento, por no máximo 15 segundos. Se ele perguntar, permita.',
   "Allow MIDI access in the browser's prompt…": 'Permita o acesso MIDI no pedido do navegador…',
+  '{browser} cannot connect to MIDI instruments. Open this room in Chrome to use yours. You still hear and see what the others play.':
+    'O {browser} não consegue se conectar a instrumentos MIDI. Abra esta sala no Chrome para usar o seu. Você continua vendo e ouvindo o que os outros tocam.',
+  'Firefox found no instrument, or was not allowed to use it. Connect your instrument and switch it on, restart Firefox, open this room again and accept the add-on Firefox offers: this is how it allows MIDI.':
+    'O Firefox não encontrou nenhum instrumento ou não tinha permissão para usá-lo. Conecte seu instrumento e ligue-o, reinicie o Firefox, abra esta sala de novo e aceite a extensão que o Firefox oferece: é assim que ele permite o MIDI.',
   'MIDI access was blocked. Allow it from the icon in the address bar (site settings → MIDI devices), then tap Refresh.':
     'O acesso MIDI foi bloqueado. Permita pelo ícone na barra de endereço (configurações do site → dispositivos MIDI) e toque em Atualizar.',
   'MIDI instruments': 'Instrumentos MIDI',
@@ -696,6 +702,9 @@ export const PT: Record<string, string> = {
   'Chosen for every output (Settings → Sound).': 'Escolhido para todas as saídas (Ajustes → Som).',
   'Guessed: browsers do not say whether it is headphones. Choose to be sure.':
     'Palpite: os navegadores não informam se são fones de ouvido. Escolha para ter certeza.',
+  'For this visit only: this browser does not say whether headphones are plugged in.':
+    'Só para esta visita: este navegador não diz se há fones conectados.',
+  'as you said': 'como você disse',
   'Remembered for {name}.': 'Guardado para {name}.',
   'Guessed from its name ({name}): browsers do not say whether it is headphones. Choose to be sure.':
     'Palpite pelo nome ({name}): os navegadores não informam se são fones de ouvido. Escolha para ter certeza.',

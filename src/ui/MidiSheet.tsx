@@ -15,10 +15,10 @@ import {
 import { capital, t } from '../app/i18n.ts';
 import { session, watching } from '../app/session.ts';
 import { settings, update, updateMidi } from '../app/settings.ts';
-import { BLUEFY_IOS, browser, browserName, os, PERFECT_BT_MIDI, WEB_MIDI_BROWSER_IOS } from '../app/platform.ts';
+import { BLUEFY_IOS, browser, os, PERFECT_BT_MIDI, WEB_MIDI_BROWSER_IOS } from '../app/platform.ts';
 import type { PlayOn } from '../midi/hub.ts';
 import { Rich, Seg, Sheet, ToggleRow } from './common.tsx';
-import { voiceOnlyHint } from './devices.ts';
+import { browserName, voiceOnlyHint } from './devices.ts';
 import { setKeys, shown } from './Music.tsx';
 import { sheet } from './state.ts';
 
@@ -206,10 +206,15 @@ export function MidiSheet() {
               <IosHelp />
             ) : (
               capital(
-                t(
-                  '{browser} cannot connect to MIDI instruments. Open this room in Chrome, Edge or Firefox to use yours. You still hear and see what the others play.',
-                  { browser: browserName() },
-                ),
+                os === 'android'
+                  ? t(
+                      '{browser} cannot connect to MIDI instruments. Open this room in Chrome to use yours. You still hear and see what the others play.',
+                      { browser: browserName() },
+                    )
+                  : t(
+                      '{browser} cannot connect to MIDI instruments. Open this room in Chrome, Edge or Firefox to use yours. You still hear and see what the others play.',
+                      { browser: browserName() },
+                    ),
               )
             )}
           </div>
@@ -222,7 +227,11 @@ export function MidiSheet() {
           {status === 'asking' && (
             <div class="hint">
               <span class="spinner" />
-              <span>{t("Allow MIDI access in the browser's prompt…")}</span>
+              <span>
+                {browser === 'firefox'
+                  ? t('Firefox is looking for your instrument, for up to 15 seconds. If it asks, allow it.')
+                  : t("Allow MIDI access in the browser's prompt…")}
+              </span>
             </div>
           )}
           {status === 'failed' && (
@@ -235,9 +244,15 @@ export function MidiSheet() {
             <div class="hint hint-bad">
               <TriangleAlert />
               <span>
-                {t(
-                  'MIDI access was blocked. Allow it from the icon in the address bar (site settings → MIDI devices), then tap Refresh.',
-                )}
+                {browser === 'firefox'
+                  ? // (without an instrument it refuses by itself after a few seconds, and it looks again only once restarted:
+                    // MIDIPermissionRequest.cpp)
+                    t(
+                      'Firefox found no instrument, or was not allowed to use it. Connect your instrument and switch it on, restart Firefox, open this room again and accept the add-on Firefox offers: this is how it allows MIDI.',
+                    )
+                  : t(
+                      'MIDI access was blocked. Allow it from the icon in the address bar (site settings → MIDI devices), then tap Refresh.',
+                    )}
               </span>
             </div>
           )}

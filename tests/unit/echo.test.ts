@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { audioConstraints } from '../../src/media/constraints.ts';
-import { looksLikeHeadphones } from '../../src/media/local.ts';
+import { looksLikeHeadphones } from '../../src/media/output-name.ts';
 
 describe('echo cancelling', () => {
   it('pure sound cancels echo unless told otherwise, and keeps the rest of the processing off', () => {
@@ -38,6 +38,9 @@ describe('echo cancelling', () => {
       'Sony TV',
       'LG HDR 4K (NVIDIA High Definition Audio)',
       'Display Audio',
+      'Default - Speakers / Headphones (Realtek(R) Audio)',
+      'Speakers/HP (Realtek High Definition Audio)',
+      'Bluetooth headset',
       '',
     ])
       expect(looksLikeHeadphones(s), s).toBe(false);

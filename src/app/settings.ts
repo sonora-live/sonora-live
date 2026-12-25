@@ -2,16 +2,20 @@
 
 import type { InstrumentSound } from '../midi/synth.ts';
 import { effect, signal } from '@preact/signals';
+import { browser, isMobile } from './platform.ts';
 import type { AudioQuality, VideoQuality } from '../media/constraints.ts';
 import type { Canceller } from '../media/mic-plan.ts';
 import type { PlayOn } from '../midi/hub.ts';
 import type { TurnConfig } from '../net/ice.ts';
 
 export type SoundSetting = 'auto' | 'pure' | 'voice';
-/** echo cancelling in pure sound: 'auto' unless headphones are detected */
+/** echo cancelling in pure sound: 'auto', on unless the sound plays on headphones; the others by hand, for every output */
 export type EchoSetting = 'auto' | 'on' | 'off';
 
 export interface Settings {
+  /** 2: an answer to "Wearing headphones?" that cannot be remembered by the output's name is not kept in `echo`, where it
+   * held for every output for ever, headphones or not (until December 2026) */
+  format: 1 | 2;
   /** 'auto': the browser's language */
   language: 'auto' | 'en' | 'fr' | 'es' | 'de' | 'it' | 'pt';
   name: string;
@@ -91,6 +95,7 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
+  format: 2,
   language: 'auto',
   name: '',
   sound: 'auto',
@@ -141,6 +146,9 @@ export const DEFAULTS: Settings = {
 
 const KEY = 'sonora.settings.v1';
 
+/** Browsers that did not name their outputs then */
+const unnamed = isMobile || browser === 'safari';
+
 function load(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
@@ -151,6 +159,8 @@ function load(): Settings {
       // chosen before there was an automatic choice (a plain false was only the default)
       ...(musicEcho ? { canceller: 'music' as const } : {}),
       ...s,
+      ...((s.format ?? 1) < 2 && unnamed ? { echo: 'auto' as const } : {}),
+      format: 2,
       midi: { ...DEFAULTS.midi, ...(s.midi ?? {}) },
       metronome: { ...DEFAULTS.metronome, ...(s.metronome ?? {}) },
       record: { ...DEFAULTS.record, ...(s.record ?? {}) },

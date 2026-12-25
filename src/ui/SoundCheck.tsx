@@ -5,11 +5,12 @@
 import { Clipboard } from 'lucide-preact';
 import { useEffect, useState } from 'preact/hooks';
 import { t } from '../app/i18n.ts';
-import { browserName, os } from '../app/platform.ts';
+import { os } from '../app/platform.ts';
 import { session } from '../app/session.ts';
 import { settings } from '../app/settings.ts';
 import { engine } from '../media/engine.ts';
 import { copyText } from './common.tsx';
+import { browserName } from './devices.ts';
 import { toast } from '../app/notify.ts';
 import { buildId } from '../app/update.ts';
 

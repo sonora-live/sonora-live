@@ -721,11 +721,13 @@ test('what is wrong is said in a few lines on a narrow phone, in every language,
         mic.value = { is: 'lost', why, again: false };
       }, why);
       const said = p.getByTestId('mic-trouble');
-      await expect(said).toBeVisible();
-      await p.waitForTimeout(100);
-      const box = (await said.boundingBox())!;
-      expect(box.height, `${language} ${why}`).toBeLessThan(250);
-      expect(await past(p, '[data-testid=mic-trouble]'), language).toBe(0);
+      // (away for the moment it is asked for again)
+      await expect(async () => {
+        const box = await said.boundingBox({ timeout: 1000 });
+        expect(box, `${language} ${why}`).not.toBeNull();
+        expect(box!.height, `${language} ${why}`).toBeLessThan(250);
+        expect(await past(p, '[data-testid=mic-trouble]'), language).toBe(0);
+      }).toPass({ timeout: 10_000 });
     }
     await p.context().close();
   }

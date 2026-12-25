@@ -1254,13 +1254,14 @@ test('headphones or speakers: asked in the lobby, one tap in the bar, remembered
   await expect.poll(async () => (await now()).listening).toBe('headphones');
   await expect(q).toContainText('Studio sound');
   // remembered for this output, by its name
-  const saved = await a.evaluate(() => {
-    const s = JSON.parse(localStorage.getItem('sonora.settings.v1')!);
-    return { echo: s.echo, outputs: s.outputs };
-  });
+  const saved = () =>
+    a.evaluate(() => {
+      const s = JSON.parse(localStorage.getItem('sonora.settings.v1')!);
+      return { echo: s.echo, outputs: s.outputs };
+    });
   const label = await a.evaluate(() => (window as unknown as S).sonora.media.outputLabel.value);
   expect(label).not.toBe('');
-  expect(saved).toEqual({ echo: 'auto', outputs: { [label]: 'headphones' } });
+  await expect.poll(saved).toEqual({ echo: 'auto', outputs: { [label]: 'headphones' } });
   await enter(a);
   // in the lesson: the bar says so; nothing is processed (no echo cancelling, no automatic level)
   await expect(a.getByTestId('btn-sound')).toContainText('Headphones');
