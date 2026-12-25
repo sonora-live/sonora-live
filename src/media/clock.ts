@@ -15,21 +15,31 @@ const gecko = browser === 'firefox' && !webkit;
 
 /** looks at Firefox's clock count for this long */
 const LOOKS_MS = 2000;
-/** one that is this far from the last: the context stood still meanwhile */
-const STOOD_MS = 100;
+/** a look this far from the middle one means something (each is 10 to 20 ms off anyway) */
+const FAR_MS = 60;
 /** by context: when it was looked at, and how far its time was behind the page's (ms) */
 const looks = new WeakMap<AudioContext, [at: number, behind: number][]>();
 
+const middle = (seen: [at: number, behind: number][]): number =>
+  seen.map(([, behind]) => behind).sort((a, b) => a - b)[seen.length >> 1];
+
 /** The context's own time (s). Firefox moves it on a block at a time, 10 to 20 ms, and the clicks were as uneven: it is
- * taken from the middle one of the last looks. */
+ * taken from the middle one of the last looks.
+ *
+ * Far behind it, there are two cases. The page was busy (a score opened): then Firefox gives the time from before, once,
+ * and a beat must not move because of that. Or the sound stood still (a suspended context), and all is later from now
+ * on. A time from before is never older than the last look at it: what is further behind stood still. */
 function steadyTime(ctx: AudioContext, now: number): number {
   const behind = now - ctx.currentTime * 1000;
-  let last = looks.get(ctx) ?? [];
-  if (last.length && Math.abs(behind - last[last.length - 1][1]) > STOOD_MS) last = [];
-  last = [...last.filter(([at]) => at > now - LOOKS_MS), [now, behind]];
-  looks.set(ctx, last);
-  const sorted = last.map(([, b]) => b).sort((a, b) => a - b);
-  return (now - sorted[sorted.length >> 1]) / 1000;
+  let seen = (looks.get(ctx) ?? []).filter(([at]) => at > now - LOOKS_MS);
+  if (seen.length) {
+    const off = behind - middle(seen);
+    const busy = now - seen[seen.length - 1][0] + FAR_MS / 2;
+    if (off < -FAR_MS || off > Math.max(FAR_MS, busy)) seen = [];
+  }
+  seen.push([now, behind]);
+  looks.set(ctx, seen);
+  return (now - middle(seen)) / 1000;
 }
 
 /** The context time heard now, and that moment on the page's clock (ms). */

@@ -1,6 +1,7 @@
 // A finger that presses twice, or the wrong thing: what comes to that place after the first press is not hit by the
 // second, and what was taken away can be had back.
 
+import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { closeAll, media } from './media.ts';
 import { codeOf, connected, enter, person, urlFor } from './people.ts';
@@ -38,6 +39,29 @@ test('a button that opens a window, pressed twice: the window stays', async ({ b
   // (a press beside it closes it)
   await a.mouse.click(5, 300);
   await expect(a.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+});
+
+test('“Save the score” pressed twice before leaving: the file is there', async ({ browser }) => {
+  const a = await person(browser, 'Clara', 'teacher');
+  await enter(a);
+  await a.getByTestId('btn-music').click();
+  await a.getByTestId('chip-score').click();
+  const chooser = a.waitForEvent('filechooser');
+  await a.getByTestId('score-open').click();
+  const buffer = readFileSync(new URL('./files/scanned-score.pdf', import.meta.url));
+  await (await chooser).setFiles({ name: 'scan.pdf', mimeType: 'application/pdf', buffer });
+  await expect(a.getByTestId('score-page')).toHaveText('1 of 3', { timeout: 20_000 });
+  const page = (await a.getByTestId('score-ink').boundingBox())!;
+  await a.getByTestId('ink-pen').click();
+  await a.mouse.move(page.x + 100, page.y + 100);
+  await a.mouse.down();
+  await a.mouse.move(page.x + 220, page.y + 150, { steps: 8 });
+  await a.mouse.up();
+  await a.getByTestId('btn-leave').click();
+  await a.waitForTimeout(600);
+  const file = a.waitForEvent('download', { timeout: 15_000 });
+  await a.getByTestId('leave-save-score').dblclick();
+  expect((await file).suggestedFilename()).toMatch(/\.pdf$/);
 });
 
 /** two taps at once with a finger, where that button is now */

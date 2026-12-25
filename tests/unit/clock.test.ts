@@ -10,11 +10,16 @@ const BLOCK = 0.02;
 let now = 0;
 /** the context stood still for so long meanwhile (s) */
 let stood = 0;
+/** and stands still now, since then (null: it goes on), or this page has not heard of a new time since then */
+let still: number | null = null;
 const page = () => now * 1000;
 
 /** The context as each browser shows it: its time is the page's, and what it is given is heard `OUTPUT` later. */
 function contextOf(browser: 'chrome' | 'firefox' | 'safari'): AudioContext {
-  const time = () => (browser === 'firefox' ? Math.floor(now / BLOCK) * BLOCK + BLOCK / 2 : now) - stood;
+  const time = () => {
+    const t = still ?? now;
+    return (browser === 'firefox' ? Math.floor(t / BLOCK) * BLOCK + BLOCK / 2 : t) - stood;
+  };
   return {
     get currentTime() {
       return time();
@@ -40,6 +45,7 @@ async function clockOf(browser: 'chrome' | 'firefox' | 'safari') {
 beforeEach(() => {
   now = 5;
   stood = 0;
+  still = null;
   vi.spyOn(performance, 'now').mockImplementation(page);
 });
 
@@ -60,10 +66,51 @@ describe.each(['chrome', 'firefox', 'safari'] as const)('in %s', (browser) => {
     expect(Math.max(...off) - Math.min(...off)).toBeLessThan(6);
   });
 
-  it('the sound stood still for a while (another app): the time is right again at once', async () => {
+  it('the sound stood still for a while (another app): the time is right again with the second look', async () => {
     const { ctx, perfTimeOf } = await clockOf(browser);
     for (let i = 0; i < 12; i++, now += 0.0923) perfTimeOf(ctx, 7);
     now += stood = 0.8;
+    perfTimeOf(ctx, 7);
+    now += 0.025;
     expect(Math.abs(perfTimeOf(ctx, 7) - (7 + stood + OUTPUT) * 1000)).toBeLessThan(BLOCK * 1000);
   });
+});
+
+describe('in Firefox, while the metronome looks at the clock forty times a second', () => {
+  const looking = async () => {
+    const { ctx, perfTimeOf } = await clockOf('firefox');
+    const look = (s: number) => {
+      const off: number[] = [];
+      for (const end = now + s; now < end; now += 0.0251)
+        off.push(Math.abs(perfTimeOf(ctx, 7) - (7 + stood + OUTPUT) * 1000));
+      return Math.max(...off);
+    };
+    look(3);
+    return look;
+  };
+
+  it('the sound stands still, and goes on: the next beat is right, not only the ones a second later', async () => {
+    const look = await looking();
+    still = now;
+    look(1.5);
+    stood = now - still;
+    still = null;
+    // (its time moves on with the next block; the first look is as uneven as Firefox's time, no beat is far off)
+    now += BLOCK;
+    expect(look(2)).toBeLessThan(30);
+  });
+
+  // (measured in Firefox 157: after 50 to 600 ms of work, the first look gave the time from before in 28 of 30 cases)
+  it.each([0.07, 0.3, 1])(
+    'the page is busy for %f s, and is given the time from before once: no beat moves',
+    async (s) => {
+      const look = await looking();
+      still = now;
+      now += s;
+      expect(look(0.02)).toBeLessThan(20);
+      still = null;
+      now += BLOCK;
+      expect(look(2)).toBeLessThan(20);
+    },
+  );
 });

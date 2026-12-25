@@ -40,6 +40,30 @@ describe('taps one after the other at one place', () => {
     expect(tap([0, 'More'], [700, 'Record'])).toHaveLength(2);
   });
 
+  it('“Save” pressed twice, and it is grey by the second time: the file it makes a moment later is saved', () => {
+    const taps = new Taps();
+    taps.touched({ at: 0, x: 100, y: 100, on: 'Save' });
+    taps.clicked({ at: 60, x: 100, y: 100, on: 'Save' });
+    // (no click comes of this one; and what the app clicks itself is not asked about: tests/e2e/mistakes.spec.ts)
+    taps.touched({ at: 200, x: 100, y: 100, on: 'Save' });
+    // Tab, and Enter on something else
+    taps.key();
+    expect(taps.clicked({ at: 9000, x: 0, y: 0, on: 'Leave' })).toBe(false);
+  });
+
+  it('the first tap falls just beside the button, and one taps on: the next one counts', () => {
+    const taps = new Taps();
+    const counts = [null, 'Chat', 'Chat', 'Chat'].map((on, i) => {
+      taps.touched({ at: i * 300, x: 100 + i, y: 100, on });
+      return !taps.clicked({ at: i * 300 + 80, x: 100 + i, y: 100, on });
+    });
+    expect(counts).toEqual([true, true, true, true]);
+  });
+
+  it('files deleted one after the other, and the next one moves up under the mouse: twice a second is no double tap', () => {
+    expect(tap([0, 'Etude'], [510, 'Sonata'], [1020, 'Fugue'])).toHaveLength(3);
+  });
+
   it('a key pressed, or the field a label belongs to, is never the second tap', () => {
     const taps = new Taps();
     taps.touched({ at: 0, x: 100, y: 100, on: 'label' });
