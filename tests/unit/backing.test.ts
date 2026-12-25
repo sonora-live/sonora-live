@@ -93,8 +93,8 @@ describe('the reports of the one it is in time with', () => {
     let off = early;
     let moves = 0;
     return {
-      hears(late: number, way = 20) {
-        const by = reports.take('a', off + 20 + late, way, 8);
+      hears(late: number, way = 20, later = 0) {
+        const by = reports.take('a', off + 20 + late, way, 8, later);
         if (by) moves++;
         off -= by;
         return Math.round(off);
@@ -132,6 +132,19 @@ describe('the reports of the one it is in time with', () => {
     // one message held up for a moment (a lost packet, sent again)
     const f = follower(0);
     expect([f.hears(0), f.hears(400), f.hears(1500), f.hears(0)]).toEqual([0, 0, 0, 0]);
+  });
+
+  it('a slow computer comes to them 50 to 230 ms late, several in a row: its beat does not jump to and fro', () => {
+    const f = follower(0);
+    // (now and then one in time. By the clocks, how late each was, to a few ms)
+    for (let i = 0; i < 300; i++) {
+      const late = rnd() < 0.2 ? 0 : 50 + 180 * rnd();
+      expect(Math.abs(f.hears(late, 20, Math.max(0, late - 4 * rnd())))).toBeLessThanOrEqual(8);
+    }
+    // and really far too early it is still put right: by what is left
+    f.drifts(300);
+    for (const late of [100, 60, 200]) f.hears(late, 20, late);
+    expect(f.hears(0)).toBe(0);
   });
 
   it('a version that was changed is another timeline: what was reported before says nothing', () => {

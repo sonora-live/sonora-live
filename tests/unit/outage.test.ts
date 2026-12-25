@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { HeldUp } from '../../src/net/held-up.ts';
 import { App, type Visitor } from './support/app.ts';
-import { pass } from './support/pages.ts';
+import { pass, seeded } from './support/pages.ts';
 
 afterEach(() => App.over());
 
@@ -94,6 +94,29 @@ describe('the network of one of them is gone for a while', () => {
       // (it went on from there meanwhile)
       expect(video(ana)).toBeGreaterThan(100_000 + 12_000);
     });
+
+  it('a computer so slow that it comes to most messages 50 to 230 ms late: its beat stays where it is', async () => {
+    const { app, ana, ben } = await lesson();
+    ana.do((x) => x.metronome.start());
+    await playing(ana, 20_000);
+    const rnd = seeded(5);
+    let free = 0;
+    for (const c of app.paths.all.filter((c) => c.page === ben.page && !c.closed))
+      for (const ch of c.channels) {
+        const { onmessage } = ch;
+        // (one after the other, as they came)
+        ch.onmessage = (e: { data: unknown }) => {
+          free = Math.max(free, performance.now() + (rnd() < 0.2 ? 0 : 50 + 180 * rnd()));
+          setTimeout(() => onmessage?.(e), free - performance.now());
+        };
+      }
+    await playing(ana, 1000);
+    const apart = beat(ana) - beat(ben);
+    for (let i = 0; i < 1200; i++) {
+      await playing(ana, 100);
+      expect(Math.abs(beat(ana) - beat(ben) - apart), `after ${i / 10} s`).toBeLessThan(25);
+    }
+  });
 
   it('what was played on the piano meanwhile does not sound all at once afterwards, and what follows is heard', async () => {
     const { ana, ben } = await lesson();

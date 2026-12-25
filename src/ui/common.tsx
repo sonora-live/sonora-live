@@ -94,7 +94,7 @@ export function Sheet(props: {
     body.current?.focus({ preventScroll: true });
     const k = (e: KeyboardEvent) => {
       if (e.key === 'Escape') close.current();
-      else if (e.key === 'Tab' && box.current) keepTabIn(box.current, e);
+      else if (e.key === 'Tab' && box.current) keepTabIn([box.current], e);
     };
     window.addEventListener('keydown', k);
     return () => {

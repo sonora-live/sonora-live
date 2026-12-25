@@ -38,26 +38,31 @@ const stops = (box: Element): HTMLElement[] =>
     (x) => !(x as HTMLButtonElement).disabled && x.getClientRects().length > 0,
   );
 
-/** To the next thing in there (or the one before), from the last to the first: an arrow was pressed while a menu is open,
- * or Tab where only these boxes are to be seen. */
-export function stepThrough(boxes: Iterable<Element>, by: 1 | -1): void {
-  const list = [...boxes].flatMap(stops);
+/** An arrow was pressed while a menu is open: to the next thing in it (or the one before), from the last to the first. */
+export function stepThrough(box: Element, by: 1 | -1): void {
+  const list = stops(box);
   const at = list.indexOf(document.activeElement as HTMLElement);
   list[at < 0 ? (by > 0 ? 0 : list.length - 1) : (at + by + list.length) % list.length]?.focus();
 }
 
-/** Tab was pressed while `box` is open: it stays inside. */
-export function keepTabIn(box: HTMLElement, e: KeyboardEvent): void {
-  const list = stops(box);
+/** Tab was pressed while only what is in these boxes can be seen (in their order in the page): it stays inside, and passes
+ * from one to the next over all that lies between them. */
+export function keepTabIn(boxes: readonly Element[], e: KeyboardEvent): void {
+  const list = boxes.flatMap(stops);
   const now = document.activeElement;
+  const box = boxes.find((b) => b.contains(now));
   let at = now ? list.indexOf(now as HTMLElement) : -1;
   if (at < 0) {
     // outside (what had the focus is gone), or on something in between
-    const before = now && box.contains(now) ? list.filter((x) => follows(now, x)).length : e.shiftKey ? 0 : list.length;
+    const before = now && box ? list.filter((x) => follows(now, x)).length : e.shiftKey ? 0 : list.length;
     at = before - 0.5;
   }
-  const to = wrapTab(at, list.length, e.shiftKey);
-  if (to === null) return;
+  let to = wrapTab(at, list.length, e.shiftKey);
+  if (to === null) {
+    to = e.shiftKey ? Math.ceil(at) - 1 : Math.floor(at) + 1;
+    // (the browser's own step inside a box: it also stops at what scrolls, for the keys that scroll it)
+    if (box?.contains(list[to]!)) return;
+  }
   e.preventDefault();
   list[to]?.focus();
 }

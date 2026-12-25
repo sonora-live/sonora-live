@@ -21,6 +21,9 @@ export class HeldUp {
   private since = -Infinity;
   /** the last one that was late: when it came, and by how much */
   private late: { at: number; by: number } | null = null;
+  /** how much later than usual the last one came, however little (ms). For as long as USUAL_MS after one of the clocks was
+   * put forward, all of them seem to: good for doubting what a message says, not for reckoning with it */
+  later = 0;
 
   /** A message sent at `sent` (by their clock) arrives at `now` (by ours): how much later than usual, ms (0: as ever). */
   of(sent: number, now: number): number {
@@ -32,6 +35,7 @@ export class HeldUp {
     }
     this.least = Math.min(this.least, took);
     const by = took - Math.min(this.least, this.before);
+    this.later = by;
     if (by <= HELD_UP_MS) {
       this.late = null;
       return 0;
@@ -40,6 +44,7 @@ export class HeldUp {
     if (by > LONGEST_MS || now - late.at > APART_MS) {
       this.least = this.before = took;
       this.late = null;
+      this.later = 0;
       return 0;
     }
     this.late = late;

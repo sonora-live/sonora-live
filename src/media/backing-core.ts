@@ -93,24 +93,29 @@ const FAR_MS = 50;
  * A report is held up on its way by a few ms or by a hundred, but it never arrives early. So the least late of the last
  * ones is believed: one that shows this side to be late, at once; that it is early, when all of them say so. (With every
  * single one believed, the clicks went back and forth by up to 25 ms on an ordinary Wi-Fi.)
+ *
+ * On a slow computer the page itself comes late to most of them, by 50 to 200 ms, several in a row. Each says by how much
+ * more than usual it was late (`later`), and that much of being early is not believed: the beat jumped to and fro.
  */
 export class Reports {
   private about = '';
-  private last: { ahead: number; way: number }[] = [];
+  private last: { ahead: number; way: number; later: number }[] = [];
 
   /**
    * A report about the state `about` (which change of it): when it arrived, the timeline here was `ahead` ms past what
-   * it says; its way here takes `way` ms, as far as is known. How much too early the timeline here is (ms; negative: too
-   * late), or 0 when that is `within` the wobble.
+   * it says; its way here takes `way` ms, as far as is known, and this one took `later` ms more than they usually do. How
+   * much too early the timeline here is (ms; negative: too late), or 0 when that is `within` the wobble.
    */
-  take(about: string, ahead: number, way: number, within: number): number {
+  take(about: string, ahead: number, way: number, within: number, later = 0): number {
     if (about !== this.about) this.last = [];
     this.about = about;
-    this.last.push({ ahead, way });
+    this.last.push({ ahead, way, later });
     if (this.last.length > LAST) this.last.shift();
-    const early = (r: typeof this.last) => Math.min(...r.map((x) => x.ahead)) - Math.min(...r.map((x) => x.way));
+    const wayOf = (r: typeof this.last) => Math.min(...r.map((x) => x.way));
+    const early = (r: typeof this.last) => Math.min(...r.map((x) => x.ahead - x.later)) - wayOf(r);
     const few = this.last.slice(-FEW);
-    let off = early(this.last);
+    let off = Math.min(...this.last.map((x) => x.ahead)) - wayOf(this.last);
+    if (off > 0) off = Math.max(0, early(this.last));
     if (few.length === FEW && early(few) > FAR_MS) {
       off = early(few);
       this.last = few;

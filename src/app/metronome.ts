@@ -259,7 +259,9 @@ export class Metronome {
     if (way === null || !(Math.abs(beat) < MAX_BEAT) || now < s.anchor) return;
     const tl = timeline(s);
     const here = timelinePos(tl, now);
-    const off = this.reports.take(`${this.state.which} ${from}`, ((here - beat) / tl.rate) * 1000, way, FOLLOW_MS);
+    const ahead = ((here - beat) / tl.rate) * 1000;
+    const about = `${this.state.which} ${from}`;
+    const off = this.reports.take(about, ahead, way, FOLLOW_MS, Number(msg.later) || 0);
     if (!off) return;
     const { pos, anchor } = putOff(tl, off, here - (off / 1000) * tl.rate, now);
     this.state.settle({ beat: pos, anchor });

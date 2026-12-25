@@ -14,7 +14,7 @@ import { menu, onTop, panel, sheet, toggleChat, tool, wideScreen } from './state
 import { closePanel } from './SoundPanel.tsx';
 import { shown, toggleMusic } from './Music.tsx';
 import { isLeftOver, letterOf, pressedIn, pressedWithSpace, typesText, usesArrows } from './keys.ts';
-import { leaveMenu, stepThrough } from './focus.ts';
+import { keepTabIn, leaveMenu, stepThrough } from './focus.ts';
 import { scoreShown } from './Score.tsx';
 
 /** the computer keyboard plays the on-screen piano: its letters are notes */
@@ -69,11 +69,9 @@ const overLesson = () => !!panel.peek() && !wideScreen.peek();
 
 /** Tab, while the panel lies over the lesson: through what is to be seen, the notices and whoever knocks included, and not
  * through the buttons under it. */
-function tabOverLesson(e: KeyboardEvent): boolean {
-  if (e.key !== 'Tab' || e.defaultPrevented || !overLesson() || sheet.peek() || menu.peek() || onTop.peek())
-    return false;
-  stepThrough(document.querySelectorAll('.chat, .banner-stack, .toasts'), e.shiftKey ? -1 : 1);
-  return true;
+function tabOverLesson(e: KeyboardEvent): void {
+  if (!overLesson() || sheet.peek() || menu.peek() || onTop.peek()) return;
+  keepTabIn([...document.querySelectorAll('.chat, .banner-stack, .toasts')], e);
 }
 
 /** What a key does in the lesson (true: it was a shortcut, or nothing). */
@@ -108,7 +106,7 @@ export function handleKey(e: KeyboardEvent): boolean {
   // a menu, or the colours: the arrows go through it, and turn no page behind it
   const open = document.querySelector('.menu, .score-colors');
   if (open && /^Arrow/.test(e.key) && !usesArrows(on)) {
-    stepThrough([open], e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1);
+    stepThrough(open, e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1);
     return true;
   }
   if (e.key === '?') {
@@ -171,7 +169,8 @@ export function handleKey(e: KeyboardEvent): boolean {
 export function useShortcuts(): void {
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (tabOverLesson(e) || handleKey(e)) e.preventDefault();
+      if (e.key === 'Tab') tabOverLesson(e);
+      else if (handleKey(e)) e.preventDefault();
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);

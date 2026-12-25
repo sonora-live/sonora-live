@@ -344,6 +344,7 @@ export class PeerLink {
         // (what it says of a moment is that much older: `sentAgo` in src/app/sync.ts)
         this.tells ||= Number.isFinite(msg.sent);
         msg.heldUp = Number.isFinite(msg.sent) ? this.heldUp.of(msg.sent, Date.now()) : 0;
+        msg.later = this.heldUp.later;
         this.onControl(msg);
       } catch {
         // malformed: ignore

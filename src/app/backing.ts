@@ -461,7 +461,7 @@ export class BackingTrack {
     const now = performance.now();
     const tl = this.timeline(s);
     const ahead = (past(timelinePos(tl, now), pos, s.loop) / s.rate) * 1000;
-    const off = this.reports.take(this.state.which, ahead, way, FOLLOW_MS);
+    const off = this.reports.take(this.state.which, ahead, way, FOLLOW_MS, Number(msg.later) || 0);
     if (off) this.state.settle(putOff(tl, off, pos + (way / 1000) * s.rate, now));
   }
 
