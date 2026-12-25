@@ -10,6 +10,8 @@
 //      it could not start
 
 import { batch, computed, signal } from '@preact/signals';
+import { recordsAac } from '../media/aac.ts';
+import { plainMp4 } from '../media/mp4.ts';
 import { withDuration } from '../media/webm-duration.ts';
 import {
   assemble,
@@ -125,6 +127,12 @@ export class Recorder {
   constructor(private host: RecorderHost) {}
 
   // =========================================================================================== one recording
+
+  /** Its menu is open: what takes a moment before the first recording of a visit is done meanwhile. */
+  prepare(): void {
+    const ctx = this.phase.peek().at === 'idle' && this.host.allowed() && this.host.context();
+    if (ctx) void recordsAac(ctx);
+  }
 
   start(): Promise<boolean> {
     if (this.phase.peek().at !== 'idle') return Promise.resolve(false);
@@ -293,13 +301,13 @@ export class Recorder {
         meta.done || meta.ended
           ? (meta.durationMs ?? 0)
           : Math.max(meta.durationMs ?? 0, got.pieces * SLICE_MS - SLICE_MS / 2);
-      if (meta.mime.includes('webm') && duration > 0) {
-        // MediaRecorder writes WebM without its length: players would show no duration and could not seek
-        // (only the header is rewritten: a file of any size)
-        blob = await withDuration(blob, duration);
-      }
+      // MediaRecorder writes its files without their length: players would show none and could not go back in them
+      // (only what says so is rewritten: a file of any size)
+      const mp4 = meta.mime.includes('mp4') ? await plainMp4(blob) : null;
+      if (mp4) blob = mp4.file;
+      else if (meta.mime.includes('webm') && duration > 0) blob = await withDuration(blob, duration);
       // a file without its sound is a broken recording: said at once, not discovered later
-      if (meta.kind === 'lesson' && !(await hasSound(blob, meta.mime))) {
+      if (meta.kind === 'lesson' && !(mp4 ? mp4.sounds : await hasSound(blob, meta.mime))) {
         toast({
           kind: 'warn',
           title: t('This recording was saved without its sound. Try again; if it happens again, try another browser.'),

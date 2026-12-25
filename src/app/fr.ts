@@ -807,6 +807,7 @@ export const FR: Record<string, string> = spaced({
   'A recording was interrupted': 'Un enregistrement a été interrompu',
   '{when}, {length}: everything up to the last second was kept.':
     '{when}, {length} : tout a été gardé jusqu’à la dernière seconde.',
+  Save: 'Enregistrer',
   'Save it': 'Le sauvegarder',
   Recording: 'Enregistrement',
   'The last ones stay on this device for up to two weeks, in case a file needs saving again:':

@@ -33,6 +33,24 @@ test('a student types the teacher’s code and presses the large button, not “
   await connected(student, 1);
 });
 
+test('a student pastes the whole invitation where the code goes: they are in the teacher’s room', async ({
+  browser,
+}) => {
+  const teacher = await person(browser, 'Clara', 'teacher');
+  await enter(teacher);
+  const code = await codeOf(teacher);
+  const student = await person(browser, 'Leo', 'student');
+  await student.getByRole('button', { name: 'Have a code?' }).click();
+  await student.getByPlaceholder('ABC 234').focus();
+  const room = `${code.slice(0, 3)} ${code.slice(3)}`;
+  await student.evaluate(
+    (text) => document.execCommand('insertText', false, text),
+    `Join my music lesson on Sonora Live (room ${room}): https://sonora-live.github.io/#${code}`,
+  );
+  await enter(student);
+  expect(await codeOf(student)).toBe(code);
+});
+
 test('muted and unmuted before the lesson: the microphone’s bars move again', async ({ browser }) => {
   const p = await person(browser, 'Leo', 'student');
   /** a bar is lit within so many ms (looked at in every frame: the simulated microphone beeps, and is silent between) */

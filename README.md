@@ -176,16 +176,18 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
   JPEG 2000), and whoever leaves last is asked to save what was written.
 - **Record the lesson** on your own device: everyone's picture, whole, as on screen (a shared screen or the score
   large), with everyone's sound, written a second at a time into the browser's storage, so a closed tab or a crash
-  loses at most a second and the next visit offers the recording back. MP4 (H.264 and Opus) where the browser offers
-  it, WebM otherwise; optionally each person's sound in a file of its own, for editing: from the moment they are first
-  heard (written in the name when that is later than the video) to the end, silent while they are muted. A digital
-  piano played over MIDI is in it too, played by the built-in piano, and your own playing is in time with what you
-  heard, also on Bluetooth headphones (once the sound check has measured them). Everyone sees a red chip while anyone
-  records. No length limit of its own: about 1.2 GB an hour at 720p (2.3 GB at 1080p), twice that while the file is
-  being saved, so leave the disk a few GB of room. The last recordings also stay in the browser for up to two weeks (3
-  GB of them at most), to save a file again, and make room for a new one when the disk is full. If it is full all the
-  same, the file has everything up to that moment; except in Chrome and Edge, which may then delete at once all that
-  sites have stored (they tell a page nothing beforehand; the app says so when it happens).
+  loses at most a second and the next visit offers the recording back. An ordinary MP4 (H.264 and AAC), which players
+  and video editors open and can move in; with Opus instead of AAC where a tone recorded for a moment beforehand shows
+  that the browser's AAC does not work, and WebM where there is no MP4 (Firefox). Optionally each person's sound in a
+  file of its own, for editing: from the moment they are first heard (written in the name when that is later than the
+  video) to the end, silent while they are muted. A digital piano played over MIDI is in it too, played by the built-in
+  piano, and your own playing is in time with what you heard, also on Bluetooth headphones (once the sound check has
+  measured them). Everyone sees a red chip while anyone records. No length limit of its own: about 1.2 GB an hour at
+  720p (2.3 GB at 1080p), twice that while the file is being saved, so leave the disk a few GB of room. The last
+  recordings also stay in the browser for up to two weeks (3 GB of them at most), to save a file again, and make room
+  for a new one when the disk is full. If it is full all the same, the file has everything up to that moment; except in
+  Chrome and Edge, which may then delete at once all that sites have stored (they tell a page nothing beforehand; the
+  app says so when it happens).
 - **A phone as a camera**: scan a QR code and the phone becomes your camera on the hands, the bow or the pedals: no
   sound, nothing to set up, shown next to you, up to four. It joins a full room without taking a place, and only
   sends: nobody's picture or sound goes to it, which spares its battery and everyone's upload.

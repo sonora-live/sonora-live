@@ -52,6 +52,14 @@ export const os = typeof navigator === 'undefined' ? 'other' : detectOS();
 export const browser = typeof navigator === 'undefined' ? 'other' : detectBrowser();
 export const isMobile = os === 'ios' || os === 'android';
 
+/** Safari, and every browser on an iPhone or iPad: Safari inside, whatever it is called. */
+export function isAppleWebKit(): boolean {
+  const ua = navigator.userAgent;
+  if (/iPad|iPhone|iPod/.test(ua)) return true;
+  if (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) return true; // iPadOS
+  return /Safari\//.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Edg|OPR|Android/.test(ua);
+}
+
 const BROWSER_NAMES: Record<Browser, string> = {
   chrome: 'Chrome',
   edge: 'Edge',

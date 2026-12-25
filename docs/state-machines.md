@@ -139,7 +139,8 @@ writes, and while the keyboard is on the screen, the page keeps its size (`inWin
 - **What happens once** (`ending` and `over` in [`take.ts`](../src/app/take.ts), a recording being closed or cut short;
   `stopped` in [`blur.ts`](../src/media/blur.ts)): no, then yes, for as long as the object lives. In the same way `works`
   there (this model has given a mask) and `started` in [`youtube.ts`](../src/app/youtube.ts) (the video was started here
-  since it was opened or moved): they begin again with a new model, a new place in the video.
+  since it was opened or moved): they begin again with a new model, a new place in the video. And whether the browser's
+  AAC works (`found` in [`aac.ts`](../src/media/aac.ts)): one answer for a visit, and another for another sample rate.
 - **Whether a microphone is heard on one side only** ([`sides.ts`](../src/media/sides.ts)): yes or no, and how long it has
   been the other way. How long is what the class is about: seconds of sound, not of time.
 - **The piano's voices** (`piano.ts`: key down, half damped, releasing; what the pedals hold belongs to the player): they

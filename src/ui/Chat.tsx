@@ -111,6 +111,18 @@ function FileBubble({ m }: { m: ChatMessage }) {
         </button>
       </div>
     );
+  // (it is read in a tab of its own, and saved from there it would be called after the page's own number for it)
+  if (f.url && !opens.download)
+    return (
+      <div class="file-card">
+        <a class="file-open" {...opens}>
+          {body}
+        </a>
+        <a class="icon-btn" href={f.url} download={f.name} title={t('Save')} aria-label={t('Save')}>
+          <Download color="var(--muted)" />
+        </a>
+      </div>
+    );
   return f.url ? (
     <a class="file-card" {...opens}>
       {body}

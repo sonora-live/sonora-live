@@ -42,7 +42,7 @@ npm run check                # what CI looks at before its browser tests: format
 | `tests/unit`, `tests/e2e` | Vitest, Playwright (`people.ts`: someone in a lesson; `sim.ts`: over a simulated network; `fake-midi.ts`)         |                  |
 | `tests/unit/support`      | Whole lessons in one process, on a clock that moves when told (`app.ts`), pretend sound, network and browser      |                  |
 
-\* And `isMobile`, `browser` (`src/app/platform.ts`); the piano plays through the audio engine of `src/media`.
+\* And `src/app/platform.ts` (which device and browser it is); the piano plays through the audio engine of `src/media`.
 
 `*-core.ts` files are the pure part of a feature (no browser API): the logic and its tests live there.
 

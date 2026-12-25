@@ -467,7 +467,8 @@ export function Lobby() {
                   autoFocus
                   value={typed.value}
                   placeholder="ABC 234"
-                  maxLength={64}
+                  // (the whole message somebody was sent, too)
+                  maxLength={400}
                   autoCapitalize="characters"
                   autoComplete="off"
                   spellcheck={false}

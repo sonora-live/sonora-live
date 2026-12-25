@@ -20,7 +20,7 @@ import { computed } from '@preact/signals';
 import { LOAD_ORDER, nearestSample, SampleLoader, SAMPLES, sampleName, type LayerName } from './samples.ts';
 import { synthNote, type InstrumentSound } from './synth.ts';
 import { engine } from '../media/engine.ts';
-import { isMobile } from '../app/platform.ts';
+import { isAppleWebKit, isMobile } from '../app/platform.ts';
 
 /** Velocity zones: [from, to, layer]. The softest zone uses the pp samples, darkened. */
 const ZONES: [number, number, LayerName][] = [
@@ -66,13 +66,6 @@ export function layersFor(vel: number): { layer: LayerName; gain: number }[] {
 export function velocityGain(vel: number): number {
   const v = Math.max(1, Math.min(127, vel)) / 127;
   return Math.pow(10, (-30 * (1 - Math.pow(v, 0.8))) / 20);
-}
-
-function isAppleWebKit(): boolean {
-  const ua = navigator.userAgent;
-  if (/iPad|iPhone|iPod/.test(ua)) return true;
-  if (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) return true; // iPadOS
-  return /Safari\//.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Edg|OPR|Android/.test(ua);
 }
 
 /** The layers worth having here: all, or the main one on light connections and small devices. */

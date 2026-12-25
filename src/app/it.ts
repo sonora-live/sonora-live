@@ -794,6 +794,7 @@ export const IT: Record<string, string> = {
   'A recording was interrupted': 'Una registrazione si è interrotta',
   '{when}, {length}: everything up to the last second was kept.':
     '{when}, {length}: è stato salvato tutto fino all’ultimo secondo.',
+  Save: 'Salva',
   'Save it': 'Salvala',
   Recording: 'Registrazione',
   'The last ones stay on this device for up to two weeks, in case a file needs saving again:':

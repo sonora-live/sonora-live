@@ -151,8 +151,9 @@ test('the video plays for the teacher and not at the student’s: the teacher is
   await expect(student.getByTestId('youtube')).toContainText('Its owner lets this video be played on YouTube only');
   await openTool(teacher, 'track');
   await expect(teacher.getByTestId('video-cannot')).toContainText('YouTube does not play the video there');
-  await student.context().close();
-  await expect(teacher.getByTestId('video-cannot')).toHaveCount(0, { timeout: 40_000 });
+  await student.getByTestId('btn-leave').click();
+  await student.getByTestId('confirm-leave').click();
+  await expect(teacher.getByTestId('video-cannot')).toHaveCount(0);
 });
 
 test('YouTube out of reach for a moment: it says so, and Try again plays the video', async ({ browser }) => {

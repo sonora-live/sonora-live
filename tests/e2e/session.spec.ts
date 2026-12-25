@@ -89,9 +89,13 @@ test('a file sent before anyone is there waits, and reaches whoever comes first'
   await expect(chat(b).locator('.file-card')).toContainText('etude.pdf');
   await expect(chat(a).locator('.file-card')).toContainText(/sent$/);
   const size = await chat(b)
-    .locator('a.file-card')
+    .locator('a.file-open')
     .evaluate(async (el) => (await (await fetch((el as HTMLAnchorElement).href)).blob()).size);
   expect(size).toBe(300_000);
+  // kept under its own name, not under the page's number for it
+  const saved = b.waitForEvent('download');
+  await chat(b).getByRole('link', { name: 'Save' }).click();
+  expect((await saved).suggestedFilename()).toBe('etude.pdf');
 });
 
 test('a file cut off by a lost connection is said to be incomplete, on both sides', async ({ browser }) => {

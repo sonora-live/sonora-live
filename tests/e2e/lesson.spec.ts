@@ -1474,6 +1474,9 @@ test('recording the lesson: everyone is told, the video and each voice are saved
   // its length is written in the file (WebM from MediaRecorder has none until fixed)
   expect(v.duration).toBeGreaterThan(3.5);
   expect(v.duration).toBeLessThan(7);
+  // (an MP4 for every player: one list of all that is in it, instead of the live stream's list for each second)
+  if (lesson.name.endsWith('mp4'))
+    expect(fs.readFileSync(lesson.path).subarray(0, 100_000).includes('mvex')).toBe(false);
 
   const voices = downloads.filter((d) => d.name.includes(' - ')).map((d) => d.name);
   expect(voices.some((n) => n.includes(' - Clara.'))).toBe(true);

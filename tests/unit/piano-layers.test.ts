@@ -44,7 +44,7 @@ const { ctx, struck } = vi.hoisted(() => {
   return { ctx, struck };
 });
 vi.mock('../../src/media/engine.ts', () => ({ engine: { ensure: () => ctx, out: {}, ctx } }));
-vi.mock('../../src/app/platform.ts', () => ({ isMobile: true, browser: 'chrome' }));
+vi.mock('../../src/app/platform.ts', () => ({ isMobile: true, browser: 'chrome', isAppleWebKit: () => false }));
 
 it('on a phone, which loads one recording of each key: the harder it is struck, the louder, and as loud as meant', async () => {
   vi.useFakeTimers();

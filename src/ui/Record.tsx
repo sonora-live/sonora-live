@@ -3,7 +3,7 @@
 // and the recordings kept on this device in Settings.
 
 import { computed, signal } from '@preact/signals';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { Circle, Download, Square, Trash2, TriangleAlert, X } from 'lucide-preact';
 import { session } from '../app/session.ts';
 import { settings, update } from '../app/settings.ts';
@@ -61,6 +61,7 @@ export function RecordMenu() {
   const st = rec.state.value;
   const s = settings.value.record;
   const err = rec.error.value;
+  useEffect(() => rec.prepare(), []);
   return (
     <div class="menu rec-menu" role="dialog" aria-label={t('Record the lesson')} data-testid="rec-menu">
       <div class="rec-menu-head">

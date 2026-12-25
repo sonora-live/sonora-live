@@ -10,6 +10,7 @@
 // to a tenth of a second nobody sees it, and with Bluetooth headphones music in time matters more than lips.)
 
 import { effect } from '@preact/signals';
+import { AAC_BPS, AAC_VIDEO, recordsAac } from '../media/aac.ts';
 import { Compositor, type CompSource } from '../media/compositor.ts';
 import { holdLive, newLessonId, RecWriter, within, type RecMeta } from '../media/recstore.ts';
 import type { MidiTape } from '../midi/tape.ts';
@@ -43,7 +44,7 @@ export const QUALITY = {
   '720p': { w: 1280, h: 720, video: 2_500_000 },
   '1080p': { w: 1920, h: 1080, video: 5_000_000 },
 } as const;
-const AUDIO_BPS = 160_000;
+const OPUS_BPS = 160_000;
 const VOICE_BPS = 128_000;
 /** the delays changed for good (another output): by more than this (ms), as the middle one of this many looks says. (The
  * browser's own figures wobble, and each correction is a small jump in the sound) */
@@ -55,26 +56,26 @@ export const SLICE_MS = 1000;
 /** an encoder that has not given its last piece after this will not */
 const LAST_PIECE_MS = 5000;
 
+const AAC_AUDIO = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4'];
 /**
- * The best format this browser records in. MP4 with H.264 and Opus first (H.264 plays everywhere; Opus is the
- * sound encoder every browser has, the same as in WebM); WebM next; MP4 with AAC last (Safari's only one: the AAC
- * path of other browsers once wrote files without their sound).
+ * The best format this browser records in, for whoever gets the file. MP4 with H.264 and AAC plays everywhere, and a voice
+ * in AAC is what every sound editor opens; `aac`: tried, it works (src/media/aac.ts). Next, H.264 with Opus, the sound
+ * encoder every browser has; WebM; and AAC untried, before nothing at all.
  */
-export function pickMime(audioOnly = false): string {
+export function pickMime(audioOnly = false, aac = false): string {
   const can = (m: string) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m);
-  const list = audioOnly
-    ? ['audio/webm;codecs=opus', 'audio/mp4;codecs=opus', 'audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm']
+  const best = audioOnly ? AAC_AUDIO : AAC_VIDEO;
+  const others = audioOnly
+    ? ['audio/webm;codecs=opus', 'audio/mp4;codecs=opus', 'audio/webm']
     : [
         'video/mp4;codecs=avc1.640028,opus',
         'video/mp4;codecs=avc1,opus',
         'video/webm;codecs=vp9,opus',
         'video/webm;codecs=vp8,opus',
         'video/webm',
-        'video/mp4;codecs=avc1.640028,mp4a.40.2',
-        'video/mp4;codecs=avc1,mp4a.40.2',
         'video/mp4',
       ];
-  return list.find(can) ?? '';
+  return (aac ? [...best, ...others] : [...others, ...best]).find(can) ?? '';
 }
 
 export interface TakeOptions {
@@ -129,6 +130,8 @@ export class Take {
   readonly cut = new Set<string>();
   private comp: Compositor | null = null;
   private ctx: AudioContext | null = null;
+  /** its sound is AAC */
+  private aac = false;
   private mix: MediaStreamAudioDestinationNode | null = null;
   /** silence, into every file: a person's own goes on while they are muted or away, and stays in time */
   private silence: ConstantSourceNode | null = null;
@@ -164,8 +167,10 @@ export class Take {
 
   private async begin(): Promise<void> {
     const ctx = this.host.context();
-    const mime = pickMime();
-    if (!ctx || !mime) throw new Error('this browser cannot record');
+    if (!ctx) throw new Error('no sound here');
+    this.aac = await recordsAac(ctx);
+    const mime = pickMime(false, this.aac);
+    if (!mime) throw new Error('this browser cannot record');
     const q = QUALITY[this.o.quality];
     this.ctx = ctx;
     this.mix = ctx.createMediaStreamDestination();
@@ -187,7 +192,7 @@ export class Take {
       writer,
       {
         videoBitsPerSecond: q.video,
-        audioBitsPerSecond: AUDIO_BPS,
+        audioBitsPerSecond: this.aac ? AAC_BPS : OPUS_BPS,
         // a keyframe every second: an MP4 is written a keyframe at a time, and an interruption loses at most that
         videoKeyFrameIntervalDuration: 1000,
       } as MediaRecorderOptions,
@@ -397,7 +402,7 @@ export class Take {
     const known = this.voices.get(who.id);
     if (known !== undefined) return known?.into ?? null;
     this.voices.set(who.id, null);
-    const mime = pickMime(true);
+    const mime = pickMime(true, this.aac);
     if (!mime) return null;
     try {
       const into = this.ctx!.createMediaStreamDestination();
@@ -411,7 +416,7 @@ export class Take {
         done: false,
         offsetMs: Math.round(this.elapsed),
       });
-      const track = this.record(into.stream, writer, { audioBitsPerSecond: VOICE_BPS });
+      const track = this.record(into.stream, writer, { audioBitsPerSecond: this.aac ? AAC_BPS : VOICE_BPS });
       // (the video's own next piece says what is wrong with the storage)
       writer.onfail = () => halt(track);
       this.voices.set(who.id, { into, track });

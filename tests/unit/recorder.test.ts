@@ -4,6 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signal } from '@preact/signals';
+import { chrome } from './support/mp4.ts';
 
 const h = await vi.hoisted(async () => {
   const { fakeIndexedDb } = await import('./fake-idb.ts');
@@ -24,6 +25,8 @@ const h = await vi.hoisted(async () => {
     /** the encoder cannot start; never says that it stopped */
     noEncoder: false,
     mute: false,
+    /** AAC was tried, and works (tests/unit/aac.test.ts) */
+    aac: false,
     /** OPFS is refused (a private window) */
     noOpfs: false,
     left: 1e12,
@@ -191,6 +194,7 @@ vi.mock('../../src/media/compositor.ts', () => ({
     stop() {}
   },
 }));
+vi.mock('../../src/media/aac.ts', async (real) => ({ ...(await real<object>()), recordsAac: async () => h.aac }));
 vi.mock('../../src/app/notify.ts', () => ({ toast: (x: (typeof h.toasts)[0]) => void h.toasts.push(x) }));
 
 type Recorder = import('../../src/app/recorder.ts').Recorder;
@@ -332,6 +336,7 @@ beforeEach(() => {
     full: false,
     noEncoder: false,
     mute: false,
+    aac: false,
     noOpfs: false,
     left: 1e12,
     onclick: null,
@@ -668,6 +673,41 @@ describe('when something goes wrong', () => {
     expect(at).toBeGreaterThan(0);
     const length = new DataView(file.buffer, at + 3);
     expect((file[at + 2] & 0x7f) === 8 ? length.getFloat64(0) : length.getFloat32(0)).toBe(5000);
+  });
+
+  it('an MP4 (written as a live stream): a file that says how long it is, and that one can move in', async () => {
+    const { rec } = await tab();
+    await rec.start();
+    const [encoder] = h.recorders;
+    const lesson = chrome(5);
+    encoder.piece = () => encoder.ondataavailable({ data: new Blob([lesson.pieces[encoder.n++] as BlobPart]) });
+    await wait(6000);
+    encoder.stop = () => ((encoder.state = 'inactive'), encoder.onstop());
+    await stop(rec);
+    expect(h.saved[0].name).toMatch(/\.mp4$/);
+    const file = new Uint8Array(await h.saved[0].blob.arrayBuffer());
+    const v = new DataView(file.buffer);
+    const mvhd = v.getUint32(0) + 16;
+    expect(v.getUint32(mvhd + 20)).toBe(1000);
+    expect(Math.abs(Number(v.getBigUint64(mvhd + 24)) - 5000)).toBeLessThan(100);
+    expect(h.toasts).toEqual([]);
+  });
+
+  it('where AAC works, the lesson and each voice are in it: what every player and every sound editor opens', async () => {
+    h.aac = true;
+    const { rec, peers } = await tab(true);
+    peers.value = [person('leo', 'Leo')];
+    await rec.start();
+    await wait(3000);
+    expect(h.recorders.map((r) => r.o.mimeType)).toEqual([
+      'video/mp4;codecs=avc1.640028,mp4a.40.2',
+      'audio/mp4;codecs=mp4a.40.2',
+      'audio/mp4;codecs=mp4a.40.2',
+    ]);
+    // (Windows' encoder knows these only)
+    for (const r of h.recorders) expect([96_000, 128_000, 160_000, 192_000]).toContain(r.o.audioBitsPerSecond);
+    await stop(rec);
+    expect(h.saved.map((f) => f.name.split('.').pop())).toEqual(['mp4', 'm4a', 'm4a']);
   });
 
   it('a file that has no sound in it: said at once, not found out at home', async () => {

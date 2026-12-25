@@ -250,8 +250,9 @@ async function bytesOf(c: HTMLCanvasElement, type: string, quality?: number): Pr
   return blob.arrayBuffer();
 }
 
-/** "Sonata.pdf" → "Sonata (annotated).pdf" (the word given translated) */
+/** "Sonata.pdf" → "Sonata (annotated).pdf" (the word given translated), also when it is written on again next week */
 export function annotatedName(name: string, word = 'annotated'): string {
   const base = name.replace(/\.[a-z0-9]+$/i, '');
-  return `${base} (${word}).pdf`;
+  const added = ` (${word})`;
+  return `${base.endsWith(added) ? base : base + added}.pdf`;
 }
