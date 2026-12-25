@@ -121,6 +121,11 @@ export class Pace extends EventTarget {
     return !this.got && this.sent > 0 && this.clock() - this.first > SAYS_SO_MS;
   }
 
+  /** Has all of it arrived there? (as far as they say it) */
+  get arrivedWhole(): boolean {
+    return this.silent || this.got >= this.sent;
+  }
+
   sending(bytes: number): void {
     this.sent += bytes;
     this.first ||= this.clock();

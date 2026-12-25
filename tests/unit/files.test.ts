@@ -217,6 +217,34 @@ describe('a file sent', () => {
     }
   });
 
+  it('their connection breaks while its last piece is on its way: nobody says that it arrived', async () => {
+    const ch = new Channel();
+    const { told, r } = other(ch);
+    // (all has left the browser; what they say to have is all but the end)
+    const { arrived } = sent([link(ch)], head(9000), new Blob([bytes(9000)]));
+    const get = ch.onsend;
+    let come = 0;
+    ch.onsend = (d) => {
+      if (typeof d !== 'string') come += d.byteLength;
+      if (come < 9000) get(d);
+    };
+    await vi.waitFor(() => expect(come).toBe(9000));
+    ch.readyState = 'closed';
+    ch.dispatchEvent(new Event('close'));
+    r.gone('clara');
+    expect(await arrived).toBe(0);
+    expect(told.at(-1)).toBe('end f1 incomplete');
+  });
+
+  it('to a page of a day ago, which does not say what it has: it is sent when all of it has left', async () => {
+    const ch = new Channel();
+    const { told } = other(ch);
+    const { arrived } = sent([link(ch)], head(9000), new Blob([bytes(9000)]));
+    ch.ongot = () => {};
+    expect(await arrived).toBe(1);
+    expect(told.at(-1)).toBe('end f1 whole');
+  });
+
   it('a link that closes (also by this side, without an event) ends it: not sent', async () => {
     const ch = new Channel();
     ch.slow = true;

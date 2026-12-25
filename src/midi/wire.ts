@@ -8,8 +8,9 @@
 //   • State snapshots: every second while keys or pedals are held (whatever is played meanwhile), and a few times
 //     after everything is released, further and further apart, the sender sends the full list of held notes and
 //     pedal positions. The receiver releases anything it still holds that the snapshot does not. Whatever is lost,
-//     a note hangs for about a second, or as long as the network is gone. A snapshot says how things stand, never
-//     that a note was played: a note it holds that was lost still sounds when a packet repeats it.
+//     a note hangs for about a second, or until the browser says that the network is gone (`PeerPlayback.stop`). A
+//     snapshot says how things stand, never that a note was played: a note it holds that was lost still sounds when a
+//     packet repeats it.
 //   • A note recovered too late (400 ms) is skipped rather than played out of time; releases always go through.
 //   • Timing: each events packet ends with the sender's clock (ms). The receiver learns the usual transit time
 //     (the median over the last packets) and plays each event at its own moment plus that transit plus the delay

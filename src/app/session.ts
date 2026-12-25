@@ -1297,6 +1297,9 @@ export class Session {
       this.parts.linkState(link, s);
       // (back after a break: what was released meanwhile never reached them, and nothing on this channel is sent again)
       if (s === 'connected') link.sendMidi(this.midi.helloPacket(), true);
+      // (out of reach: their voice is silent, and so is what their fingers and their foot held. Back, the pedal is as they
+      // have it; a key is heard again when it is struck)
+      else if (s === 'reconnecting' && current()) this.midi.peerGone(info.id);
     };
     link.onTrack = (slot, track) => {
       if (current()) this.onRemoteTrack(info.id, slot, track);

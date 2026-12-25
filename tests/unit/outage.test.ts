@@ -129,6 +129,30 @@ describe('the network of one of them is gone for a while', () => {
     expect(heard).toEqual([90, 91, 92, 93, 94, 95, 96, 97]);
   });
 
+  it('a chord held when their network goes is let go when they are out of reach; back, the pedal is down again', async () => {
+    const { ana, ben } = await lesson();
+    const played = () => {
+      const p = ben.session.midi['remote'].get(ana.session.selfId)!.played;
+      return { keys: p.held(0), pedal: p.pedals[0] };
+    };
+    ana.do((x) => {
+      x.midi.fromScreen([0xb0, 64, 127]);
+      for (const key of [48, 55, 64]) x.midi.fromScreen([0x90, key, 90]);
+    });
+    await pass(1500);
+    expect(played()).toEqual({ keys: [48, 55, 64], pedal: 127 });
+    ana.page.online = false;
+    // (their voice is gone at once; the browser says so after some seconds)
+    await pass(8000);
+    expect(played()).toEqual({ keys: [], pedal: 0 });
+    ana.page.online = true;
+    await pass(8000);
+    expect(played()).toEqual({ keys: [], pedal: 127 });
+    ana.do((x) => x.midi.fromScreen([0x90, 67, 90]));
+    await pass(500);
+    expect(played().keys).toEqual([67]);
+  });
+
   it('a long line drawn on the score meanwhile does not keep waiting once for each moment it grew', async () => {
     const { app, ana, ben } = await lesson();
     ana.do((x) => x.score.load(new File([new Uint8Array([1, 2, 3])], 'a.png', { type: 'image/png' })));

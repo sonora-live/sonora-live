@@ -371,7 +371,8 @@ A reliable channel would hold every later note back while a lost packet is resen
   a phrase is sent twice;
 - events carry sequence numbers: applied once, in order, duplicates and stale ones dropped;
 - while keys or pedals are held (and five more times after the last release, ever further apart), the sender sends a **snapshot** of held notes and pedal
-  positions; the receiver releases whatever it holds that the snapshot does not. Whatever is lost, a note cannot hang;
+  positions; the receiver releases whatever it holds that the snapshot does not. Whatever is lost, a note cannot hang, and
+  what someone held is let go when their connection breaks;
 - a note recovered more than 400 ms late is skipped rather than played out of time (its release always goes through);
 - only notes, the three piano pedals, pitch bend and all-notes-off are forwarded: a program change or volume message
   from one piano never changes the other one's sound;

@@ -245,7 +245,7 @@ export class MidiHub {
     return this.remote.get(id)?.delayMs ?? 0;
   }
 
-  /** Peer `id` left or turned MIDI off: release whatever it was holding. */
+  /** Peer `id` left, turned MIDI off or is out of reach: release whatever it was holding. */
   peerGone(id: string): void {
     this.remote.get(id)?.stop();
     // and what still rings by itself (under their pedal, or without dampers)

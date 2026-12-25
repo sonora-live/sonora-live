@@ -102,7 +102,7 @@ export class FileSender {
   }
 }
 
-/** One file to one person: true when all of it left. Never throws. */
+/** One file to one person: true when all of it is there (to a page of a day ago: when all of it left). Never throws. */
 async function push(
   link: FileLink,
   head: FileHead,
@@ -132,14 +132,14 @@ async function push(
         whole = wanted();
         if (!whole) break;
         const part = new Uint8Array(piece, off, Math.min(Math.floor(pace.chunk), most, piece.byteLength - off));
-        ch.send(part);
         pace.sending(part.byteLength);
+        ch.send(part);
         step(part.byteLength);
         off += part.byteLength;
       }
     }
     ch.send(JSON.stringify({ t: 'end', id: head.id }));
-    return whole && (await until(ch, () => ch.bufferedAmount === 0));
+    return whole && (await until(ch, () => ch.bufferedAmount === 0 && pace.arrivedWhole, pace));
   } catch {
     // the channel closed between two chunks
     return false;
