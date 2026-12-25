@@ -51,7 +51,9 @@ export function PeerSoundSheet() {
             sub={
               r?.midi.sending
                 ? r.sound === 'voice'
-                  ? t('Now: their piano reaches you as MIDI, their microphone carries their voice only.')
+                  ? t(
+                      'Now: their piano reaches you as MIDI, and their microphone is set for talking. Turn off if they also sing or play another instrument: long notes fade.',
+                    )
                   : t('Now: their piano reaches you as MIDI and through their microphone.')
                 : t('Their piano does not play through MIDI now.')
             }

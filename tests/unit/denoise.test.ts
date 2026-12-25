@@ -69,6 +69,23 @@ describe('steady noise reduction', () => {
     expect(Math.abs(db(rms(y, RATE * 8 + lag, RATE * 10), rms(x, RATE * 8, RATE * 10 - lag)))).toBeLessThan(0.5);
   });
 
+  it('a long note of a trumpet, a drum roll, an organ: as loud after ten seconds as at first', () => {
+    const n = RATE * 12;
+    // (all its harmonics, and the breath between them: as broad as a noise, and as steady)
+    const breath = noise(n, 0.012, 5);
+    const trumpet = Float32Array.from({ length: n }, (_, i) => {
+      let v = breath[i];
+      for (let k = 1; k < 26; k++) v += (0.1 / k ** 0.6) * Math.sin((2 * Math.PI * 233 * k * i) / RATE + k * k);
+      return v;
+    });
+    const roll = noise(n, 0.1, 9);
+    for (const [what, x] of Object.entries({ trumpet, roll })) {
+      const y = run(new ChannelDenoiser(), x);
+      const at = (s: number) => db(rms(y, RATE * s + DENOISE_DELAY, RATE * (s + 1)), rms(x, RATE * s, RATE * (s + 1)));
+      expect(at(10), what).toBeGreaterThan(-1.5);
+    }
+  });
+
   it('keeps a piano-like note over steady noise, and lowers the noise around it', () => {
     const n = RATE * 8;
     const hiss = noise(n, 0.005, 7);

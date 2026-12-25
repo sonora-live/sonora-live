@@ -674,7 +674,8 @@ export function ScoreView() {
                 if (isEnter(e) && !e.shiftKey) {
                   e.preventDefault();
                   hand.finish(doing.note.id);
-                } else if (e.key === 'Escape') hand.giveUp();
+                  // (in Japanese, Chinese and Korean it closes the list of words, and the note stays)
+                } else if (e.key === 'Escape' && !e.isComposing) hand.giveUp();
               }}
               onBlur={() => hand.finish(doing.note.id)}
               data-testid="score-text"

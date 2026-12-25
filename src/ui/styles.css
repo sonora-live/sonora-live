@@ -2649,20 +2649,30 @@ body:has(.lobby) .toasts:not(.bottom) {
   }
 }
 
-/* on a phone its button goes under the words: beside them it left them a column of a few letters */
-@media (max-width: 480px) {
-  .toast.asks {
-    flex-wrap: wrap;
-    row-gap: 6px;
+/* its button goes under the words: beside them it left them a column of a few letters */
+.toast.asks {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.toast.asks .grow {
+  flex-basis: calc(100% - 80px);
+}
+
+.toast.asks > .btn {
+  order: 1;
+  margin: 0 0 2px 41px;
+}
+
+/* (a few words, on more than a phone: there is room beside them) */
+@media (min-width: 481px) {
+  .toast.asks:not(:has(small)) {
+    flex-wrap: nowrap;
   }
 
-  .toast.asks .grow {
-    flex-basis: calc(100% - 80px);
-  }
-
-  .toast.asks > .btn {
-    order: 1;
-    margin: 0 0 2px 41px;
+  .toast.asks:not(:has(small)) > .btn {
+    order: 0;
+    margin: 0;
   }
 }
 

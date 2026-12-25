@@ -12,22 +12,37 @@ export interface Pitch {
 /** a studio interface at 88.2 or 96 kHz: half of its samples say as much of a pitch, for a quarter of the work */
 const FINE = 64_000;
 
-/** How many samples to listen to at a time: 85 ms, two periods and a little more of a bass's low E. */
+/** The tuner hears from the lowest string of a five-string bass (B0, 30.9 Hz; the A0 of a contrabassoon is lower still) to
+ * the top of a piccolo. */
+export const LOWEST = 27;
+export const HIGHEST = 4500;
+/** a dip is looked at so far on each side: its place, divided by this */
+const WIDE = 60;
+/** periods are measured together up to this many samples */
+const SEVERAL = 300;
+
+/** How many samples to listen to at a time: 85 ms, two periods and more of the lowest. */
 export const samplesAt = (rate: number): number => (rate > FINE ? 8192 : 4096);
 
-/** The pitch of `buf` (one channel at `rate` Hz), between `minHz` and `maxHz`, or null when there is none. */
-export function detectPitch(buf: Float32Array, rate: number, minHz = 50, maxHz = 2000, threshold = 0.12): Pitch | null {
+/** The pitch of `buf` (one channel at `rate` Hz), between `minHz` and `maxHz`, or null when there is none, or it is no
+ * louder than `least` (its root mean square). */
+export function detectPitch(
+  buf: Float32Array,
+  rate: number,
+  minHz = 50,
+  maxHz = 2000,
+  least = LOUD,
+  threshold = 0.12,
+): Pitch | null {
   if (rate > FINE) {
     const half = Float32Array.from({ length: buf.length >> 1 }, (_, i) => (buf[2 * i] + buf[2 * i + 1]) / 2);
-    return detectPitch(half, rate / 2, minHz, maxHz, threshold);
+    return detectPitch(half, rate / 2, minHz, maxHz, least, threshold);
   }
   const maxLag = Math.min(Math.floor(rate / minHz), Math.floor(buf.length / 2));
   const minLag = Math.max(2, Math.floor(rate / maxHz));
   if (maxLag <= minLag + 2) return null;
   // too quiet: nothing to tune
-  let energy = 0;
-  for (let i = 0; i < buf.length; i++) energy += buf[i] * buf[i];
-  if (Math.sqrt(energy / buf.length) < 0.004) return null;
+  if (rms(buf) < least) return null;
 
   const w = buf.length - maxLag;
   const d = new Float32Array(maxLag + 1);
@@ -47,26 +62,48 @@ export function detectPitch(buf: Float32Array, rate: number, minHz = 50, maxHz =
     running += d[lag];
     cmnd[lag] = running > 0 ? (d[lag] * lag) / running : 1;
   }
-  // the first dip under the threshold, followed to its bottom
-  let lag = -1;
-  for (let t = minLag; t <= maxLag; t++) {
-    if (cmnd[t] < threshold) {
-      while (t + 1 <= maxLag && cmnd[t + 1] < cmnd[t]) t++;
-      lag = t;
-      break;
+  // the lowest point of the first dip under the threshold (of all of it: a little noise makes many small dips on its way
+  // down, and the first of them is up to half a semitone too high on a bass)
+  let from = minLag;
+  while (from <= maxLag && !(depth(cmnd, from) < threshold)) from++;
+  if (from > maxLag) return null;
+  let lag = from;
+  for (let t = from; t <= maxLag && cmnd[t] < threshold; t++) if (cmnd[t] < cmnd[lag]) lag = t;
+  const wide = Math.max(1, Math.round(lag / WIDE));
+  let period = bottom(cmnd, lag, wide);
+  // (a high note's period is a dozen samples: several of them together are measured more finely)
+  const several = Math.floor(Math.min(SEVERAL, maxLag - 2) / period);
+  if (several > 1) period = bottom(cmnd, Math.round(several * period), wide) / several;
+  return { hz: rate / period, clarity: Math.max(0, Math.min(1, 1 - depth(cmnd, lag))) };
+}
+
+/** How low the curve is at `t`; at the bottom of a dip, between the samples (one of a high note is as narrow as two). */
+function depth(curve: Float32Array, t: number): number {
+  const [a, b, c] = [curve[t - 1], curve[t], curve[t + 1]];
+  return a > b && c >= b ? b - (a - c) ** 2 / (8 * (a - 2 * b + c)) : b;
+}
+
+/** Where the dip around `lag` has its bottom, between the samples: of the parabola nearest to it, `n` samples on each
+ * side. (The wide dip of a low note is looked at over many, or its noise would move it.) */
+function bottom(curve: Float32Array, lag: number, n: number): number {
+  let at = lag;
+  // (twice: around the lowest point, then around the bottom found)
+  for (let pass = 0; pass < 2; pass++) {
+    const mid = Math.max(n, Math.min(curve.length - 1 - n, Math.round(at)));
+    let [sum, slope, bend, x2, x4] = [0, 0, 0, 0, 0];
+    for (let i = -n; i <= n; i++) {
+      const y = curve[mid + i];
+      sum += y;
+      slope += i * y;
+      bend += i * i * y;
+      x2 += i * i;
+      x4 += i ** 4;
     }
+    const a = (bend - (x2 * sum) / (2 * n + 1)) / (x4 - (x2 * x2) / (2 * n + 1));
+    if (!(a > 0)) return at;
+    at = mid - Math.max(-n, Math.min(n, slope / x2 / (2 * a)));
   }
-  if (lag < 0) return null;
-  // parabolic interpolation around the dip
-  let period = lag;
-  if (lag > 1 && lag < maxLag) {
-    const a = cmnd[lag - 1];
-    const b = cmnd[lag];
-    const c = cmnd[lag + 1];
-    const den = a - 2 * b + c;
-    if (den !== 0) period = lag + (a - c) / (2 * den);
-  }
-  return { hz: rate / period, clarity: Math.max(0, Math.min(1, 1 - cmnd[lag])) };
+  return at;
 }
 
 /** The nearest note to `hz` for the reference `a4` (MIDI number), and how far off it is (cents, −50..50). */
@@ -77,6 +114,31 @@ export function nearestNote(hz: number, a4 = 440): { midi: number; cents: number
 }
 
 export type Reading = ReturnType<typeof nearestNote>;
+
+function rms(buf: Float32Array): number {
+  let energy = 0;
+  for (let i = 0; i < buf.length; i++) energy += buf[i] * buf[i];
+  return Math.sqrt(energy / buf.length);
+}
+
+/** a sound as loud as this may be a note, on any microphone (−48 dBFS); one softer than −62 dBFS is none */
+const LOUD = 0.004;
+const FAINT = 0.0008;
+
+/**
+ * How loud a note must be on this microphone, one moment after another: well above what is there while nobody plays. A
+ * guitar half a metre from a quiet microphone is no louder than the hum of another one, which must not be shown as a note.
+ */
+export class Hush {
+  /** the least that was heard; forgotten slowly (a note held for ten seconds is no silence) */
+  private least = Infinity;
+
+  hear(buf: Float32Array): number {
+    // (zeros at its beginning: the microphone has only started)
+    if (buf[0] || buf[1]) this.least = Math.min(rms(buf), this.least * 1.005);
+    return Math.max(FAINT, Math.min(LOUD, 4 * this.least));
+  }
+}
 
 /** as good as in tune (cents) */
 const IN_TUNE = 5;

@@ -6,7 +6,8 @@
 //     both sides (they reconstruct the signal exactly when nothing is changed). Delay: 384 samples, 8 ms.
 //   • Noise, per frequency: the lowest level of the last ~5 s (minimum statistics: the background is what is
 //     still there in the quietest moments), then smoothed across neighbouring frequencies with a median, so the
-//     narrow peaks of a note held for a long time are not mistaken for noise; steady noise is broad.
+//     narrow peaks of a note held for a long time are not mistaken for noise; steady noise is broad. And it is never
+//     louder than −30 dBFS: a trumpet's long note is broad as well, a drum roll and an organ do not pause for minutes.
 //   • Each frequency is lowered by its share of noise (a Wiener-like gain), never by more than 15 dB, the gain
 //     smoothed over time (quick to open, slower to close) so no "musical noise" chirps appear.
 
@@ -21,6 +22,8 @@ const BIAS = 1.8;
 /** how much more than the noise estimate is removed, and the most any frequency is lowered */
 const OVER = 1.6;
 const FLOOR = 0.18; // -15 dB
+/** the loudest background, all frequencies together: −30 dBFS, as the sum of a frame's spectrum */
+const LOUDEST = (0.001 * N * N) / 4;
 /** neighbouring frequencies for the median (each side) */
 const SPREAD = 8;
 /** frequencies whose noise is told in one frame: all of them before the next block is full (at the start: within 8) */
@@ -181,7 +184,8 @@ export class ChannelDenoiser {
       this.noise[this.next] = Math.min(this.raw[this.next], this.median(this.next));
   }
 
-  /** The lowest level of each frequency over the blocks kept, raised to what the noise is on average. */
+  /** The lowest level of each frequency over the blocks kept, raised to what the noise is on average; a background's at
+   * the most. */
   private lowest(): void {
     const { raw } = this;
     raw.set(this.kept ? this.mins[0] : this.blockMin);
@@ -189,7 +193,9 @@ export class ChannelDenoiser {
       const b = this.mins[i];
       for (let k = 0; k < BINS; k++) if (b[k] < raw[k]) raw[k] = b[k];
     }
-    for (let k = 0; k < BINS; k++) raw[k] *= BIAS;
+    let all = 0;
+    for (let k = 0; k < BINS; k++) all += raw[k] *= BIAS;
+    if (all > LOUDEST) for (let k = 0; k < BINS; k++) raw[k] *= LOUDEST / all;
     this.next = 0;
   }
 

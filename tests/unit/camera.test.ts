@@ -127,3 +127,16 @@ it('a shared tab’s sound is in a recording once: from the audio engine, or by 
   expect(twice).toEqual([false]);
   expect(ana.session.media.screenThroughEngine).toBe(true);
 });
+
+it('the whole screen shared with its sound: the others do not hear themselves come back, and music stays music', async () => {
+  const { ana } = await alone();
+  void ana.do((s) => s.media.shareScreen());
+  await pass(1000);
+  expect(ana.tab.screenAsked?.audio).toMatchObject({
+    restrictOwnAudio: true,
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+    channelCount: 2,
+  });
+});

@@ -1812,11 +1812,15 @@ export class Session {
             body:
               mode === 'voice'
                 ? t(
-                    'Your piano now reaches the others as MIDI, so your microphone carries your voice only. To send your piano’s sound through it too: MIDI panel, “Voice only on my microphone while I play through MIDI”.',
+                    'Your piano now reaches the others as MIDI, so your microphone is set for talking. If you also sing or play another instrument, long notes would fade.',
                   )
                 : t(
                     'Your playing no longer reaches the others as MIDI, so your microphone sends your instrument again.',
                   ),
+            // (for good: the switch in the MIDI panel and in the settings)
+            ...(mode === 'voice' && {
+              action: { label: t('Instrument and voice'), run: () => update({ sound: 'pure' }) },
+            }),
           });
         }
       }, wait);

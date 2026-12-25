@@ -1117,6 +1117,55 @@ test('the chat is opened and one types at once: a message, and no shortcuts', as
   await expect(p.getByTestId('chat')).toHaveCount(0);
 });
 
+test('a word being written in Japanese: Enter and Escape are for the word, in the chat and on the score', async ({
+  browser,
+}) => {
+  const p = await person(browser, 'Clara', 'teacher');
+  await enter(p);
+  /** the key as it comes while the list of words is open */
+  const press = (on: Locator, name: string) =>
+    on.evaluate((el, key) => {
+      el.dispatchEvent(new KeyboardEvent('keydown', { key, isComposing: true, bubbles: true, cancelable: true }));
+    }, name);
+  const box = p.getByRole('textbox', { name: 'Message' });
+  await box.fill('もういちど');
+  await press(box, 'Enter');
+  await press(box, 'Escape');
+  await expect(box).toHaveValue('もういちど');
+  await expect(box).toBeFocused();
+  await box.press('Enter');
+  await expect(box).toHaveValue('');
+
+  await openScore(p);
+  await p.getByRole('button', { name: 'Text' }).click();
+  await p.locator('.score-page-box').click({ position: { x: 100, y: 100 } });
+  const note = p.getByTestId('score-text');
+  await note.fill('ゆっくり');
+  await press(note, 'Enter');
+  await press(note, 'Escape');
+  await expect(note).toHaveValue('ゆっくり');
+  await note.press('Escape');
+  await expect(note).toHaveCount(0);
+});
+
+test('a very long lesson: the chat stays at its last message, also once the first ones make room', async ({
+  browser,
+}) => {
+  const p = await person(browser, 'Clara', 'teacher');
+  await enter(p);
+  const box = p.getByRole('textbox', { name: 'Message' });
+  // (the app keeps 500)
+  await p.evaluate(() => {
+    const { chat } = (window as unknown as { sonora: { chat: { system(text: string): void } } }).sonora;
+    for (let i = 0; i < 499; i++) chat.system(`Bar ${i}`);
+  });
+  for (const word of ['one', 'two', 'three', 'four']) {
+    await box.fill(`Message ${word}`);
+    await box.press('Enter');
+    await expect(p.getByTestId('chat').getByText(`Message ${word}`)).toBeInViewport();
+  }
+});
+
 test('a file dropped anywhere on the lesson is shared, and the lesson stays; words pasted with their picture are words', async ({
   browser,
 }) => {

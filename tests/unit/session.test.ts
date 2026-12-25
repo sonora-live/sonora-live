@@ -611,6 +611,26 @@ describe('the settings of someone’s sound', () => {
     expect(ben.session.media.modeAsked).toBe('pure');
   });
 
+  it('someone sings at their digital piano: one tap, and the microphone is for music again', async () => {
+    const app = new App();
+    const { ben } = await pair(app);
+    const { toasts } = await ben.page.run(() => import('../../src/app/notify.ts'));
+    const { media } = ben.session;
+    const choice = { wanted: 'port:FP', others: [] };
+    const piano = { kind: 'port', key: 'port:FP', name: 'FP-30X', input: {}, output: { send() {} }, choice };
+    ben.do((s) => (s.midi.devices.selected.value = piano as never));
+    await pass(3000);
+    expect(media.modeAsked).toBe('voice');
+    const said = toasts.peek().find((x) => x.title === 'Microphone: voice only')!;
+    expect(said.action?.label).toBe('Instrument and voice');
+    ben.do(() => said.action!.run());
+    await pass(3000);
+    expect(media.modeAsked).toBe('pure');
+    expect(ben.settings.peek().sound).toBe('pure');
+    // (the piano goes out as MIDI all the same)
+    expect(ben.session.midiCarriesInstrument.peek()).toBe(true);
+  });
+
   it('“voice only” and back, pressed by the teacher: as the student had it', async () => {
     const app = new App();
     const ana = await app.enter('Ana');

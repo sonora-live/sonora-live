@@ -57,6 +57,33 @@ describe('a sound on one side only', () => {
     expect(hears(s, 12_500, 60_000, speaks(-25, -75), () => -22)).toBe(true);
   });
 
+  it('a singer whose microphone hears the guitar too: in the middle for every song after the second talk', () => {
+    const s = new Sides();
+    const talks = (from: number) => hears(s, from, 5000, speaks(-26, -75), speaks(-66, -80));
+    // (the guitar is 9 dB softer in the microphone than in its own input: on both sides, for the whole song)
+    const song = (from: number) =>
+      hears(
+        s,
+        from,
+        60_000,
+        () => -31,
+        () => -22,
+      );
+    hears(
+      s,
+      0,
+      500,
+      () => -75,
+      () => -80,
+    );
+    expect(talks(500)).toBe(true);
+    song(5500);
+    expect(talks(65_500)).toBe(true);
+    expect(song(70_500)).toBe(true);
+    expect(talks(130_500)).toBe(true);
+    expect(song(135_500)).toBe(true);
+  });
+
   it('nobody speaks or plays: nothing is known', () => {
     const s = new Sides();
     expect(

@@ -101,7 +101,9 @@ us and once for what sounds here ([`playback.ts`](../src/midi/playback.ts) says 
 ## The screen
 
 What is open is three values in [`src/ui/state.ts`](../src/ui/state.ts): `sheet`, `menu` and `panel`, each null or the
-one thing that is open. `closeAll()` when the lesson is left. The panel is derived from what was asked for (`asked`): a tab
+one thing that is open. `closeAll()` when the lesson is left. What lies on top of one of them and is closed first (the
+emoji, the pen's colours) is `onTop`: how to close it, or null. Android's Back closes one of the four at a time, in that
+order from the top: [`back.ts`](../src/ui/back.ts). The panel is derived from what was asked for (`asked`): a tab
 or null by hand (writing in the chat counts), or `beside`, the chat that is open from the start and away while the screen
 is too narrow to have it beside the lesson. The track and the metronome are each `null` (shown while in use, by itself),
 `true` or `false` (opened or closed by hand): [`Music.tsx`](../src/ui/Music.tsx), `shown`. The rest of the music strip is

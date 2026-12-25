@@ -48,12 +48,18 @@ vi.mock('../../src/app/platform.ts', () => ({ isMobile: true, browser: 'chrome' 
 
 it('on a phone, which loads one recording of each key: the harder it is struck, the louder, and as loud as meant', async () => {
   vi.useFakeTimers();
-  vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
+  const fetched = new Set<string>();
+  vi.stubGlobal('fetch', async (url: string) => {
+    fetched.add(String(url).replace(/[^/]*$/, ''));
+    return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
+  });
   const { Piano, velocityGain } = await import('../../src/midi/piano.ts');
   const p = new Piano();
   void p.load(true);
   await vi.advanceTimersByTimeAsync(60_000);
   expect(p.ready.value).toBe(true);
+  // (all four would fill a phone's memory, and the page would be closed)
+  expect([...fetched]).toHaveLength(1);
   for (let vel = 1; vel <= 127; vel++) {
     struck.length = 0;
     p.noteOn(60, vel, 'teacher');

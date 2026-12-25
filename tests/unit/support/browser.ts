@@ -184,6 +184,8 @@ export class Tab {
   userAgent = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0.0.0';
   /** the whole screen is shared, whose sound the browser goes on playing itself (a tab otherwise, and it does not) */
   sharesAll = false;
+  /** what was asked of the browser when a screen was shared last */
+  screenAsked: DisplayMediaStreamOptions | null = null;
   /** its AudioContext, for a test that needs one (audio.ts) */
   AudioContext: typeof FakeContext | undefined;
   /** cookies are blocked for the site: a page may keep nothing, nor speak with its other tabs (Firefox) */
@@ -272,11 +274,13 @@ export class Tab {
         }
         return new Stream(given);
       },
-      getDisplayMedia: async () =>
-        new Stream([
+      getDisplayMedia: async (want: DisplayMediaStreamOptions) => {
+        tab.screenAsked = want;
+        return new Stream([
           new Track('video', 'screen', {}, tab),
           new Track('audio', 'screen', { suppressLocalAudioPlayback: !tab.sharesAll } as MediaTrackSettings, tab),
-        ]),
+        ]);
+      },
     });
     this.media = media;
     const wakeLock = {

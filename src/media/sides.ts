@@ -4,9 +4,11 @@
 // for a voice in input 1 and a guitar in input 2, which are not the two sides of anything.
 //
 //   both ──(1.5 s of sound, all of it on one side)──► one ──(10 s of sound, all of it on both)──► both
+//                                                      └── (found a second time) stays, for this microphone
 //
 // A true stereo sound (a digital piano, a pair of microphones) is never on one side alone for long; two separate
-// sources never sound together for ten seconds without a gap.
+// sources hardly ever sound together for ten seconds without a gap. (The singer's microphone hears the guitar as well: a
+// whole song does. When they speak after it, that was the second time, and the next song stays in the middle.)
 
 /** the other side is this much softer (15 dB, as energy): the ear hears it on one side only */
 const APART = 32;
@@ -26,6 +28,8 @@ export class Sides {
   /** what was heard last, and for how long without the contrary (ms of sound) */
   private run = { one: false, ms: 0 };
   private at = 0;
+  /** how often it was found to be on one side */
+  private times = 0;
 
   /** A moment of both sides, as energies (mean of the squares), at `now` (ms). */
   hear(left: number, right: number, now: number): boolean {
@@ -42,7 +46,8 @@ export class Sides {
     const one = Math.min(l, r) * APART < loud;
     if (one !== this.run.one) this.run = { one, ms: 0 };
     this.run.ms += passed;
-    if (one !== this.one && this.run.ms >= (one ? ONE_MS : BOTH_MS)) this.one = one;
-    return this.one;
+    if (one === this.one || this.run.ms < (one ? ONE_MS : BOTH_MS) || this.times > 1) return this.one;
+    if (one) this.times++;
+    return (this.one = one);
   }
 }

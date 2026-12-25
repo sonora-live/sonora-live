@@ -24,8 +24,11 @@ import { t } from '../app/i18n.ts';
 import { MAX_BPM, MIN_BPM, tapTempo, type MetronomeSetup } from '../media/metronome-core.ts';
 import {
   detectPitch,
+  HIGHEST,
+  Hush,
   inTune,
   LISTEN_EVERY_MS,
+  LOWEST,
   nearestNote,
   SaidNote,
   samplesAt,
@@ -425,6 +428,7 @@ function listenTo(track: MediaStreamTrack, tell: (hz: number | null) => void): (
   src.connect(an);
   const buf = new Float32Array(an.fftSize);
   const steady = new Steady();
+  const hush = new Hush();
   let frame = 0;
   let last = -Infinity;
   const loop = (now: number) => {
@@ -432,7 +436,7 @@ function listenTo(track: MediaStreamTrack, tell: (hz: number | null) => void): (
     if (now - last < LISTEN_EVERY_MS) return;
     last = now;
     an.getFloatTimeDomainData(buf);
-    tell(steady.hear(detectPitch(buf, ctx.sampleRate, 40, 2100), now));
+    tell(steady.hear(detectPitch(buf, ctx.sampleRate, LOWEST, HIGHEST, hush.hear(buf)), now));
   };
   loop(performance.now());
   return () => {

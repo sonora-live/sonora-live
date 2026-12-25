@@ -26,7 +26,8 @@
 // them, but they are not handed the chat.
 //
 // Our own tablet, or a second tab, is in the room all afternoon as we are, and keeps no lesson going: it is not somebody
-// else. What tells it from a student who has our name (Maria is taught by Maria) is that it is on our network.
+// else. What tells it from a student who has our name (Maria is taught by Maria) is that it is on our network. (Our phone
+// on mobile data is not: that is somebody else, with whom the lesson goes on from one student to the next, chat and all.)
 //
 // Whoever is out of reach just then, as the one before is who shut the laptop a moment ago, does not keep ours `on`: should
 // they come back, it is the same one still, unless somebody else came meanwhile.

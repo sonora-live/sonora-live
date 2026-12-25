@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectPitch, nearestNote, SaidNote, samplesAt, Steady } from '../../src/media/pitch.ts';
+import { detectPitch, HIGHEST, Hush, LOWEST, nearestNote, SaidNote, samplesAt, Steady } from '../../src/media/pitch.ts';
 
 const rate = 48000;
 /** A tone with harmonics (like an instrument), `n` samples. */
@@ -24,9 +24,54 @@ describe('pitch detection', () => {
     });
   }
 
-  it.each([44_100, 48_000, 88_200, 96_000])('a bass through an interface at %i Hz: from its low E up', (at) => {
-    for (const hz of [41.2, 43.65, 46.25, 55, 440, 1760]) {
-      const p = detectPitch(tone(hz, samplesAt(at), [1, 0.6, 0.4, 0.25], at), at, 40, 2100);
+  const off = (hz: number, is: number) => 1200 * Math.log2(hz / is);
+  let seed = 1;
+  const hiss = (loud: number) => (((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1) * loud;
+
+  it('low strings that die away in the noise of a room are not shown sharp', () => {
+    for (const hz of [30.87, 41.2, 55, 73.42, 82.41, 98, 110]) {
+      const read = Array.from({ length: 12 }, () => {
+        // (a string's low note is soft in a small microphone, its harmonics are not)
+        const x = tone(hz, 4096, [0.5, 1, 0.7, 0.5, 0.4, 0.3, 0.2]).map((v) => v * 0.05 + hiss(0.0035));
+        return off(detectPitch(x, rate, LOWEST, HIGHEST)!.hz, hz);
+      });
+      expect(Math.max(...read.map(Math.abs)), `${hz} Hz: ${read.map(Math.round)}`).toBeLessThan(9);
+      expect(Math.abs(read.reduce((a, b) => a + b) / read.length), `${hz} Hz, on average`).toBeLessThan(3);
+    }
+  });
+
+  it('a piccolo, the top of a violin and of a piano: not an octave too low', () => {
+    for (const hz of [2349.3, 2637, 3136, 3729.3, 4186])
+      for (const sound of [[1], [1, 0.4, 0.2]])
+        for (const at of [44_100, 48_000, 96_000]) {
+          const p = detectPitch(tone(hz, samplesAt(at), sound, at), at, LOWEST, HIGHEST);
+          expect(p, `${hz} Hz at ${at}`).not.toBeNull();
+          expect(Math.abs(off(p!.hz, hz)), `${hz} Hz at ${at}`).toBeLessThan(4);
+        }
+  });
+
+  it('a guitar far from a quiet microphone is heard; the hum of another one is no note', () => {
+    const note = tone(196, 4096).map((v) => v * 0.005 + hiss(0.0003));
+    const silence = tone(196, 4096).map(() => hiss(0.0003));
+    const hum = (loud: number) => tone(50, 4096, [1, 0.5, 0.8]).map((v) => v * loud + hiss(0.0003));
+    const quiet = new Hush();
+    for (let i = 0; i < 10; i++) expect(detectPitch(silence, rate, LOWEST, HIGHEST, quiet.hear(silence))).toBeNull();
+    expect(Math.abs(off(detectPitch(note, rate, LOWEST, HIGHEST, quiet.hear(note))!.hz, 196))).toBeLessThan(5);
+    // (a note held for ten seconds stays)
+    for (let i = 0; i < 120; i++) quiet.hear(note);
+    expect(detectPitch(note, rate, LOWEST, HIGHEST, quiet.hear(note))).not.toBeNull();
+    const humming = new Hush();
+    for (let i = 0; i < 100; i++) {
+      const x = hum(0.003 + 0.002 * (i % 2));
+      // (the first moments of a microphone: nothing yet, then a part of what is listened to)
+      if (i < 2) x.fill(0, 0, i ? 3500 : 4096);
+      expect(detectPitch(x, rate, LOWEST, HIGHEST, humming.hear(x)), `after ${i}`).toBeNull();
+    }
+  });
+
+  it.each([44_100, 48_000, 88_200, 96_000])('a bass of five strings through an interface at %i Hz', (at) => {
+    for (const hz of [30.87, 32.7, 36.71, 41.2, 43.65, 46.25, 55, 440, 1760]) {
+      const p = detectPitch(tone(hz, samplesAt(at), [1, 0.6, 0.4, 0.25], at), at, LOWEST, HIGHEST);
       expect(p, `${hz} Hz`).not.toBeNull();
       expect(Math.abs(1200 * Math.log2(p!.hz / hz)), `${hz} Hz`).toBeLessThan(3);
     }

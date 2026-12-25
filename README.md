@@ -93,9 +93,10 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
   instrument and voices kept as they are, unlike speech noise suppression; 8 ms) cleans what you hear only. Observers
   can only change what they hear.
 - **Voice only while MIDI plays**: while your piano reaches the others as MIDI, your microphone switches to speech
-  processing, so talking stays clear and the piano is not sent twice; it switches back by itself. One switch keeps
-  your piano in the microphone too (*Settings → Sound*, or the MIDI panel). It only ever applies on the side whose
-  instrument plays through MIDI.
+  processing, so talking stays clear and the piano is not sent twice; it switches back by itself. That is for talking:
+  a long note, sung or played on another instrument, fades in it. If you sing at your digital piano, turn the switch
+  off (*Settings → Sound*, or the MIDI panel); the piano's sound is then in the microphone too. It only ever applies on
+  the side whose instrument plays through MIDI.
 - **Backing tracks** (the *Track* button): load an MP3, WAV or FLAC file and it reaches everyone once, then plays on
   each side from the original file, never through the microphone or the codec. Play, pause, position, speed (pitch
   kept), key (in semitones) and a repeated passage are shared; the volume is each person's own. Speed and key are
@@ -261,7 +262,8 @@ depends on what the browser allows:
 - **Point a second camera at the keys**: a webcam above the keyboard, or a phone, both in *Settings → Video* (*A phone
   as a camera*: it sends its picture only, so it cannot howl, and takes no place in the room).
 - **Teaching on a digital piano?** Connect it on both sides: you play to each other's instruments, and the microphones
-  switch to voice only so you can talk over the music (one switch in the MIDI panel keeps the piano in the microphone).
+  switch to voice only so you can talk over the music. If you also sing, or play another instrument, turn that off (one
+  switch in the MIDI panel): speech processing lets long notes fade.
 - **Microphone too loud?** If the meter says *Too loud* on forte passages, lower the input level in the system's sound
   settings: with automatic gain off, nothing does it for you.
 
@@ -394,7 +396,9 @@ slightly more while the sustain pedal lets the strings ring.
   room code**; the brokers see neither the code nor the content.
 - Chat messages and files live in the tabs of the people in the lesson and disappear when they leave. Whoever joins a
   lesson that is going on can read what was written in it so far; the next student, in a room the teacher stays in, sees
-  nothing of the one before. Preferences (your name, devices, settings) stay in your browser's local storage.
+  nothing of the one before. (A second device of the teacher's that stays in the room must be on the same network for
+  that; on another one, such as a phone on mobile data, it counts as somebody who is still in the lesson.) Preferences
+  (your name, devices, settings) stay in your browser's local storage.
 - If a TURN relay is configured (only used when no direct path exists), it relays encrypted packets it cannot read.
 
 ## Run it yourself

@@ -8,7 +8,9 @@
 //           was asked for (`asked`): the same, by hand; or 'beside', the chat that is open from the start where the
 //           settings say so and there is room for it beside the lesson. That one is away while the screen is too narrow
 //           (a tablet turned upright), where it would cover the lesson.
+//   onTop   null ⇄ how the small window over all of these is closed (the emoji, the ink colours): it is its own.
 //
+// Back on Android closes one of them at a time, whatever is on top first: onTop, menu, sheet, panel (back.ts).
 // Leaving the lesson closes all of it (closeAll).
 
 import { computed, effect, signal, type ReadonlySignal } from '@preact/signals';

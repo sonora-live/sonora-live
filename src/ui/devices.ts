@@ -66,11 +66,11 @@ export function problemText(p: MediaProblem, what: 'camera' | 'microphone'): str
 export function voiceOnlyHint(): string {
   if (!session.midiCarriesInstrument.value)
     return t(
-      'When your piano reaches the others as MIDI, your microphone is tuned for speech. Turn off to keep sending your piano’s sound through the microphone too.',
+      'When your piano reaches the others as MIDI, your microphone is set for talking. Turn off if you also sing or play another instrument (long notes would fade), or to send your piano’s sound through the microphone too.',
     );
   return session.soundMode.value === 'voice'
     ? t(
-        'Now: your piano reaches the others as MIDI, so your microphone carries your voice only. Turn off to also send your piano’s sound through the microphone.',
+        'Now: your piano reaches the others as MIDI, so your microphone is set for talking. Turn off if you also sing or play another instrument (long notes fade), or to send your piano’s sound through the microphone too.',
       )
     : t('Now: your piano reaches the others as MIDI and through your microphone.');
 }

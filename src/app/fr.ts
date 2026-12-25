@@ -370,8 +370,8 @@ export const FR: Record<string, string> = spaced({
   'You can change it back in the Sound tab.': 'Vous pouvez revenir en arrière dans l’onglet Son.',
   muted: 'micro coupé',
   headphones: 'casque',
-  'While the piano plays through MIDI, the microphone carries the voice only (the piano is not heard twice).':
-    'Quand le piano passe en MIDI, le micro ne transmet que la voix (le piano n’est pas entendu deux fois).',
+  'While the piano plays through MIDI, the microphone is set for talking (the piano is not heard twice). Turn off to also sing or play another instrument: long notes would fade.':
+    'Quand le piano passe en MIDI, le micro est réglé pour parler (le piano n’est pas entendu deux fois). Désactivez pour chanter ou jouer aussi d’un autre instrument : les notes longues s’éteindraient.',
   'Music-safe': 'Préserve la musique',
   'Brings a quiet microphone up slowly, from the loudest moments, and keeps a forte from clipping: a crescendo stays a crescendo.':
     'Remonte doucement un micro trop faible, d’après les moments les plus forts, et empêche un forte de saturer : un crescendo reste un crescendo.',
@@ -402,8 +402,8 @@ export const FR: Record<string, string> = spaced({
   'the browser’s': 'celle du navigateur',
   'Microphone: voice only': 'Micro : voix seulement',
   'Microphone: instrument and voice': 'Micro : instrument et voix',
-  'Your piano now reaches the others as MIDI, so your microphone carries your voice only. To send your piano’s sound through it too: MIDI panel, “Voice only on my microphone while I play through MIDI”.':
-    'Votre piano arrive maintenant aux autres en MIDI : votre micro ne transmet plus que votre voix. Pour y faire aussi passer le son de votre piano : panneau MIDI, « Voix seulement sur mon micro quand je joue en MIDI ».',
+  'Your piano now reaches the others as MIDI, so your microphone is set for talking. If you also sing or play another instrument, long notes would fade.':
+    'Votre piano arrive maintenant aux autres en MIDI : votre micro est donc réglé pour parler. Si vous chantez ou jouez aussi d’un autre instrument, les notes longues s’éteindraient.',
   '{name} set your microphone to voice only': '{name} a réglé votre micro sur voix seulement',
   '{name} set your microphone to voice only while your piano plays through MIDI':
     '{name} a réglé votre micro sur voix seulement quand votre piano passe en MIDI',
@@ -420,8 +420,8 @@ export const FR: Record<string, string> = spaced({
   'Instrument and voice': 'Instrument et voix',
   'Voice only': 'Voix seulement',
   'Voice only while their piano plays through MIDI': 'Voix seulement quand son piano passe en MIDI',
-  'Now: their piano reaches you as MIDI, their microphone carries their voice only.':
-    'Actuellement : son piano vous arrive en MIDI, son micro ne transmet que sa voix.',
+  'Now: their piano reaches you as MIDI, and their microphone is set for talking. Turn off if they also sing or play another instrument: long notes fade.':
+    'Actuellement : son piano vous arrive en MIDI, et son micro est réglé pour parler. Désactivez si cette personne chante ou joue aussi d’un autre instrument : les notes longues s’éteignent.',
   'Now: their piano reaches you as MIDI and through their microphone.':
     'Actuellement : son piano vous arrive en MIDI et par son micro.',
   'Their piano does not play through MIDI now.': 'Son piano ne passe pas en MIDI en ce moment.',
@@ -442,12 +442,12 @@ export const FR: Record<string, string> = spaced({
   'What the others hear from you. They can change it too, since they hear it.':
     'Ce que les autres entendent de vous. Ils peuvent le changer aussi, puisque ce sont eux qui l’entendent.',
   'Voice only while my piano plays through MIDI': 'Voix seulement quand mon piano passe en MIDI',
-  'Now: your piano reaches the others as MIDI, so your microphone carries your voice only. Turn off to also send your piano’s sound through the microphone.':
-    'Actuellement : votre piano arrive aux autres en MIDI, votre micro ne transmet que votre voix. Désactivez pour faire aussi passer le son de votre piano par le micro.',
+  'Now: your piano reaches the others as MIDI, so your microphone is set for talking. Turn off if you also sing or play another instrument (long notes fade), or to send your piano’s sound through the microphone too.':
+    'Actuellement : votre piano arrive aux autres en MIDI, votre micro est donc réglé pour parler. Désactivez si vous chantez ou jouez aussi d’un autre instrument (les notes longues s’éteignent), ou pour faire aussi passer le son de votre piano par le micro.',
   'Now: your piano reaches the others as MIDI and through your microphone.':
     'Actuellement : votre piano arrive aux autres en MIDI et par votre micro.',
-  'When your piano reaches the others as MIDI, your microphone is tuned for speech. Turn off to keep sending your piano’s sound through the microphone too.':
-    'Quand votre piano arrive aux autres en MIDI, votre micro est réglé pour la parole. Désactivez pour continuer à faire passer le son de votre piano par le micro.',
+  'When your piano reaches the others as MIDI, your microphone is set for talking. Turn off if you also sing or play another instrument (long notes would fade), or to send your piano’s sound through the microphone too.':
+    'Quand votre piano arrive aux autres en MIDI, votre micro est réglé pour parler. Désactivez si vous chantez ou jouez aussi d’un autre instrument (les notes longues s’éteindraient), ou pour faire aussi passer le son de votre piano par le micro.',
   'Background noise': 'Bruit de fond',
   'Whoever hears it removes it: tap the sound label on someone’s picture to clean the steady noise (hiss, a fan) from what you hear from them.':
     'C’est celui qui l’entend qui le retire : touchez l’étiquette du son sur l’image de quelqu’un pour retirer le bruit constant (souffle, ventilateur) de ce que vous entendez de lui.',

@@ -237,7 +237,7 @@ function Card({ peer }: { peer: PeerView | null }) {
         <Row
           label={t('Voice only during MIDI')}
           tip={t(
-            'While the piano plays through MIDI, the microphone carries the voice only (the piano is not heard twice).',
+            'While the piano plays through MIDI, the microphone is set for talking (the piano is not heard twice). Turn off to also sing or play another instrument: long notes would fade.',
           )}
         >
           <Switch
