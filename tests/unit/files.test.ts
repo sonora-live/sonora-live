@@ -58,8 +58,9 @@ class FarChannel extends Channel {
   }
 }
 
-const link = (ch: Channel, id = 'leo'): FileLink => ({
+const link = (ch: Channel, id = 'leo', tells = true): FileLink => ({
   id,
+  tells,
   file: ch as unknown as RTCDataChannel,
   pc: { sctp: { maxMessageSize: 262144 } },
 });
@@ -144,9 +145,12 @@ describe('a file sent', () => {
     const [ada, leo] = [new Channel(), new Channel()];
     const { blob } = other(ada);
     leo.readyState = 'closed';
+    const s = new FileSender();
+    const toAda = link(ada, 'ada');
+    ada.ongot = (id, n) => s.got(toAda.file, id, n);
     const got = new Promise<[number, number[]]>((r) =>
-      new FileSender().send(
-        [link(leo, 'leo'), link(ada, 'ada')],
+      s.send(
+        [link(leo, 'leo'), toAda],
         head(9),
         new Blob([bytes(9)]),
         () => {},
@@ -239,11 +243,35 @@ describe('a file sent', () => {
   it('to a page of a day ago, which does not say what it has: it is sent when all of it has left', async () => {
     const ch = new Channel();
     const { told } = other(ch);
-    const { arrived } = sent([link(ch)], head(9000), new Blob([bytes(9000)]));
+    const { arrived } = sent([link(ch, 'leo', false)], head(9000), new Blob([bytes(9000)]));
     ch.ongot = () => {};
     expect(await arrived).toBe(1);
     expect(told.at(-1)).toBe('end f1 whole');
   });
+
+  it.each([3000, 300_000])(
+    'their page is gone, which nobody knows yet (%i bytes): not said to be sent',
+    async (size) => {
+      vi.useFakeTimers();
+      try {
+        const ch = new Channel();
+        let left = 0;
+        ch.onsend = (d) => void (typeof d !== 'string' && (left += d.byteLength));
+        const { arrived } = sent([link(ch)], head(size), new Blob([bytes(size)]));
+        let had: number | undefined;
+        void arrived.then((n) => (had = n));
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(had).toBeUndefined();
+        // (nor is all of it given to the browser, to go at once if they are back)
+        expect(left).toBeLessThanOrEqual(4096);
+        ch.readyState = 'closed';
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(had).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it('a link that closes (also by this side, without an event) ends it: not sent', async () => {
     const ch = new Channel();

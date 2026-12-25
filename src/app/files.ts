@@ -39,6 +39,8 @@ export interface FileLink {
   readonly id: string;
   readonly file: RTCDataChannel;
   readonly pc: { readonly sctp: { readonly maxMessageSize: number } | null };
+  /** theirs is a page that says what has come of a file */
+  readonly tells: boolean;
 }
 
 /** read from the file at once (many small reads are slow) */
@@ -87,7 +89,7 @@ export class FileSender {
     const jobs = links.map((l) => {
       const before = this.queues.get(l.file) ?? Promise.resolve();
       const job = before.then(() => {
-        const pace = new Pace();
+        const pace = new Pace(undefined, () => l.tells);
         this.paces.set(l.file, { id: head.id, pace });
         return push(l, head, blob, pace, () => wanted, step);
       });

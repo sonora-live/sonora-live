@@ -8,7 +8,7 @@
 //
 // The other side says how much has arrived ("got"), at every chunk. How much later than usual it says so is the queue.
 // (The same idea as LEDBAT, RFC 6817, which downloads in the background use.) A page of a day ago says nothing: its
-// file goes as it always did.
+// file goes as it always did. (Of a newer one that says nothing, nothing has arrived: their page or their network is gone.)
 //
 // Not all that is late has waited in a queue of ours. On mobile data, or a busy Wi-Fi, each packet takes longer by
 // something else, 10 or 30 ms. By its quickest answers such a way looked empty and by all others full, and a file crept
@@ -38,7 +38,7 @@ const LARGE_FROM = 128 * KB;
 const LONGER_MS = 20;
 const WINDOW_LEAST = 4 * KB;
 const WINDOW_MOST = 4 * KB * KB;
-/** a page that says what arrives has said so by then */
+/** a page that says what arrives has said so by then (as long as nothing else tells which it is) */
 const SAYS_SO_MS = 2000;
 /** a round has as many answers at least, in the first steps and later, and takes as long then (what makes one packet late
  * makes the next one late as well) */
@@ -95,7 +95,11 @@ export class Pace extends EventTarget {
    * least of what remained */
   private seen: { window: number; queue: number; vain: number; rest: number } | null = null;
 
-  constructor(private readonly clock: () => number = () => performance.now()) {
+  /** `tells`: theirs is known to be a page that says what has come */
+  constructor(
+    private readonly clock: () => number = () => performance.now(),
+    private readonly tells: () => boolean = () => false,
+  ) {
     super();
   }
 
@@ -118,7 +122,7 @@ export class Pace extends EventTarget {
 
   /** a page of a day ago: it does not say what has come */
   private get silent(): boolean {
-    return !this.got && this.sent > 0 && this.clock() - this.first > SAYS_SO_MS;
+    return !this.got && this.sent > 0 && this.clock() - this.first > SAYS_SO_MS && !this.tells();
   }
 
   /** Has all of it arrived there? (as far as they say it) */

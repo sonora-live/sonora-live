@@ -211,6 +211,9 @@ export class PeerLink {
   /** the last round trips on the path in use */
   private trips = { path: '', ms: [] as number[], same: true, since: -Infinity };
   private readonly heldUp = new HeldUp();
+  /** Theirs is a page since the 25th of December 2026: its messages say when they were sent, and it says how much of a file
+   * has come (src/app/files.ts). */
+  tells = false;
   /** the bytes given to the MIDI channel, how many of them have left, and when that was last seen to change */
   private notes = { given: 0, left: 0, at: 0 };
   /** between which addresses it goes (`wayOf`) */
@@ -334,6 +337,7 @@ export class PeerLink {
         const msg = JSON.parse(String(e.data));
         if (!msg || typeof msg !== 'object') return;
         // (what it says of a moment is that much older: `sentAgo` in src/app/sync.ts)
+        this.tells ||= Number.isFinite(msg.sent);
         msg.heldUp = Number.isFinite(msg.sent) ? this.heldUp.of(msg.sent, Date.now()) : 0;
         this.onControl(msg);
       } catch {

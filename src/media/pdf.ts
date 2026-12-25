@@ -40,8 +40,9 @@ export async function openScore(blob: Blob, name: string): Promise<ScoreDoc> {
 /** pdf.js draws a page in steps of 15 ms, each at a frame of the screen. In the background there are none: the page the
  * student turned to while the teacher looked at another tab was not drawn, and was missing from the recording. There the
  * next step comes as soon as whatever else waits is done. (pdf.js has no setting for it: it asks `window` for the frame,
- * within this call.) */
-function drawnInBackgroundToo(goOn: () => void): void {
+ * within this call.) `over`: the page is drawn, or given up half way for the next one, and pdf.js takes the frame back.
+ * Whatever still waited would keep the page and its picture. */
+function drawnInBackgroundToo(goOn: () => void, over: AbortSignal): void {
   const { requestAnimationFrame } = window;
   window.requestAnimationFrame = (step) => {
     let done = false;
@@ -61,7 +62,7 @@ function drawnInBackgroundToo(goOn: () => void): void {
       port2.postMessage(0);
       return 0;
     }
-    document.addEventListener('visibilitychange', once);
+    document.addEventListener('visibilitychange', once, { signal: over });
     return requestAnimationFrame.call(window, once);
   };
   try {
@@ -218,9 +219,10 @@ export async function pdfDoc(open: () => Promise<OpenPdf>): Promise<ScoreDoc> {
     off.width = Math.round(vp.width);
     off.height = Math.round(vp.height);
     const task = p.render({ canvas: off, viewport: vp as never });
-    task.onContinue = drawnInBackgroundToo;
+    const over = new AbortController();
+    task.onContinue = (goOn: () => void) => drawnInBackgroundToo(goOn, over.signal);
     by.cancel = () => task.cancel();
-    return task.promise;
+    return task.promise.finally(() => over.abort());
   };
   const { numPages } = (await opened()).pages;
   // the first page only: measuring all those of a large book before showing one takes seconds
