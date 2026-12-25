@@ -63,6 +63,16 @@ it.each([
   expect(Math.abs(heard[0] - struck - voice())).toBeLessThan(30);
 });
 
+it('she plugs her piano in while he plays: the next note waits for his voice already', async () => {
+  const { clara, ben, voice } = await lesson(0.2);
+  const heard: number[] = [];
+  plugIn(clara, heard);
+  const struck = performance.now();
+  ben.do((s) => s.midi.fromScreen([0x90, 67, 90]));
+  await pass(800);
+  expect(Math.abs(heard[0] - struck - voice())).toBeLessThan(30);
+});
+
 it('the delay shown beside someone has all of it: “it says 90 ms, so it can’t be my headphones”', async () => {
   const cable = await lesson(0.02);
   const short = cable.voice();

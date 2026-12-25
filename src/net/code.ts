@@ -12,11 +12,16 @@ export function newRoomCode(): string {
   return s;
 }
 
-/** Canonical form of a typed or pasted code (case, spaces, dashes and a pasted link do not matter), or null. */
+/** Canonical form of a typed or pasted code (case, spaces and dashes do not matter, nor a link, or the message it came
+ * in), or null. */
 export function normalizeRoomCode(text: string): string | null {
   let t = text.trim();
   const hash = t.lastIndexOf('#');
-  if (hash >= 0) t = t.slice(hash + 1);
+  if (hash >= 0) {
+    t = t.slice(hash + 1);
+    // (and what follows: "…/#K7Q2MX see you at five")
+    t = /^[a-z\d]{6}(?![a-z\d])/i.exec(t)?.[0] ?? t;
+  }
   const c = t.toUpperCase().replace(/[\s\-_./]/g, '');
   if (c.length !== CODE_LENGTH) return null;
   for (const ch of c) if (!CODE_ALPHABET.includes(ch)) return null;

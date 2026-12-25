@@ -2,7 +2,7 @@
 // plugged in or pulled out; while someone plays here or not.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { echoOf, clicks, held, keeps, nothing, piece, play, power, SR, sum, together } from './support/sounds.ts';
+import { echoOf, clicks, held, keeps, nothing, piece, play, power, rnd, SR, sum, together } from './support/sounds.ts';
 
 vi.setConfig({ testTimeout: 120_000 });
 
@@ -60,6 +60,22 @@ describe('the echo comes by another way', () => {
       expect(power(out, 12.1, to - 0.1)).toBeLessThan(1e-12);
     },
   );
+
+  it('the student plays, stops, and pulls the headphones out: the teacher does not hear themselves for long', () => {
+    // (they had been playing, so it was not to be learned at once; and then nobody remembered it: 5 to 9 s of echo)
+    play(7919);
+    // the teacher only listens meanwhile, and goes on 3 s after
+    const far = piece(24).map((v, i) => (i < 8 * SR || i > 21 * SR ? v : 0) + 0.0002 * rnd());
+    const near = piece(24, { up: 5, late: 0.3, from: 9, to: 14, gain: 0.2 });
+    const later = echoOf(far, 50, 0.1).map((v, i) => (i < 18 * SR ? 0 : v));
+    expect(together(far, near, later, 0.0003, { told: 18.4 }).removedMeanwhile(22.5, 24)).toBeGreaterThan(8);
+    // the teacher plays all along
+    play(7919);
+    const on = piece(20);
+    const student = piece(20, { up: 5, late: 0.3, from: 5, to: 11, gain: 0.2 });
+    const echo = echoOf(on, 50, 0.1).map((v, i) => (i < 12 * SR ? 0 : v));
+    expect(together(on, student, echo, 0.0003, { told: 12.4 }).removedMeanwhile(14.5, 19)).toBeGreaterThan(8);
+  });
 
   it('the volume was at zero, and is turned up: nobody tells it, and it finds the echo all the same', () => {
     const far = piece(34);

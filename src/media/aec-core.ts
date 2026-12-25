@@ -55,8 +55,9 @@
 // played here is left alone. (To learn again at once, as when nobody plays, took up to 10 dB of the student's piano away.)
 //
 // So it is with another output. Headphones pulled out while one listens: the echo is there from one moment to the next,
-// and is learned at once, because that is announced (again()). To someone who has been playing here for the last seconds it
-// is not: it would cost up to 17 dB of their piano for as long as both go on, and the echo proves itself without it.
+// and is learned at once, because that is announced (again()). When someone has just been playing here it is not: it would cost
+// up to 17 dB of their piano for as long as both go on. The filter goes on as it is, and all is learned again as soon as the
+// free one has proved itself, a second or two after the source is heard alone.
 //
 // A microphone that is off (its mute key, another app) gives plain zeros, and says nothing about the echo either: the
 // filter in use is held, the Listener waits, and all goes on as before when it is back.
@@ -1117,10 +1118,11 @@ export class EchoStage {
     if (this.evidence >= enough || this.doubts >= (enough > 4 ? 10 : 5)) this.move(Math.max(0, best - MARGIN) * FRAME);
   }
 
-  /** The sound goes another way from now on (headphones pulled out, another output): what was learned says nothing. (Not
-   * while someone plays here: see the top.) */
+  /** The sound goes another way from now on (headphones pulled out, another output): what was learned says nothing. (Someone
+   * has just been playing here: all is learned again once the echo has proved itself. See the top.) */
   again(): void {
-    if (!this.listener.played) this.move(this.delay, true);
+    if (this.listener.played) this.listener.astray();
+    else this.move(this.delay, true);
   }
 
   /** Another delay: what was learned is shifted, or another way: learn again. */

@@ -93,6 +93,8 @@ describe('room codes', () => {
     expect(normalizeRoomCode('K7Q-2MX')).toBe('K7Q2MX');
     expect(normalizeRoomCode('https://sonora-live.github.io/#K7Q2MX')).toBe('K7Q2MX');
     expect(normalizeRoomCode('https://mayerwin.github.io/sonora-live/#K7Q2MX')).toBe('K7Q2MX');
+    expect(normalizeRoomCode('Piano: https://sonora-live.github.io/#K7Q2MX, see you at five!')).toBe('K7Q2MX');
+    expect(normalizeRoomCode('Sunday at five')).toBeNull();
     expect(normalizeRoomCode('K7Q2M')).toBeNull();
     expect(normalizeRoomCode('K0Q2MX')).toBeNull();
     expect(prettyCode('K7Q2MX')).toBe('K7Q 2MX');

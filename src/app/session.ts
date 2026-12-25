@@ -1848,6 +1848,7 @@ export class Session {
     // the others' MIDI in time with their sound, at once when switched
     effect(() => {
       void midiSync.value;
+      void this.midi.playsOn.value;
       this.syncMidi();
     });
     // which echo canceller, and the automatic level, follow their settings
