@@ -108,6 +108,40 @@ describe('automatic level: the hard cases', () => {
     expect(over / total).toBeLessThan(0.001);
   });
 
+  /** A piano's notes, one every half second, and the gain at each moment; `also`: what the microphone hears besides. */
+  function pieceOf(seconds: number, amp: number, also: (t: number) => number = () => 0) {
+    const l = new Leveler(SR);
+    const gains: number[] = [];
+    for (let b = 0; b < (seconds * SR) / N; b++) {
+      const ch = Float32Array.from({ length: N }, (_, i) => {
+        const t = (b * N + i) / SR;
+        const since = t % 0.5;
+        return amp * Math.exp(-3 * since) * Math.sin(2 * Math.PI * 262 * since) + also(t);
+      });
+      l.process([ch]);
+      gains.push(l.gain);
+    }
+    return (t: number) => gains[Math.floor((t * SR) / N)];
+  }
+  const thump = (at: number, loud: number) => (t: number) =>
+    t < at || t > at + 0.1 ? 0 : loud * Math.cos(2 * Math.PI * 90 * (t - at)) * Math.exp(-(t - at) / 0.012);
+
+  it.each([0.3, 0.6, 1])('a knock against the phone (%f): the piano is as loud as before, a moment later', (loud) => {
+    // (it was 7 to 19 dB quieter for the others, for up to half a minute)
+    const gain = pieceOf(40, 0.07, thump(25, loud));
+    const before = gain(24.9);
+    expect(before).toBeGreaterThan(3);
+    for (let t = 25.5; t < 39.9; t += 0.1) expect(gain(t) / before, `${t} s`).toBeGreaterThan(0.85);
+  });
+
+  it('short loud notes, one after the other, are no knocks: the level is theirs', () => {
+    // staccato, forte, after a soft passage: turned down at the first, and it stays so
+    const short = (t: number) => (t < 20 || t % 0.5 > 0.08 ? 0 : 0.8 * Math.sin(2 * Math.PI * 330 * (t % 0.5)));
+    const gain = pieceOf(30, 0.05, short);
+    expect(gain(19.9)).toBeGreaterThan(3);
+    for (let t = 20.6; t < 29.9; t += 0.1) expect(gain(t), `${t} s`).toBeLessThan(1.2);
+  });
+
   it('room noise in a pause is not brought up', () => {
     const l = new Leveler(SR);
     run(l, 15, () => 0.06);

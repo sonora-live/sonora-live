@@ -141,13 +141,22 @@ export function held(
 }
 
 /** `near` played here over the echo of `far`: what is sent, the delays used, and what is left of that echo between two
- * moments (dB, once `near` is silent). `room`: the noise the microphone hears all the time, and its own. */
-export function together(far: Float32Array, near: Float32Array, echo: Float32Array, room = 0.0003) {
+ * moments (dB, once `near` is silent). `room`: the noise the microphone hears all the time, and its own. `told`: another
+ * output is announced then; `off`: the microphone gives nothing between these moments (seconds). */
+export function together(
+  far: Float32Array,
+  near: Float32Array,
+  echo: Float32Array,
+  room = 0.0003,
+  { told = Infinity, off = [0, 0] } = {},
+) {
   const s = new EchoStage(wasm, SR, TAIL);
   const noise = near.map(() => room * rnd());
   const out = sum(near, echo, noise);
+  out.fill(0, off[0] * SR, off[1] * SR);
   const delays = [s.delayMs];
   for (let at = 0; at + FRAME <= out.length; at += FRAME) {
+    if (at >= told * SR && at - FRAME < told * SR) s.again();
     s.process([out.subarray(at, at + FRAME)], far.subarray(at, at + FRAME));
     if (s.delayMs !== delays.at(-1)) delays.push(s.delayMs);
   }

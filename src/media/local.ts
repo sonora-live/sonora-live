@@ -259,10 +259,14 @@ export class LocalMedia {
     this.watchPermissions();
     this.watchDevices();
     // the engine started, stopped or cannot run here: who cancels the echo may change (src/media/mic-plan.ts)
+    let ran = false;
     effect(() => {
       void engine.state.value;
-      void engine.running.value;
+      const back = engine.running.value && !ran;
+      ran = engine.running.value;
       void this.settle();
+      // (the sound is back after a call, taken with this page still in view: so is the microphone)
+      if (back) this.retryLost('mic', ['busy', 'other']);
     });
     engine.onFailure = () => void this.settle();
   }
@@ -649,7 +653,7 @@ export class LocalMedia {
   }
 
   private outputLook = 0;
-  /** the devices sound can take at the last look, and the output chosen among them */
+  /** the way the sound took at the last look, as far as the browser tells */
   private way = '';
 
   /** Which outputs there are, and are those headphones? (Again after permission, a device plugged in or out.) */
@@ -658,20 +662,22 @@ export class LocalMedia {
     const { mics, speakers } = await listDevices();
     // (a later look has the later answer, whichever arrives first)
     if (look !== this.outputLook) return;
+    this.outputs.value = speakers;
+    const chosen = speakers.find((d) => d.deviceId === this.output.peek());
+    const system = speakers.find((d) => d.deviceId === 'default');
+    const out = chosen ?? system ?? speakers[0];
+    const label = out?.label ?? '';
     // headphones pulled out: the echo is there from one moment to the next, and the app's canceller has just learned
-    // that there is none. (Where a browser does not name the outputs, the headset's microphone says so)
-    const way = [...mics, ...speakers].map((d) => `${d.deviceId} ${d.label}`).join('\n') + this.output.peek();
+    // that there is none. (Chrome names the system's output, "Default - MacBook Speakers": a webcam's microphone, plugged
+    // in, changes nothing. Where no name says which output it is, as on a phone, any other device may have brought it,
+    // as a headset's microphone does)
+    const known = chosen || (system?.label.includes(' - ') && system);
+    const way = (known ? [known] : [...mics, ...speakers]).map((d) => `${d.deviceId} ${d.label}`).join('\n');
     if (this.way && way !== this.way) engine.anotherWay();
     this.way = way;
-    this.outputs.value = speakers;
-    const out =
-      speakers.find((d) => d.deviceId === this.output.peek()) ??
-      speakers.find((d) => d.deviceId === 'default') ??
-      speakers[0];
-    const label = out?.label ?? '';
     this.outputLabel.value = label;
-    const known = label ? this.knownOutput(label) : undefined;
-    this.headphones.value = known ? known === 'headphones' : !!out && looksLikeHeadphones(label);
+    const told = label ? this.knownOutput(label) : undefined;
+    this.headphones.value = told ? told === 'headphones' : !!out && looksLikeHeadphones(label);
   }
 
   // =========================================================================================== back again

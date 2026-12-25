@@ -269,18 +269,6 @@ function Banners() {
   return (
     <div class="banner-stack" aria-live="polite">
       <RecoverBanner />
-      {needsTap && (
-        <div class="banner">
-          <Volume2 />
-          <div class="grow">
-            <b>{t('Sound is paused by the browser')}</b>
-            <small>{t('One tap turns it on.')}</small>
-          </div>
-          <button class="btn btn-sm btn-primary" onClick={() => session.resumeSound()}>
-            {t('Turn on sound')}
-          </button>
-        </div>
-      )}
       <MicTrouble />
       {relayFailed && <NoMeetingPoint />}
       {knocks.map((k) => (
@@ -303,6 +291,20 @@ function Banners() {
           </button>
         </div>
       ))}
+      {/* (the last one: any press starts the sound, and takes it away. Above the others, it moved the button that was being
+      pressed from under the finger, and the press was lost) */}
+      {needsTap && (
+        <div class="banner">
+          <Volume2 />
+          <div class="grow">
+            <b>{t('Sound is paused by the browser')}</b>
+            <small>{t('One tap turns it on.')}</small>
+          </div>
+          <button class="btn btn-sm btn-primary" onClick={() => session.resumeSound()}>
+            {t('Turn on sound')}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

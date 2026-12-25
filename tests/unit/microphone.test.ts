@@ -340,6 +340,28 @@ describe('the app’s own echo cancelling on a phone', () => {
     expect(again()).toHaveLength(2);
   });
 
+  it('a webcam is plugged into a computer, and headphones are: only these are another way for the echo', async () => {
+    // (Chrome names the system's output)
+    const named = (name: string) => [
+      { deviceId: 'default', label: `Default - ${name}` },
+      { deviceId: name, label: name },
+    ];
+    const { ana, tab } = await alone({ canceller: 'music' }, { outputs: named('MacBook Speakers') });
+    const again = () =>
+      FakeContext.nodes
+        .filter((n) => n.kind === 'sonora-aec')
+        .flatMap((n) => n.told.filter((m) => 'again' in Object(m)));
+    await until(() => cancelled(ana)[0] === false);
+    tab.devices(ana.page, (t) => t.mics.push({ deviceId: 'webcam', label: 'Webcam' }));
+    await pass(1000);
+    tab.devices(ana.page, (t) => t.mics.pop());
+    await pass(1000);
+    expect(again()).toHaveLength(0);
+    tab.devices(ana.page, (t) => (t.outputs = named('USB Audio')));
+    await pass(1000);
+    expect(again()).toHaveLength(1);
+  });
+
   it('another app is looked at for a minute: the others go on hearing the piano', async () => {
     const { ana, media, tab } = await alone({}, { ...PHONE });
     expect(cancelled(ana)).toEqual([false]);
@@ -384,6 +406,22 @@ describe('back from another app on a phone', () => {
     await pass(10_000);
     expect(asked).toBe(0);
     expect(cancelled(ana)).toEqual([false]);
+  });
+});
+
+describe('a call comes in on a phone, over the lesson', () => {
+  it('and takes the microphone: it is heard again as soon as the call is over', async () => {
+    const { ana, media, tab } = await alone({}, { ...PHONE, mics: [{ ...LAPTOP }] });
+    FakeContext.starts = 'never';
+    FakeContext.engine.change('interrupted');
+    tab.mics[0].busy = true;
+    ana.page.run(() => tab.open[0].end());
+    await pass(20_000);
+    expect([names(ana), media.audioProblem.peek()]).toEqual([[], 'busy']);
+    tab.mics[0].busy = false;
+    FakeContext.engine.change('running');
+    await pass(3000);
+    expect([names(ana), media.audioProblem.peek()]).toEqual([['Laptop'], null]);
   });
 });
 

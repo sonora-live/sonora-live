@@ -408,6 +408,23 @@ test('two people on the screen of a phone: beside each other sideways, one above
     .toBeGreaterThanOrEqual(0);
 });
 
+test('a call has stopped the sound, and somebody knocks: one press lets them in, and the sound is back', async ({
+  browser,
+}) => {
+  const a = await inLesson(browser, 'Clara', { width: 1000, height: 700 });
+  await inLesson(browser, 'Leo', { width: 1000 }, await codeOf(a));
+  await expect(a.getByTestId('tile')).toHaveCount(1, { timeout: 20_000 });
+  await inLesson(browser, 'Max', { width: 1000 }, await codeOf(a));
+  const letIn = a.getByTestId('knock').getByRole('button', { name: 'Let in' });
+  await expect(letIn).toBeVisible({ timeout: 20_000 });
+  await a.evaluate(() => document.querySelectorAll('audio').forEach((x) => x.pause()));
+  await expect(a.getByText('Sound is paused by the browser')).toBeVisible();
+  // (as long as a hand holds a button down: the notice above it went away meanwhile, and "Let in" from under the mouse)
+  await letIn.click({ delay: 120 });
+  await expect(a.getByTestId('tile')).toHaveCount(2, { timeout: 20_000 });
+  await expect(a.getByText('Sound is paused by the browser')).toHaveCount(0);
+});
+
 test('on a phone held sideways, recording with the timer on: one stops it from the top bar, and the others read that it runs', async ({
   browser,
 }) => {

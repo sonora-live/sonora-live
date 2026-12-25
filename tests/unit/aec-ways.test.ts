@@ -2,24 +2,7 @@
 // plugged in or pulled out; while someone plays here or not.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { EchoStage, FRAME } from '../../src/media/aec-core.ts';
-import {
-  db,
-  echoOf,
-  clicks,
-  held,
-  hiss,
-  keeps,
-  nothing,
-  piece,
-  play,
-  power,
-  SR,
-  sum,
-  TAIL,
-  together,
-  wasm,
-} from './support/sounds.ts';
+import { echoOf, clicks, held, keeps, nothing, piece, play, power, SR, sum, together } from './support/sounds.ts';
 
 vi.setConfig({ testTimeout: 120_000 });
 
@@ -35,18 +18,48 @@ describe('the echo comes by another way', () => {
     }
   });
 
-  it('headphones pulled out: told of it, it takes the echo out as soon as at the start of the lesson', () => {
-    const far = piece(20);
-    const echo = echoOf(far, 50, 0.3).map((v, i) => (i < 12 * SR ? 0 : v));
-    const s = new EchoStage(wasm, SR, TAIL);
-    const out = hiss(echo, 0.0003);
-    for (let at = 0; at + FRAME <= out.length; at += FRAME) {
-      if (at === Math.ceil((12 * SR) / FRAME) * FRAME) s.again();
-      s.process([out.subarray(at, at + FRAME)], far.subarray(at, at + FRAME));
+  // (the browser tells of the other output at once, or a moment later)
+  it.each([0, 0.8])(
+    'headphones pulled out: told of it after %f s, it takes the echo out as at the start of the lesson',
+    (after) => {
+      const far = piece(20);
+      const echo = echoOf(far, 50, 0.3).map((v, i) => (i < 12 * SR ? 0 : v));
+      const { removed } = together(far, nothing(far), echo, 0.0003, { told: 12 + after });
+      expect(removed(14 + after, 16 + after)).toBeGreaterThan(5);
+      expect(removed(16 + after, 19)).toBeGreaterThan(8);
+    },
+  );
+
+  it('another output while both play the same: the student’s piano goes on as it is', () => {
+    // (all was learned again at once, and the student with it: up to 17 dB of their piano were gone, until they stopped)
+    for (const [who, volume] of [
+      [7919, 0.1],
+      [5, 0.4],
+    ]) {
+      play(who);
+      const far = piece(30);
+      const near = piece(30, { late: 0.02, from: 8, gain: 0.15 });
+      const { out, removedMeanwhile } = together(far, near, echoOf(far, 60, volume), 0.0003, { told: 14 });
+      expect.soft(keeps(out, near, 8.5, 29.5), `performance ${who}`).toBeGreaterThan(-2);
+      expect.soft(removedMeanwhile(14, 29.5), `performance ${who}`).toBeGreaterThan(7);
     }
-    expect(db(power(echo, 14, 16) / power(out, 14, 16))).toBeGreaterThan(5);
-    expect(db(power(echo, 16, 19) / power(out, 16, 19))).toBeGreaterThan(8);
   });
+
+  it.each([5, 15])(
+    'the microphone was off for %i s (its mute key) while the teacher played: then the echo is out at once, under the student’s piano',
+    (off) => {
+      // (it learned meanwhile that there is no echo, and went by that for as long as the student played)
+      const to = 12 + off;
+      const far = piece(to + 14);
+      const near = piece(to + 14, { up: 5, late: 0.4, from: to, gain: 0.15 });
+      const { out, removedMeanwhile } = together(far, near, echoOf(far, 60, 0.3), 0.0003, { off: [12, to] });
+      expect(removedMeanwhile(to + 0.5, to + 5)).toBeGreaterThan(12);
+      expect(removedMeanwhile(to + 5, to + 13)).toBeGreaterThan(12);
+      expect(keeps(out, near, to + 1, to + 13)).toBeGreaterThan(-1);
+      // (nor is anything sent while it is off)
+      expect(power(out, 12.1, to - 0.1)).toBeLessThan(1e-12);
+    },
+  );
 
   it('the volume was at zero, and is turned up: nobody tells it, and it finds the echo all the same', () => {
     const far = piece(34);
