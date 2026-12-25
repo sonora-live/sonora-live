@@ -13,10 +13,12 @@ import { effect } from '@preact/signals';
 import { AAC_BPS, AAC_VIDEO, recordsAac } from '../media/aac.ts';
 import { Compositor, type CompSource } from '../media/compositor.ts';
 import { holdLive, newLessonId, RecWriter, within, type RecMeta } from '../media/recstore.ts';
+import { nextLook, SoundClock } from '../media/sound-clock.ts';
 import type { MidiTape } from '../midi/tape.ts';
 import type { PeerView } from './participants.ts';
 import { t } from './i18n.ts';
 import { log } from './log.ts';
+import { isAppleWebKit } from './platform.ts';
 
 /** What a recording is made of (the session in the app). */
 export interface TakeHost {
@@ -94,8 +96,9 @@ export interface TakeOptions {
 interface Track {
   rec: MediaRecorder;
   writer: RecWriter;
-  /** performance.now() when it began, and how long it is (ms), once stopped */
+  /** performance.now() when it began, the audio context's time then (ms), and how long it is (ms), once stopped */
   begun: number;
+  sound: number;
   length: number | null;
   stopped: Promise<void>;
 }
@@ -130,8 +133,11 @@ export class Take {
   readonly cut = new Set<string>();
   private comp: Compositor | null = null;
   private ctx: AudioContext | null = null;
-  /** its sound is AAC */
+  /** its sound is AAC; and the clock by which Chrome's encoder counts it (null: it is timed like the pictures. WebKit
+   * does the opposite, and times these by the sound) */
   private aac = false;
+  private clock: SoundClock | null = null;
+  private looking: ReturnType<typeof setTimeout> | undefined;
   private mix: MediaStreamAudioDestinationNode | null = null;
   /** silence, into every file: a person's own goes on while they are muted or away, and stays in time */
   private silence: ConstantSourceNode | null = null;
@@ -169,6 +175,7 @@ export class Take {
     const ctx = this.host.context();
     if (!ctx) throw new Error('no sound here');
     this.aac = await recordsAac(ctx);
+    if (this.aac && !isAppleWebKit()) this.clock = new SoundClock();
     const mime = pickMime(false, this.aac);
     if (!mime) throw new Error('this browser cannot record');
     const q = QUALITY[this.o.quality];
@@ -198,6 +205,7 @@ export class Take {
       } as MediaRecorderOptions,
     );
     void this.main.stopped.then(() => this.cannotGoOn('died'));
+    if (this.clock) this.lookAtClocks(this.clock);
     // the others come and go, the microphone changes: the mix and the voices follow
     this.unfollow = effect(() => this.wireSound());
   }
@@ -210,11 +218,24 @@ export class Take {
     return this.tracks().reduce((n, x) => n + x.writer.bytes, 0);
   }
 
+  /** Do sound and picture still go by the same time? */
+  private lookAtClocks(clock: SoundClock): void {
+    clock.look(this.soundTime(), performance.now());
+    this.looking = setTimeout(() => this.lookAtClocks(clock), nextLook());
+  }
+  private soundTime(): number {
+    return (this.ctx?.currentTime ?? 0) * 1000;
+  }
+
   /** Every few seconds: note the length so far (what an interrupted recording is known to last), and stay in time. */
   note(): void {
     this.keepTime();
     const now = performance.now();
+    this.noteLate();
     for (const x of this.tracks()) x.writer.note(Math.round(x.length ?? now - x.begun));
+  }
+  private noteLate(): void {
+    for (const { writer, sound } of this.tracks()) writer.meta.late = this.clock?.since(sound);
   }
 
   /** Stop it, for good: the files, the video first. Never fails, nor waits for ever. */
@@ -225,6 +246,8 @@ export class Take {
     if (!this.over)
       for (const { writer, length } of tracks) if (length !== null && writer.meta.name) this.cut.add(writer.meta.name);
     for (const x of tracks) halt(x);
+    this.clock?.end();
+    this.noteLate();
     this.unfollow?.();
     this.unfollow = null;
     await Promise.all(tracks.map((x) => within(LAST_PIECE_MS, x.stopped)));
@@ -266,7 +289,7 @@ export class Take {
 
   private record(stream: MediaStream, writer: RecWriter, opts: MediaRecorderOptions): Track {
     const rec = new MediaRecorder(stream, { mimeType: writer.meta.mime, ...opts });
-    const x: Track = { rec, writer, begun: 0, length: null, stopped: Promise.resolve() };
+    const x: Track = { rec, writer, begun: 0, sound: 0, length: null, stopped: Promise.resolve() };
     x.stopped = new Promise((resolve) => {
       rec.onstop = () => {
         // (by itself, without an error)
@@ -281,10 +304,12 @@ export class Take {
     };
     rec.start(SLICE_MS);
     x.begun = performance.now();
+    x.sound = this.soundTime();
     return x;
   }
 
   private dismantle(): void {
+    clearTimeout(this.looking);
     this.unfollow?.();
     this.unfollow = null;
     this.comp?.stop();

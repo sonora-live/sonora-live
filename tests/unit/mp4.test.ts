@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { plainMp4 } from '../../src/media/mp4.ts';
+import type { Late } from '../../src/media/sound-clock.ts';
 import { chrome, content, head, join, piece, str, type Made } from './support/mp4.ts';
 
 // ------------------------------------------------------------------------------------------------ the file, as a player reads it
@@ -84,8 +85,8 @@ function play(f: Uint8Array): { boxes: string[]; length: number; tracks: Played[
   return { boxes: top.map((b) => b.type), length: length / scale, tracks };
 }
 
-const made = async (bytes: Uint8Array) => {
-  const got = await plainMp4(new Blob([bytes as BlobPart], { type: 'video/mp4' }));
+const made = async (bytes: Uint8Array, late?: Late) => {
+  const got = await plainMp4(new Blob([bytes as BlobPart], { type: 'video/mp4' }), late);
   return got && { ...play(new Uint8Array(await got.file.arrayBuffer())), sounds: got.sounds, type: got.file.type };
 };
 
@@ -142,6 +143,40 @@ describe('a recording Chrome made', () => {
     expect(g.tracks[0].samples).toHaveLength(90);
     // (and with nothing but its head, there is nothing to make)
     expect(await made(pieces[0])).toBeNull();
+  });
+
+  it.each([
+    ['one pressed Stop just after a new piece had begun, before its first sound was encoded', { more: 3 }],
+    ['the sound stood still for a moment, or for longer than a piece, as in a call', { stood: [4.2, 2.5] }],
+  ])('%s: it is an ordinary file all the same', async (_, o) => {
+    const { bytes, video, audio } = chrome(9, 180, o);
+    const f = (await made(bytes))!;
+    expect(f.tracks.map((t) => t.samples.length)).toEqual([video.samples.length, audio.samples.length]);
+    // (and what follows the pause is where it was)
+    const [pictures, sounds] = f.tracks.map((t) => t.samples);
+    const off =
+      sounds.at(-1)!.at - audio.samples.at(-1)!.at / 48_000 - (pictures[200].at - video.samples[200].at / 30_000);
+    expect(Math.abs(off - 0.18)).toBeLessThan(0.02);
+  });
+
+  it('its sound stood still (headphones pulled out) and is AAC, which is counted, not timed: all after it is in time', async () => {
+    const [from, long] = [10, 0.7];
+    const { bytes, video, audio } = chrome(30, 180, { stood: [from, long], counted: true });
+    const late: Late = [
+      [from * 1000, 0],
+      [from * 1000, long * 1000],
+    ];
+    const off = (f: Awaited<ReturnType<typeof made>>, s: number) => {
+      const [pictures, sounds] = f!.tracks.map((t) => t.samples);
+      const n = Math.round(s / 0.06);
+      const really = n * 0.06 + (n * 0.06 > from ? long : 0) + 0.18;
+      return sounds[n].at - really - (pictures[600].at - video.samples[600].at / 30_000);
+    };
+    const f = await made(bytes, late);
+    for (const s of [2, 9.5, 11, 20, 28]) expect(Math.abs(off(f, s)), `after ${s} s`).toBeLessThan(0.02);
+    expect(f!.tracks[1].samples).toHaveLength(audio.samples.length);
+    // (without knowing of it, it would be this much too early)
+    expect(off(await made(bytes), 20)).toBeCloseTo(-long, 1);
   });
 
   it('without a sound in it is known as such', async () => {

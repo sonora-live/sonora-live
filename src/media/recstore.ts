@@ -17,6 +17,7 @@
 
 import { database } from './idb.ts';
 import { lazy } from './lazy.ts';
+import type { Late } from './sound-clock.ts';
 
 export interface RecMeta {
   id: string;
@@ -39,6 +40,8 @@ export interface RecMeta {
   bytes?: number;
   /** a voice that started after the lesson's recording: how long after (ms) */
   offsetMs?: number;
+  /** where its sound is later than it seems (src/media/sound-clock.ts) */
+  late?: Late;
   /** the disk was full: the file given to the browser may not have made it either */
   full?: boolean;
 }

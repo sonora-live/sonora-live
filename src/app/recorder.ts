@@ -303,7 +303,7 @@ export class Recorder {
           : Math.max(meta.durationMs ?? 0, got.pieces * SLICE_MS - SLICE_MS / 2);
       // MediaRecorder writes its files without their length: players would show none and could not go back in them
       // (only what says so is rewritten: a file of any size)
-      const mp4 = meta.mime.includes('mp4') ? await plainMp4(blob) : null;
+      const mp4 = meta.mime.includes('mp4') ? await plainMp4(blob, meta.late) : null;
       if (mp4) blob = mp4.file;
       else if (meta.mime.includes('webm') && duration > 0) blob = await withDuration(blob, duration);
       // a file without its sound is a broken recording: said at once, not discovered later

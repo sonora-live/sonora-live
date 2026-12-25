@@ -5,7 +5,9 @@
 //
 // So a new head is made from the lists of all pieces, and what was recorded follows it as it is, in one box: the old
 // lists between the pictures are bytes nobody looks at. Nothing is copied, and only the lists are read: a lesson of two
-// hours is gigabytes. And sound and picture are put in time with each other, where Chrome has not (`inTime`).
+// hours is gigabytes. And sound and picture are put in time with each other, where Chrome has not (`inTime`, `onTime`).
+
+import { lateAt, type Late } from './sound-clock.ts';
 
 /** how much is read at a time: the lists of a second (some 500 bytes, three times that with many people's sound), and the
  * head of what follows */
@@ -88,8 +90,9 @@ export interface Plain {
   sounds: number;
 }
 
-/** The recording as an ordinary MP4 (null: it is not one this knows how to read, and best left as it is). */
-export async function plainMp4(blob: Blob): Promise<Plain | null> {
+/** The recording as an ordinary MP4 (null: it is not one this knows how to read, and best left as it is). `late`: where its
+ * sound stood still, or its clock was another (src/media/sound-clock.ts). */
+export async function plainMp4(blob: Blob, late: Late = []): Promise<Plain | null> {
   try {
     const head = new DataView(await blob.slice(0, HEAD_MAX).arrayBuffer());
     const ftyp = box(head, 0);
@@ -100,6 +103,7 @@ export async function plainMp4(blob: Blob): Promise<Plain | null> {
     const used = tracks.filter((t) => t.sizes.length);
     if (!used.length) return null;
     inTime(used);
+    if (late.length) for (const t of used) if (t.sound) onTime(t, late);
 
     const rest = blob.slice(moov.end);
     // (from 4 GB on a box needs a longer head, and so do the places in it)
@@ -194,6 +198,9 @@ function readPiece(
 ): boolean {
   for (const traf of (boxes(v, moof.body, moof.end) ?? []).filter((b) => b.type === 'traf')) {
     const inside = boxes(v, traf.body, traf.end);
+    // (Chrome lists every track in every piece, also one that has nothing in it, and says of that one that it is at 0:
+    // the last pictures, whose sound was still being encoded when one pressed Stop)
+    if (inside && !inside.some((b) => b.type === 'trun' && v.getUint32(b.body + 4))) continue;
     const tfhd = inside?.find((b) => b.type === 'tfhd');
     const track = tfhd && tracks.find((t) => t.id === v.getUint32(tfhd.body + 4));
     if (!inside || !tfhd || !track) return false;
@@ -277,6 +284,19 @@ function inTime(tracks: Track[]): void {
     picture.lasts[i] -= less;
     left -= less;
   }
+}
+
+/** The sound was counted, not timed: each is as long as it takes until the next one, by the clock of the pictures. */
+function onTime(sound: Track, late: Late): void {
+  const real = (ticks: number) => Math.round(ticks + (lateAt(late, (ticks / sound.scale) * 1000) * sound.scale) / 1000);
+  let at = 0;
+  let begins = real(0);
+  sound.lasts = sound.lasts.map((lasts) => {
+    const next = Math.max(begins, real((at += lasts)));
+    const now = next - begins;
+    begins = next;
+    return now;
+  });
 }
 
 /** a moment by one clock and the same one by another's rounding (s) */

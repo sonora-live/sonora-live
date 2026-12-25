@@ -68,7 +68,7 @@ export function head(tracks: Made[], long: boolean, name: string, edit?: number)
   );
 }
 
-/** One piece: some samples of each track. */
+/** One piece: some samples of each track (none: it is listed all the same, as Chrome does). */
 export function piece(n: number, parts: { t: Made; from: number; to: number }[]): Uint8Array {
   const build = (offset: number) => {
     let at = offset;
@@ -82,10 +82,10 @@ export function piece(n: number, parts: { t: Made; from: number; to: number }[])
         return box(
           'traf',
           box('tfhd', u32(0x020020, t.id, t.sound ? 0 : 0x1010000)),
-          box('tfdt', u32(0x1000000), u64(list[0].at)),
+          box('tfdt', u32(0x1000000), u64(list[0]?.at ?? 0)),
           box(
             'trun',
-            u32(t.sound ? 0x301 : 0x305, list.length, where),
+            u32(t.sound ? 0x301 : 0x305, list.length, list.length ? where : 0),
             ...(t.sound ? [] : [u32(0x2000000)]),
             u32(...list.flatMap((x) => [x.lasts, x.size])),
           ),
@@ -103,25 +103,34 @@ export function piece(n: number, parts: { t: Made; from: number; to: number }[])
 /**
  * A lesson as Chrome records it: 30 pictures a second, one to start at every second, and a sound every 60 ms, which
  * begins `late` ms after the first picture (before it, if less than 0). Each track counts from its own beginning.
+ * `stood`: from then on (s) the sound stood still for so long; its encoder times it by the clock, or (AAC) counts it. And
+ * so many pictures more than there is sound for, as when one presses Stop while the last sound is being encoded.
  */
 export function chrome(
   seconds: number,
   late = 0,
+  { stood = [Infinity, 0], counted = false, more = 0 } = {},
 ): { bytes: Uint8Array; pieces: Uint8Array[]; video: Made; audio: Made } {
   const video: Made = { id: 1, scale: 30_000, sound: false, samples: [] };
-  for (let i = 0; i < seconds * 30; i++)
+  for (let i = 0; i < seconds * 30 + more; i++)
     // (they come a little unevenly)
     video.samples.push({ at: i * 1000 + (i % 3) * 40, lasts: 0, size: 50 + (i % 7), key: i % 30 === 0 });
   video.samples.forEach((x, i) => (x.lasts = (video.samples[i + 1]?.at ?? x.at + 1000) - x.at));
   const audio: Made = { id: 2, scale: 48_000, sound: true, samples: [] };
-  for (let i = 0; i * 60 + late + 60 <= seconds * 1000; i++)
-    audio.samples.push({ at: i * 2880, lasts: 2880, size: 20 + (i % 5), key: true });
+  /** when each sound is, as its encoder says: Chrome sorts what it writes by that (ms) */
+  const says: number[] = [];
+  for (let i = 0; ; i++) {
+    const still = i * 0.06 >= stood[0] ? stood[1] * 1000 : 0;
+    if (i * 60 + still + late + 60 > seconds * 1000) break;
+    audio.samples.push({ at: i * 2880 + (counted ? 0 : still * 48), lasts: 2880, size: 20 + (i % 5), key: true });
+    says.push(audio.samples[i].at / 48 + late);
+  }
   const pieces = [head([video, audio], true, 'SoundHandler')];
-  for (let n = 0, a = 0; n < seconds; n++) {
+  for (let n = 0, a = 0; n * 30 < video.samples.length; n++) {
     const from = a;
-    while (a < audio.samples.length && (n === seconds - 1 || a * 60 + late < (n + 1) * 1000)) a++;
-    const sound = a > from ? [{ t: audio, from, to: a }] : [];
-    pieces.push(piece(n, [{ t: video, from: n * 30, to: (n + 1) * 30 }, ...sound]));
+    while (a < audio.samples.length && (n === seconds - 1 || says[a] < (n + 1) * 1000)) a++;
+    const pictures = { t: video, from: n * 30, to: Math.min(video.samples.length, (n + 1) * 30) };
+    pieces.push(piece(n, [pictures, { t: audio, from, to: a }]));
   }
   return { bytes: join(...pieces), pieces, video, audio };
 }
