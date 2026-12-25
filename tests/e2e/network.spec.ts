@@ -540,8 +540,8 @@ for (const kbps of [1500, 700, 300]) {
     await linked(a, 1);
     await linked(b, 1);
     await plays(b);
-    // the congestion control finds the link's size
-    await a.waitForTimeout(15_000);
+    // the congestion control finds the link's size (and on the narrowest, the sound gives way in two steps)
+    await a.waitForTimeout(kbps < 500 ? 25_000 : 15_000);
     const before = await audioIn(a);
     await a.waitForTimeout(10_000);
     const after = await audioIn(a);

@@ -16,8 +16,11 @@ describe('latency guard', () => {
     for (let t = 0; t < 10_000; t += 1000) g.sample(20, t, WANT);
     expect(g.sample(20 + QUEUE_MS + 100, 10_000, WANT)).toBe(true);
     expect(g.cap).toBe(WANT / 2);
-    for (let t = 11_000; t < 20_000; t += 1000) g.sample(900, t, WANT);
+    for (let t = 11_000; t < 15_000; t += 1000) g.sample(900, t, WANT);
     expect(g.cap).toBe(MIN_VIDEO_BPS);
+    // (and where that is too much as well, the sound gives way too, and it is still a picture that moves)
+    for (let t = 15_000; t < 40_000; t += 1000) g.sample(900, t, WANT);
+    expect(g.cap).toBe(75_000);
   });
 
   it('gives the video its room back gently once the queue is gone', () => {
@@ -127,6 +130,11 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
   let coming = true;
   /** Safari before version 17 does not say which sound it is, and counts that of a screen nobody shares as well */
   let safari16 = false;
+  /** what is asked for the sound, bit/s */
+  let asSound = 0;
+  /** what else the browser says, for the tests of a narrow line */
+  const none = { lost: false, picture: 0, reports: 0, room: 0, file: 0, address: '' };
+  let more = { ...none };
   class Connection {
     signalingState = 'stable';
     connectionState = 'connected';
@@ -141,15 +149,18 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
           setParameters: async (p: { encodings: typeof encodings }) => {
             const [e] = p.encodings;
             if (kind === 'video' && e.maxFramerate) asked.push(e.maxBitrate!);
+            if (kind === 'audio' && (e as { priority?: string }).priority === 'high') asSound = e.maxBitrate!;
           },
         },
       };
     }
-    createDataChannel = () => ({ readyState: 'open', send() {}, close() {}, onopen: null });
+    createDataChannel = (label: string) => ({ label, readyState: 'open', send() {}, close() {}, onopen: null });
     getTransceivers = () => [];
     close() {}
     async getStats() {
-      answers++;
+      if (!more.lost) answers++;
+      if (more.reports) more.reports++;
+      if (more.file) more.file += 100_000;
       if (coming) sound += 1;
       return new Map<string, object>([
         ['t', { id: 't', type: 'transport', selectedCandidatePairId: way }],
@@ -160,6 +171,8 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
             id: way,
             type: 'candidate-pair',
             localCandidateId: 'c',
+            remoteCandidateId: 'd',
+            ...(more.room ? { availableOutgoingBitrate: more.room } : {}),
             currentRoundTripTime: rtt / 1000,
             responsesReceived: answers,
           },
@@ -177,6 +190,20 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
           },
         ],
         ...(safari16 ? [['b', unused] as const] : []),
+        ...(more.address ? [['d', { id: 'd', type: 'remote-candidate', address: more.address }] as const] : []),
+        ['f', { id: 'f', type: 'data-channel', label: 'file', bytesSent: more.file }],
+        ['v', { id: 'v', type: 'outbound-rtp', kind: 'video', bytesSent: sound * 30_000, packetsSent: sound * 30 }],
+        [
+          'w',
+          {
+            id: 'w',
+            type: 'remote-inbound-rtp',
+            kind: 'video',
+            packetsReceived: 1,
+            roundTripTime: more.picture / 1000,
+            roundTripTimeMeasurements: more.reports,
+          },
+        ],
         // (the sound's own report is late: the first after the change is still about the way before)
         [
           's',
@@ -203,6 +230,7 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
+    more = { ...none };
   });
 
   function connected() {
@@ -243,6 +271,57 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
     rtt = 80;
     await wait(60);
     expect(asked.at(-1)).toBe(RELAY_VIDEO_BPS);
+    link.close();
+  });
+
+  it('a line of 300 kbit/s in Firefox, whose own measurements are lost there: the sound gives way all the same', async () => {
+    [way, rtt] = ['wifi', 40];
+    const { link, wait } = connected();
+    await wait(10);
+    expect(asSound).toBe(128_000);
+    // (the picture's reports arrive, half a second late)
+    more = { ...none, lost: true, picture: 580, reports: 1 };
+    await wait(25);
+    expect(asSound).toBeLessThan(128_000);
+    expect(asked.at(-1)).toBe(75_000);
+    link.close();
+  });
+
+  it('that line loses the connection for a moment: found again, it is as narrow as it was; another one is not', async () => {
+    [way, rtt] = ['wifi', 40];
+    more.address = '192.0.2.7';
+    const { link, wait } = connected();
+    await wait(10);
+    more = { ...more, lost: true, picture: 580, reports: 1 };
+    await wait(15);
+    const narrow = asSound;
+    expect(narrow).toBeLessThan(128_000);
+    way = 'wifi, once more';
+    await wait(2.5);
+    expect(asSound).toBe(narrow);
+    [way, more] = ['phone', { ...none, address: '198.51.100.9' }];
+    await wait(2.5);
+    expect(asSound).toBe(128_000);
+    link.close();
+  });
+
+  it('a file is sent: that it leaves the line little room does not make the sound smaller, a narrow line does', async () => {
+    [way, rtt] = ['wifi', 40];
+    more.room = 900_000;
+    const { link, wait } = connected();
+    await wait(10);
+    more = { ...more, room: 280_000, file: 1 };
+    await wait(30);
+    expect(asSound).toBe(128_000);
+    // it has gone, and the browser needs a moment to see that there is room again
+    more = { ...more, file: 0 };
+    await wait(5);
+    more.room = 900_000;
+    await wait(10);
+    expect(asSound).toBe(128_000);
+    more.room = 280_000;
+    await wait(10);
+    expect(asSound).toBe(96_000);
     link.close();
   });
 

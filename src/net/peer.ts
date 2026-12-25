@@ -112,8 +112,18 @@ const CROSSED_AGAIN_MS = 500;
 const RESERVE_AFTER_MS = 2000;
 /** and also when one has answered, but nothing has come of it */
 const RESERVE_ANYWAY_MS = 8000;
+/** the browser has found out by then what the line has room for again, now that no file goes any more */
+const AFTER_FILE_MS = 10_000;
 /** a connection open for this long knows the addresses it will ever know (src/net/nearby.ts) */
 const SETTLED_MS = 3000;
+
+/** Which way a path goes: our addresses, at home and seen from outside, and theirs. After a change of network it is
+ * another one, after a search on the same network not ('': the browser does not say). */
+function wayOf(all: Map<string, Record<string, unknown>>, theirs?: Record<string, unknown>): string {
+  if (!theirs?.address) return '';
+  const ours = [...all.values()].filter((v) => v.type === 'local-candidate' && v.candidateType !== 'relay');
+  return [...new Set(ours.map((v) => String(v.address))), String(theirs.address)].sort().join(' ');
+}
 
 /** what comes from them, while the browser says "connected" (`PeerLink.look`) */
 type ComingState = 'coming' | 'asked' | 'silent';
@@ -194,13 +204,17 @@ export class PeerLink {
   private pairResponses = -1;
   /** the last round trips on the path in use */
   private trips: { path: string; ms: number[]; since: number } = { path: '', ms: [], since: -Infinity };
+  /** when a part of a file was last on its way */
+  private fileAt = -Infinity;
+  /** between which addresses it goes (`wayOf`) */
+  private way = '';
   /** the path in use goes through a TURN relay (the picture is kept small then) */
   private viaRelay = false;
   /** the path in use goes straight from one device to the other, within one home (undefined: it does not say) */
   private atHome: boolean | undefined = false;
   /** when it opened (0: not yet) */
   private opened = 0;
-  private audioRttCount = -1;
+  private reports = { audio: -1, video: -1 };
 
   constructor(opts: {
     id: string;
@@ -828,10 +842,17 @@ export class PeerLink {
       // a new measurement only when the pair received a new answer to its checks
       const responses = Number(pair.responsesReceived ?? 0);
       const path = String(pair.id);
+      const lc = all.get(String(pair.localCandidateId));
+      const rc = all.get(String(pair.remoteCandidateId));
+      const way = wayOf(all, rc);
       if (path !== this.trips.path) {
-        if (this.trips.path && this.guard.anew()) void this.applyParams();
-        this.trips = { path, ms: [], since: now };
+        // (the same way found again, by a search on a line so full that the browser took it for gone: still as narrow)
+        const same = !this.trips.path || (way !== '' && way === this.way);
+        if (this.guard.anew(same)) void this.applyParams();
+        this.trips = { path, ms: [], since: same ? -Infinity : now };
+        this.pairResponses = -1;
       }
+      this.way = way;
       if (responses !== this.pairResponses && out.rtt !== null) fresh.push(out.rtt);
       // (a browser that does not count the answers: each look is one)
       const another = responses !== this.pairResponses || pair.responsesReceived === undefined;
@@ -839,8 +860,6 @@ export class PeerLink {
         this.trips.ms = [...this.trips.ms.slice(1 - TRIPS), out.rtt];
       if (out.rtt !== null) out.rttLeast = Math.min(...this.trips.ms);
       this.pairResponses = responses;
-      const lc = all.get(String(pair.localCandidateId));
-      const rc = all.get(String(pair.remoteCandidateId));
       out.via = viaOf(lc, rc, this.sameNetwork);
       this.atHome = out.via ? out.via === 'local' : undefined;
       out.relayed = out.via === 'relay';
@@ -855,21 +874,19 @@ export class PeerLink {
       const mid = String(v.mid ?? (v.localId ? (all.get(String(v.localId))?.mid ?? '') : ''));
       return mid ? mid !== section : Number(v.packetsReceived ?? v.packetsSent ?? 1) === 0;
     };
-    // the audio's own round trip (each RTCP report): a new measurement when its count moves
+    // the round trip of the audio's own reports (RTCP), and of the picture's where the browser does not say what the line
+    // has room for (Firefox). Half of its other measurements are lost on a line that is full, these come every second or two
     for (const v of all.values()) {
-      if (
-        v.type === 'remote-inbound-rtp' &&
-        v.kind === 'audio' &&
-        !other(v, sound) &&
-        typeof v.roundTripTime === 'number' &&
-        v.roundTripTime > 0
-      ) {
-        out.audioRtt = Math.round(v.roundTripTime * 1000);
-        const n = Number(v.roundTripTimeMeasurements ?? 0);
-        // (just after a change of path it may still be that of the one before)
-        if (n !== this.audioRttCount && now - this.trips.since > REPORT_MS) fresh.push(out.audioRtt);
-        this.audioRttCount = n;
-      }
+      if (v.type !== 'remote-inbound-rtp' || typeof v.roundTripTime !== 'number' || v.roundTripTime <= 0) continue;
+      const kind = v.kind === 'audio' ? 'audio' : 'video';
+      if (other(v, kind === 'audio' ? sound : picture)) continue;
+      const ms = Math.round(v.roundTripTime * 1000);
+      if (kind === 'audio') out.audioRtt = ms;
+      else if (pair?.availableOutgoingBitrate !== undefined) continue;
+      // a new measurement when its count moves (just after a change of path it may still be that of the one before)
+      const n = Number(v.roundTripTimeMeasurements ?? 0);
+      if (n !== this.reports[kind] && now - this.trips.since > REPORT_MS) fresh.push(ms);
+      this.reports[kind] = n;
     }
     const delta = (key: string, v: Record<string, number>) => {
       const p = this.prev.get(key);
@@ -881,7 +898,9 @@ export class PeerLink {
       for (const k of Object.keys(v)) d[k] = (v[k] ?? 0) - (p.v[k] ?? 0);
       return d;
     };
+    let fileBytes = 0;
     for (const v of all.values()) {
+      if (v.type === 'data-channel' && v.label === this.file.label) fileBytes = Number(v.bytesSent ?? 0);
       if ((v.type === 'inbound-rtp' || v.type === 'outbound-rtp') && v.kind === 'audio' && other(v, sound)) continue;
       if (v.type === 'inbound-rtp' && v.kind === 'audio') {
         const d = delta('ain', {
@@ -943,8 +962,10 @@ export class PeerLink {
       void this.applyParams();
     }
     // the guard takes each new measurement once (a value read again at the next poll is not a new sample). What the line
-    // has room for the browser only finds out by sending a picture
-    const room = out.videoOut?.kbps ? pair?.availableOutgoingBitrate : undefined;
+    // has room for the browser only finds out by sending a picture; and while a file goes, it says what that one leaves
+    if (delta('file', { bytes: fileBytes })?.bytes) this.fileAt = now;
+    const tells = out.videoOut?.kbps && now - this.fileAt > AFTER_FILE_MS;
+    const room = tells ? pair?.availableOutgoingBitrate : undefined;
     if (this.guard.look(typeof room === 'number' ? room : undefined)) void this.applyParams();
     for (const rtt of fresh) this.guardLatency(rtt);
     if (out.rtt !== null) {

@@ -10,6 +10,8 @@
 /** a round trip this much above its usual value means a queue is building on the path */
 export const QUEUE_MS = 60;
 export const MIN_VIDEO_BPS = 150_000;
+/** and where the sound had to give way too: a picture that still moves. (Chrome goes there by itself, Firefox does not) */
+const LEAST_VIDEO_BPS = 75_000;
 /** the usual round trip: the lowest over this window */
 const BASE_WINDOW_MS = 30_000;
 /** calm time between two raises of the video's room */
@@ -49,12 +51,14 @@ export class LatencyGuard {
     return Math.min(asked, SOUND_BPS[this.sound.step - 1] ?? Infinity);
   }
 
-  /** Another way to them (from the Wi-Fi to the phone's network): what was usual on the one before says nothing about
-   * this one, whose longer round trip is no queue. True when the cap changed. */
-  anew(): boolean {
-    const held = this.cap !== Infinity || this.sound.step > 0;
+  /** Another path to them (from the Wi-Fi to the phone's network): what was usual on the one before says nothing about
+   * this one, whose longer round trip is no queue. `same`: it goes the same way as the one before, over a line that is
+   * as narrow as it was. True when what may be sent changed. */
+  anew(same = false): boolean {
+    const held = !same && (this.cap !== Infinity || this.sound.step > 0);
     this.log = [];
     this.calmSince = null;
+    if (same) return false;
     this.sound = { step: 0, stands: -1, calm: -1, tried: -Infinity, wait: TRY_AFTER_MS };
     this.line = { bps: Infinity, wide: false, narrow: 0 };
     this.cap = Infinity;
@@ -88,7 +92,7 @@ export class LatencyGuard {
     let cap = this.cap;
     if (rtt > base + QUEUE_MS) {
       // halve at every new queued measurement (each one counted once): a queue drains within a few
-      cap = Math.max(MIN_VIDEO_BPS, Math.min(cap, wanted) * 0.5);
+      cap = Math.max(this.sound.step ? LEAST_VIDEO_BPS : MIN_VIDEO_BPS, Math.min(cap, wanted) * 0.5);
       this.calmSince = null;
     } else if (rtt < base + QUEUE_MS / 2 && cap !== Infinity) {
       // a quarter more every few calm seconds, however often measurements come
