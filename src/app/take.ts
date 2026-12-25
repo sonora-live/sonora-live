@@ -6,8 +6,8 @@
 //
 // In time: one plays to what one hears. That left this page a moment before (the way to the ears, long with Bluetooth
 // headphones), and one's own playing takes another to come in through the microphone. Laid on each other as they are here,
-// one would always be late. So in the recording everything else waits for the microphone. (Not the others' pictures: up
-// to a tenth of a second nobody sees it, and with Bluetooth headphones music in time matters more than lips.)
+// one would always be late. So in the recording everything else waits for the microphone. (Not the others' pictures: they
+// are a tenth of a second or so ahead of their sound, more with Bluetooth headphones. Music in time matters more than lips.)
 
 import { effect } from '@preact/signals';
 import { AAC_BPS, AAC_VIDEO, recordsAac } from '../media/aac.ts';
@@ -37,7 +37,7 @@ export interface TakeHost {
   context(): AudioContext | null;
   localSources(): AudioNode[];
   /** listen to what everyone plays over MIDI, from now on */
-  tape(): Pick<MidiTape, 'pianos' | 'close'>;
+  tape(): Pick<MidiTape, 'pianos' | 'onInstrument' | 'close'>;
   /** how long sound takes from the instrument here into this page, and from this page to the ears here (ms) */
   delays(): { in: number; out: number };
 }
@@ -141,10 +141,10 @@ export class Take {
   private mix: MediaStreamAudioDestinationNode | null = null;
   /** silence, into every file: a person's own goes on while they are muted or away, and stays in time */
   private silence: ConstantSourceNode | null = null;
-  private tape: Pick<MidiTape, 'pianos' | 'close'> | null = null;
+  private tape: Pick<MidiTape, 'pianos' | 'onInstrument' | 'close'> | null = null;
   private feeds = new Map<string, Feed>();
-  /** how long the sound of this device waits for its microphone (ms): what arrives here as it is played (one's own MIDI),
-   * and all that is heard first; and the last looks at what it should be */
+  /** how long the sound of this device waits for its microphone (ms): what arrives here as it is played (one's own
+   * MIDI, and the others' while the instrument here sounds it), and all that is heard first; and the last looks at what it should be */
   private waits = { played: 0, heard: 0 };
   private looks: { played: number; heard: number }[] = [];
   private videos = new Map<MediaStream | MediaStreamTrack, HTMLVideoElement>();
@@ -362,7 +362,9 @@ export class Take {
       const sound = piano.output();
       const who = id === 'local' ? me : others.get(id);
       if (!who || !sound) continue;
-      want.set(`${id}:midi`, { key: sound, make: () => sound, who, waits: who === me ? 'played' : 'heard' });
+      const waits = who === me || this.tape?.onInstrument ? 'played' : 'heard';
+      // (another wait is another way in)
+      want.set(`${id}:midi:${waits}`, { key: sound, make: () => sound, who, waits });
     }
     this.host.localSources().forEach((n, i) => want.set(`local${i}`, { key: n, make: () => n, waits: 'heard' }));
 

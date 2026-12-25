@@ -372,8 +372,8 @@ export const ES: Record<string, string> = {
   'Instr.': 'Instr.',
   'The instrument connected here': 'El instrumento conectado aquí',
   'Clean noise (for me)': 'Quitar ruido (para mí)',
-  'Takes the steady background noise (hiss, a fan) out of what you hear from them, for you only. Adds 8 ms.':
-    'Quita el ruido de fondo constante (un siseo, un ventilador) de lo que oyes de esta persona, solo para ti. Añade 8 ms.',
+  'Takes the steady background noise (hiss, a fan) out of what you hear from them, for you only. Adds about 30 ms.':
+    'Quita el ruido de fondo constante (un siseo, un ventilador) de lo que oyes de esta persona, solo para ti. Añade unos 30 ms.',
   'Their sound: when it leaves their side, then your buffer; their MIDI waits that long when in time.':
     'Su sonido: cuándo sale de su lado y luego tu búfer; su MIDI espera ese tiempo cuando va sincronizado.',
   'Changes to someone else’s settings are made on their device, and they are told.':
@@ -417,8 +417,8 @@ export const ES: Record<string, string> = {
     'Ahora: activada. No te oyes de vuelta por sus altavoces.',
   'Now: off, they wear headphones.': 'Ahora: desactivada, usa auriculares.',
   'Now: off. If you hear yourself back, turn it on.': 'Ahora: desactivada. Si te oyes de vuelta, actívala.',
-  'For what you hear only: hiss, a fan, air conditioning are taken out; their instrument and voice stay as they are. Adds 8 ms.':
-    'Solo para lo que tú oyes: se quitan el siseo, un ventilador o el aire acondicionado; su instrumento y su voz quedan tal cual. Añade 8 ms.',
+  'For what you hear only: hiss, a fan, air conditioning are taken out; their instrument and voice stay as they are. Adds about 30 ms.':
+    'Solo para lo que tú oyes: se quitan el siseo, un ventilador o el aire acondicionado; su instrumento y su voz quedan tal cual. Añade unos 30 ms.',
   'As an observer, you can only change what you hear.': 'Como observador, solo puedes cambiar lo que oyes.',
   '{name} uses an older version: reload it to change their microphone from here.':
     '{name} usa una versión anterior: tiene que recargar para que puedas cambiar su micro desde aquí.',

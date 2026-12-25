@@ -280,6 +280,8 @@ async function tab(voices = false) {
   const mix: Destination[] = [];
   const oneSided = signal(false);
   const pianos = signal(new Map<string, { output(): Node }>());
+  /** the others' notes sound on the instrument here */
+  const onInstrument = signal(false);
   const track = new Node('track');
   const delays = { in: 0, out: 0 };
   const ctx = {
@@ -300,13 +302,19 @@ async function tab(voices = false) {
     context: () => ctx,
     localSources: () => [track],
     oneSided: () => oneSided.value,
-    tape: () => ({ pianos, close: () => (pianos.value = new Map()) }),
+    tape: () => ({
+      pianos,
+      get onInstrument() {
+        return onInstrument.value;
+      },
+      close: () => (pianos.value = new Map()),
+    }),
     delays: () => delays,
     send: (m: unknown) => sent.push(m),
     note: (x: string) => chat.push(x),
     allowed: () => true,
   } as never);
-  return { rec, mic, screen, mine, peers, sent, chat, mix, oneSided, pianos, delays };
+  return { rec, mic, screen, mine, peers, sent, chat, mix, oneSided, pianos, onInstrument, delays };
 }
 const person = (id: string, name: string) => ({
   id,
@@ -1280,6 +1288,21 @@ describe('the sound of a recording', () => {
     delays.out = 230;
     await wait(10_000);
     expect(late(mix[0])).toEqual({ silence: 0, mic: 0, 'her piano': 20, Leo: 250, 'his piano': 250, track: 250 });
+    await stop(rec);
+  });
+
+  it('his notes sound on the piano here, together with his voice: they are together in it too', async () => {
+    const { rec, peers, pianos, onInstrument, mix, delays } = await tab();
+    peers.value = [person('b', 'Leo')];
+    const his = new Node('his piano');
+    pianos.value = new Map([['b', { output: () => his }]]);
+    Object.assign(delays, { in: 20, out: 200 });
+    onInstrument.value = true;
+    await rec.start();
+    // (the piano is given them when his voice is heard, 200 ms after that has left this page: src/app/session.ts)
+    expect(late(mix[0])).toMatchObject({ Leo: 220, 'his piano': 20 });
+    onInstrument.value = false;
+    expect(late(mix[0])).toMatchObject({ Leo: 220, 'his piano': 220 });
     await stop(rec);
   });
 

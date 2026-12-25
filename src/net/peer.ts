@@ -71,8 +71,6 @@ export interface LinkStats {
   audioChannels: number;
   videoIn: { w: number; h: number; fps: number; kbps: number } | null;
   videoOut: { w: number; h: number; fps: number; kbps: number; limit: string } | null;
-  /** estimated mouth-to-ear delay of the sound coming from this peer, ms */
-  latencyMs: number | null;
   quality: 'good' | 'fair' | 'poor' | 'unknown';
 }
 
@@ -546,6 +544,8 @@ export class PeerLink {
         e.maxBitrate = Math.min(this.params.extraBitrate, this.viaRelay ? RELAY_EXTRA_BPS : Infinity);
         e.priority = 'low';
       },
+      // (a second camera too: held to 400 kbit/s, one sees which key it is, 1280×720 at 22 pictures a second. Keeping
+      // the motion instead, it was 640×360 at 30)
       'maintain-resolution',
     );
     await set('screenAudio', (e) => {
@@ -760,7 +760,6 @@ export class PeerLink {
       audioChannels: 0,
       videoIn: null,
       videoOut: null,
-      latencyMs: null,
       quality: 'unknown',
     };
     // the candidate pair in use
@@ -892,11 +891,12 @@ export class PeerLink {
     // the guard takes each new measurement once (a value read again at the next poll is not a new sample)
     for (const rtt of fresh) this.guardLatency(rtt);
     if (out.rtt !== null) {
-      // capture (~10 ms) + one 10 ms frame + network (half the round trip) + jitter buffer + playout (~10 ms)
-      out.latencyMs = Math.round(10 + this.tuning.ptime + out.rtt / 2 + out.bufferMs + 10);
-      // (a delay as long as this is no good connection either, wherever it comes from: it stands beside the bars)
+      // capture (~10 ms) + one 10 ms frame + network (half the round trip) + jitter buffer + playout (~10 ms). (What is
+      // shown counts the devices at both ends as they are: `heardAfter` in src/app/sync.ts)
+      const usual = 10 + this.tuning.ptime + out.rtt / 2 + out.bufferMs + 10;
+      // (a delay as long as this is no good connection either, wherever in it that comes from)
       const within = (rtt: number, loss: number, delay: number) =>
-        out.rtt! < rtt && out.audioLossPct < loss && out.latencyMs! < delay;
+        out.rtt! < rtt && out.audioLossPct < loss && usual < delay;
       out.quality = within(160, 2, 300) ? 'good' : within(320, 6, 600) ? 'fair' : 'poor';
     }
     return out;

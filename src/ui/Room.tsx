@@ -200,10 +200,9 @@ function TopBar() {
   const peers = session.peers.value;
   const count = session.headcount.value;
   // (while someone is reconnecting, the last figures are of the path that is gone; a phone lent as a camera makes no sound)
-  const stats = peers
-    .map((p) => (p.link === 'connected' && !p.info.of ? p.stats : null))
-    .filter((x) => x && x.latencyMs != null);
-  const worst = stats.reduce<number | null>((m, x) => Math.max(m ?? 0, x!.latencyMs!), null);
+  const heard = peers.filter((p) => p.link === 'connected' && !p.info.of && session.heardAfter(p) !== null);
+  const stats = heard.map((p) => p.stats);
+  const worst = heard.length ? Math.max(...heard.map((p) => session.heardAfter(p)!)) : null;
   const quality = stats.some((x) => x!.quality === 'poor')
     ? 'poor'
     : stats.some((x) => x!.quality === 'fair')

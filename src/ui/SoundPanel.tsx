@@ -356,7 +356,7 @@ function Card({ peer }: { peer: PeerView | null }) {
           <Row
             label={t('Clean noise (for me)')}
             tip={t(
-              'Takes the steady background noise (hiss, a fan) out of what you hear from them, for you only. Adds 8 ms.',
+              'Takes the steady background noise (hiss, a fan) out of what you hear from them, for you only. Adds about 30 ms.',
             )}
           >
             <Switch

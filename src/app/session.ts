@@ -49,7 +49,7 @@ import {
   type Settings,
   type SoundSetting,
 } from './settings.ts';
-import { besidesNetwork, cleansNoise, keptUnder } from './sync.ts';
+import { besidesNetwork, cleansNoise, heardAfter, keptUnder } from './sync.ts';
 import type { PlayOn } from '../midi/hub.ts';
 
 /** what one musician may change of another's sound settings */
@@ -289,7 +289,7 @@ export class Session {
     context: () => engine.ensure(),
     localSources: () => (engine.trackBus ? [engine.trackBus] : []),
     tape: () => new MidiTape(this.midi, (who) => this.micCarries(who)),
-    delays: () => ({ in: this.sendMs() - FRAME_MS, out: engine.outputLatencyMs + this.hearExtra() }),
+    delays: () => ({ in: this.sendMs() - FRAME_MS, out: this.outMs() }),
     send: (msg) => {
       for (const l of this.parts.links()) l.sendControl(msg);
     },
@@ -2237,6 +2237,16 @@ export class Session {
     return settings.peek().calibration[this.deviceKey()] ?? 0;
   }
 
+  /** From this page to the ears here (ms). */
+  private outMs(): number {
+    return engine.outputLatencyMs + this.hearExtra();
+  }
+
+  /** How long after they played it their sound is heard here (ms; null: not known yet). */
+  heardAfter(p: PeerView): number | null {
+    return heardAfter(p, this.outMs());
+  }
+
   /**
    * The sound check: sweeps from the speakers, heard or not by the microphone. `detect`: heard means speakers,
    * not heard headphones (remembered for this output, as if answered), unless it could not tell (`unsure`). `headphones`: headphones held against the
@@ -2528,12 +2538,15 @@ export class Session {
 
   /**
    * Each peer's MIDI waits for their sound: their send time plus this side's jitter buffer for them (the network
-   * part is the same for both). Changed only when it moves by more than a few ms (no wobble).
+   * part is the same for both). And where an instrument here plays their notes, for the way to the ears as well: their
+   * voice still has that before it, the instrument sounds at once. (The built-in piano goes the same way as the voice.)
+   * Changed only when it moves by more than a few ms (no wobble).
    */
   private syncMidi(): void {
     const on = settings.peek().midiSync;
+    const instrument = this.midi.playsOn.peek() === 'instrument';
     for (const p of this.peers.peek()) {
-      const want = on && p.remote && p.stats ? besidesNetwork(p) : 0;
+      const want = on && p.remote && p.stats ? besidesNetwork(p) + (instrument ? this.outMs() : 0) : 0;
       if (Math.abs(want - this.midi.delayOf(p.id)) > 8 || (want === 0 && this.midi.delayOf(p.id) !== 0))
         this.midi.setDelay(p.id, want);
     }

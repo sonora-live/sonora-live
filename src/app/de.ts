@@ -374,8 +374,8 @@ export const DE: Record<string, string> = {
   'Instr.': 'Instr.',
   'The instrument connected here': 'Das hier angeschlossene Instrument',
   'Clean noise (for me)': 'Rauschen entfernen (für mich)',
-  'Takes the steady background noise (hiss, a fan) out of what you hear from them, for you only. Adds 8 ms.':
-    'Entfernt gleichmäßige Hintergrundgeräusche (Rauschen, Lüfter) aus dem, was du von dieser Person hörst, nur für dich. Kostet 8 ms.',
+  'Takes the steady background noise (hiss, a fan) out of what you hear from them, for you only. Adds about 30 ms.':
+    'Entfernt gleichmäßige Hintergrundgeräusche (Rauschen, Lüfter) aus dem, was du von dieser Person hörst, nur für dich. Kostet etwa 30 ms.',
   'Their sound: when it leaves their side, then your buffer; their MIDI waits that long when in time.':
     'Ihr Ton: wann er bei ihnen losgeht, dann dein Puffer; ihr MIDI wartet so lange, wenn es synchron läuft.',
   'Changes to someone else’s settings are made on their device, and they are told.':
@@ -422,8 +422,8 @@ export const DE: Record<string, string> = {
     'Jetzt: an. Du hörst dich nicht über ihre Lautsprecher zurück.',
   'Now: off, they wear headphones.': 'Jetzt: aus, dort werden Kopfhörer getragen.',
   'Now: off. If you hear yourself back, turn it on.': 'Jetzt: aus. Wenn du dich selbst zurückhörst, schalte sie ein.',
-  'For what you hear only: hiss, a fan, air conditioning are taken out; their instrument and voice stay as they are. Adds 8 ms.':
-    'Nur für das, was du hörst: Rauschen, Lüfter und Klimaanlage werden entfernt; Instrument und Stimme bleiben, wie sie sind. Kostet 8 ms.',
+  'For what you hear only: hiss, a fan, air conditioning are taken out; their instrument and voice stay as they are. Adds about 30 ms.':
+    'Nur für das, was du hörst: Rauschen, Lüfter und Klimaanlage werden entfernt; Instrument und Stimme bleiben, wie sie sind. Kostet etwa 30 ms.',
   'As an observer, you can only change what you hear.': 'Als Zuschauer kannst du nur ändern, was du hörst.',
   '{name} uses an older version: reload it to change their microphone from here.':
     '{name} nutzt eine ältere Version: Nach einem Neuladen dort kannst du das Mikrofon von hier aus ändern.',

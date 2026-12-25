@@ -20,16 +20,13 @@ export function wayFrom(peers: PeerView[], id: string): number | null {
 }
 export const oneWay = (peers: PeerView[], id: string): number => wayFrom(peers, id) ?? 0;
 
-/** what taking someone's background noise out of their sound here takes (ms) */
-const CLEAN_MS = 8;
-
 /** This listener reduces the steady background noise in their sound. */
 export const cleansNoise = (info: MemberInfo): boolean => settings.peek().cleanNoise.includes(keptUnder(info));
 
 /** What somebody's sound takes besides the network (ms): their microphone's way out (as they said), this side's jitter
  * buffer, and their noise taken out of it here. One answer for all that must arrive with it: notes, track, clicks. */
 export const besidesNetwork = (p: PeerView): number =>
-  (p.remote?.sendMs ?? 20) + (p.stats?.bufferMs ?? 0) + (cleansNoise(p.info) ? CLEAN_MS : 0);
+  (p.remote?.sendMs ?? 20) + (p.stats?.bufferMs ?? 0) + (cleansNoise(p.info) ? engine.cleanMs : 0);
 
 /**
  * How long the sound of `ref` takes to reach this side's ears (ms): their microphone's way out (as they said),
@@ -47,6 +44,16 @@ export function soundDelayFrom(peers: PeerView[], selfId: string, ref: string): 
   // along that much later
   const ms = besidesNetwork(p) + (p.remote?.hearExtra ?? 0) + way + engine.outputLatencyMs;
   return Math.max(1, ms);
+}
+
+/** (the sound card, where the browser does not say how long it takes) */
+const LEAST_OUT_MS = 10;
+
+/** How long after they played it their sound is heard here (ms), as shown beside them (null: not known yet). `out`: from
+ * this page to the ears (Bluetooth headphones: 100 to 200 ms). */
+export function heardAfter(p: PeerView, out: number): number | null {
+  const rtt = p.stats?.rtt;
+  return typeof rtt === 'number' ? Math.round(besidesNetwork(p) + rtt / 2 + Math.max(LEAST_OUT_MS, out)) : null;
 }
 
 /** Somebody the music can be in time with (someone whose connection is being repaired has not left). */

@@ -478,7 +478,7 @@ test('recording with the timer on, on a tablet or beside the chat: the others re
   const relay = (p: Page) =>
     p.evaluate(() => {
       const s = (window as unknown as { sonora: { peers: { value: { stats: object }[] } } }).sonora;
-      s.peers.value = s.peers.value.map((x) => ({ ...x, stats: { ...x.stats, latencyMs: 212, relayed: true } }));
+      s.peers.value = s.peers.value.map((x) => ({ ...x, stats: { ...x.stats, rtt: 340, relayed: true } }));
     });
   for (const chat of [false, true]) {
     for (const p of [a, b])

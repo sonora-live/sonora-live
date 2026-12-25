@@ -90,7 +90,7 @@ export function PeerSoundSheet() {
         <ToggleRow
           title={t('Remove steady background noise')}
           sub={t(
-            'For what you hear only: hiss, a fan, air conditioning are taken out; their instrument and voice stay as they are. Adds 8 ms.',
+            'For what you hear only: hiss, a fan, air conditioning are taken out; their instrument and voice stay as they are. Adds about 30 ms.',
           )}
           checked={session.cleansNoise(id)}
           onChange={(v) => session.setCleanNoise(id, v)}

@@ -49,6 +49,7 @@ export function PeerTile({
   }, [showVideo]);
   // (while they are reconnecting, the last figures are of the path that is gone)
   const st = peer.link === 'connected' ? peer.stats : null;
+  const after = st && session.heardAfter(peer);
   return (
     <div
       class={`tile ${extra ? 'extra' : ''}`}
@@ -108,13 +109,13 @@ export function PeerTile({
               {r.echo ? <span class="chip-dot" title={t('Echo cancelled')} /> : null}
             </button>
           )}
-          {st?.latencyMs != null && (
+          {st && after !== null && (
             <span
               class="chip"
               data-latency
               title={t('Estimated delay of the sound from {name}', { name: peer.info.name })}
             >
-              <SignalBars quality={st.quality} /> {st.latencyMs} ms{st.relayed ? ` · ${t('relay')}` : ''}
+              <SignalBars quality={st.quality} /> {after} ms{st.relayed ? ` · ${t('relay')}` : ''}
             </span>
           )}
         </div>

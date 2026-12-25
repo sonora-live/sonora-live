@@ -30,9 +30,10 @@ type W = {
       value: {
         id: string;
         audio: MediaStream | null;
-        stats: { latencyMs: number | null; bufferMs: number; rtt: number | null } | null;
+        stats: { bufferMs: number; rtt: number | null } | null;
       }[];
     };
+    heardAfter(p: W['sonora']['peers']['value'][number]): number | null;
   };
   __sim: { mic: GainNode; ctx: AudioContext };
   __notesIn?: { note: number; at: number }[];
@@ -284,7 +285,10 @@ test('the delay the app shows follows the real mouth-to-ear delay as the network
     // the jitter buffer and the round-trip estimate settle (longer at first: a new call's buffer starts high)
     await a.waitForTimeout(rows.length ? 6000 : 12_000);
     const lag = await mouthToEar(a, b);
-    const shown = await a.evaluate(() => (window as unknown as W).sonora.peers.value[0].stats?.latencyMs ?? 0);
+    const shown = await a.evaluate(() => {
+      const { sonora } = window as unknown as W;
+      return sonora.heardAfter(sonora.peers.value[0]) ?? 0;
+    });
     const midi = await a.evaluate(() => {
       const w = window as unknown as W;
       return w.sonora.midi.delayOf(w.sonora.peers.value[0].id);

@@ -17,6 +17,10 @@ const LEVEL = 0.8;
 export class MidiTape {
   /** those who have played so far ('local': this side), each on their own piano */
   readonly pianos = signal<ReadonlyMap<string, Piano>>(new Map());
+  /** The others' notes sound on the instrument here: they come as they are heard, not as they are given to the speakers. */
+  get onInstrument(): boolean {
+    return this.hub.playsOn.value === 'instrument';
+  }
 
   constructor(
     private hub: MidiHub,

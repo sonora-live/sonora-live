@@ -375,8 +375,8 @@ export const IT: Record<string, string> = {
   'Instr.': 'Strum.',
   'The instrument connected here': 'Lo strumento collegato qui',
   'Clean noise (for me)': 'Pulisci rumore (per me)',
-  'Takes the steady background noise (hiss, a fan) out of what you hear from them, for you only. Adds 8 ms.':
-    'Toglie il rumore di fondo costante (fruscio, una ventola) da ciò che senti di questa persona, solo per te. Aggiunge 8 ms.',
+  'Takes the steady background noise (hiss, a fan) out of what you hear from them, for you only. Adds about 30 ms.':
+    'Toglie il rumore di fondo costante (fruscio, una ventola) da ciò che senti di questa persona, solo per te. Aggiunge circa 30 ms.',
   'Their sound: when it leaves their side, then your buffer; their MIDI waits that long when in time.':
     'Il suo audio: quando parte dal suo lato, poi il tuo buffer; il suo MIDI aspetta altrettanto quando è a tempo.',
   'Changes to someone else’s settings are made on their device, and they are told.':
@@ -422,8 +422,8 @@ export const IT: Record<string, string> = {
     'Ora: attiva. Non ti senti tornare dai suoi altoparlanti.',
   'Now: off, they wear headphones.': 'Ora: disattivata, ha le cuffie.',
   'Now: off. If you hear yourself back, turn it on.': 'Ora: disattivata. Se ti senti tornare indietro, attivala.',
-  'For what you hear only: hiss, a fan, air conditioning are taken out; their instrument and voice stay as they are. Adds 8 ms.':
-    'Solo per ciò che senti tu: fruscio, ventola e aria condizionata vengono tolti; il suo strumento e la sua voce restano come sono. Aggiunge 8 ms.',
+  'For what you hear only: hiss, a fan, air conditioning are taken out; their instrument and voice stay as they are. Adds about 30 ms.':
+    'Solo per ciò che senti tu: fruscio, ventola e aria condizionata vengono tolti; il suo strumento e la sua voce restano come sono. Aggiunge circa 30 ms.',
   'As an observer, you can only change what you hear.': 'Come osservatore puoi cambiare solo ciò che senti.',
   '{name} uses an older version: reload it to change their microphone from here.':
     '{name} usa una versione precedente: deve ricaricare la pagina perché tu possa cambiare il suo microfono da qui.',

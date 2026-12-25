@@ -48,7 +48,7 @@ vi.mock('../../src/media/engine.ts', () => {
     },
     getOutputTimestamp: () => ({ contextTime: performance.now() / 1000, performanceTime: performance.now() }),
   };
-  return { engine: { ensure: () => ctx, ctx, trackBus: {}, outputLatencyMs: 20 } };
+  return { engine: { ensure: () => ctx, ctx, trackBus: {}, outputLatencyMs: 20, cleanMs: 28 } };
 });
 vi.mock('../../src/media/clicks.ts', () => ({
   ClickVoice: class {
@@ -1412,7 +1412,7 @@ describe('in time', () => {
     t.metronome.start();
     const before = await hears();
     settings.value = { ...settings.value, cleanNoise: ['teacher'] };
-    expect(await hears()).toBe(before + 8);
+    expect(await hears()).toBe(before + 28);
     settings.value = { ...settings.value, cleanNoise: [] };
   });
 

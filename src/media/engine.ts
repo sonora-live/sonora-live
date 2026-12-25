@@ -41,6 +41,7 @@
 
 import { signal } from '@preact/signals';
 import aecWorkletUrl from './aec.worklet.ts?worker&url';
+import { DENOISE_DELAY } from './denoise-core.ts';
 import denoiseWorkletUrl from './denoise.worklet.ts?worker&url';
 import levelWorkletUrl from './level.worklet.ts?worker&url';
 import LevelWorker from './level.worker.ts?worker';
@@ -627,6 +628,12 @@ class AudioEngine {
     await c.setSinkId(id).catch(() => {});
     // unplugged, the output it played on stopped it; on the next one it starts only when asked
     if (this.state.peek() !== 'idle' && c.state === 'suspended') void c.resume().catch(() => {});
+  }
+
+  /** What reducing someone's noise adds (ms): the filter, a packet of sound waited for, and a block of the context, through
+   * which it goes now. (Measured at the output: 24 to 29 ms, where the filter alone takes 9.) */
+  get cleanMs(): number {
+    return (DENOISE_DELAY / (this.ctx?.sampleRate ?? 48_000)) * 1000 + 10 + (this.ctx?.baseLatency ?? 0.01) * 1000;
   }
 
   /** what the engine adds before sound reaches the speakers (ms) */

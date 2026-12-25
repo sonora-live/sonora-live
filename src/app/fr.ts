@@ -385,8 +385,8 @@ export const FR: Record<string, string> = spaced({
   'Instr.': 'Instr.',
   'The instrument connected here': 'L’instrument branché ici',
   'Clean noise (for me)': 'Retirer le bruit (pour moi)',
-  'Takes the steady background noise (hiss, a fan) out of what you hear from them, for you only. Adds 8 ms.':
-    'Retire le bruit de fond constant (souffle, ventilateur) de ce que vous entendez de cette personne, pour vous seulement. Ajoute 8 ms.',
+  'Takes the steady background noise (hiss, a fan) out of what you hear from them, for you only. Adds about 30 ms.':
+    'Retire le bruit de fond constant (souffle, ventilateur) de ce que vous entendez de cette personne, pour vous seulement. Ajoute environ 30 ms.',
   'Their sound: when it leaves their side, then your buffer; their MIDI waits that long when in time.':
     'Son son : le temps avant qu’il parte de chez elle, puis votre tampon ; son MIDI attend autant quand il est synchronisé.',
   'Changes to someone else’s settings are made on their device, and they are told.':
@@ -431,8 +431,8 @@ export const FR: Record<string, string> = spaced({
   'Now: off, they wear headphones.': 'Actuellement : désactivée, il porte un casque.',
   'Now: off. If you hear yourself back, turn it on.':
     'Actuellement : désactivée. Si vous vous entendez en retour, activez-la.',
-  'For what you hear only: hiss, a fan, air conditioning are taken out; their instrument and voice stay as they are. Adds 8 ms.':
-    'Pour ce que vous entendez seulement : souffle, ventilateur, climatisation sont retirés ; son instrument et sa voix restent intacts. Ajoute 8 ms.',
+  'For what you hear only: hiss, a fan, air conditioning are taken out; their instrument and voice stay as they are. Adds about 30 ms.':
+    'Pour ce que vous entendez seulement : souffle, ventilateur, climatisation sont retirés ; son instrument et sa voix restent intacts. Ajoute environ 30 ms.',
   'As an observer, you can only change what you hear.':
     'En tant qu’observateur, vous ne pouvez changer que ce que vous entendez.',
   '{name} uses an older version: reload it to change their microphone from here.':

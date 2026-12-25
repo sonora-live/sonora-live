@@ -90,7 +90,7 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
 - **Whoever hears it decides**: tap the sound label on someone's picture to see what you hear from them and fix it:
   their microphone (instrument and voice, or voice only) and their echo cancelling are changed on their device, and
   they are told who changed what; the steady background noise removal (hiss, a fan, air conditioning taken out, the
-  instrument and voices kept as they are, unlike speech noise suppression; 8 ms) cleans what you hear only. Observers
+  instrument and voices kept as they are, unlike speech noise suppression; about 30 ms) cleans what you hear only. Observers
   can only change what they hear.
 - **Voice only while MIDI plays**: while your piano reaches the others as MIDI, your microphone switches to speech
   processing, so talking stays clear and the piano is not sent twice; it switches back by itself. That is for talking:
@@ -345,7 +345,8 @@ Measured by the browser tests over the network simulator (the numbers each run p
 | Sound check | tells speakers from headphones, and measures a Bluetooth headset's extra delay |
 
 What to expect: about **10 ms** (capture) + **10 ms** (one Opus frame) + **half the network round trip** + **20–40 ms**
-(jitter buffer) + **~10 ms** (playout). Within a country, typically 50–100 ms: perfect for a lesson's back and forth.
+(jitter buffer) + **10–40 ms** (the sound output; 100–200 more with Bluetooth headphones). Within a country, typically
+60–130 ms: perfect for a lesson's back and forth.
 No system can make two people play *together* across long distances (light in fibre needs ~5 ms per 1000 km each way,
 and ensemble playing needs under ~25 ms); the connection panel shows the estimate for your link.
 </details>

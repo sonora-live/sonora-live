@@ -595,7 +595,7 @@ function ConnectionTab() {
                   </tr>
                   <tr>
                     <td>{t('Their sound reaches you in (est.)')}</td>
-                    <td>{st.latencyMs ?? '—'} ms</td>
+                    <td>{session.heardAfter(p) ?? '—'} ms</td>
                   </tr>
                   <tr>
                     <td>{t('Jitter buffer')}</td>
