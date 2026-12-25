@@ -140,6 +140,10 @@ test('someone knocks while a finger is on its way to the score’s tools: it rea
   await enter(b);
   await connected(a, 1);
   await a.setViewportSize({ width: 1180, height: 820 });
+  await a.getByTestId('btn-chat').click();
+  await expect(a.getByTestId('chat')).toHaveCount(0);
+  // (the bar moved: Music is where the mouse is now. See `enter` in people.ts)
+  await a.keyboard.press('Shift');
   await openScore(a);
   const larger = await middle(a.getByRole('button', { name: 'Zoom in' }));
   const page = a.locator('.score-page-box');
@@ -149,7 +153,10 @@ test('someone knocks while a finger is on its way to the score’s tools: it rea
   await a.getByTestId('knock').waitFor({ timeout: 20_000 });
   await a.mouse.click(...larger);
   await expect.poll(async () => (await page.boundingBox())!.width).toBeGreaterThan(before + 20);
-  await expect(a.getByTestId('knock')).toBeVisible();
+  await a.waitForTimeout(500);
+  // (it is where that tool was, or this test says nothing)
+  const there = ([x, y]: number[]) => document.elementFromPoint(x, y)?.closest('button')?.textContent;
+  expect(await a.evaluate(there, larger)).toBe('Let in');
   // (seen by now, it lets them in)
   await a.getByTestId('knock').getByRole('button', { name: 'Let in' }).click();
   await connected(a, 2);
