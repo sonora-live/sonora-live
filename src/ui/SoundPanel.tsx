@@ -306,7 +306,13 @@ function Card({ peer }: { peer: PeerView | null }) {
             disabled={locked}
             onChange={(x) => set({ musicEcho: x === 'music' })}
             options={[
-              { value: 'std', label: t('Standard') },
+              {
+                value: 'std',
+                label: t('Standard'),
+                tip: t(
+                  'On phones and tablets it is made for telephone calls, and can take a piano out altogether: Music-safe keeps it.',
+                ),
+              },
               { value: 'music', label: t('Music-safe') },
             ]}
           />

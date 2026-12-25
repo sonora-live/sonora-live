@@ -306,6 +306,20 @@ describe('the app’s own echo cancelling on a phone', () => {
     expect(media.sentAudio.peek()).toMatchObject({ readyState: 'live', label: 'processed' });
   });
 
+  it('a track plays on its speakers with one sound for both, or half of it comes back; on headphones in stereo', async () => {
+    const { ana, media } = await alone({}, { ...PHONE });
+    await until(() => cancelled(ana)[0] === false);
+    const { engine } = await ana.page.run(() => import('../../src/media/engine.ts'));
+    expect(media.mono.peek()).toBe(true);
+    expect(engine.out).toMatchObject({ channelCount: 1, channelCountMode: 'explicit' });
+    ana.do((s) => s.setListening('headphones'));
+    await until(() => !media.mono.peek());
+    expect(engine.out).toMatchObject({ channelCount: 2, channelCountMode: 'max' });
+    ana.do((s) => s.setListening('speakers'));
+    await until(() => media.mono.peek());
+    expect(engine.out).toMatchObject({ channelCount: 1, channelCountMode: 'explicit' });
+  });
+
   it('headphones pulled out of a phone, which does not name them: it is told to learn the echo afresh', async () => {
     const { ana, tab } = await alone({}, { ...PHONE });
     const again = () =>

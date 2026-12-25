@@ -316,8 +316,8 @@ connection by themselves; a room that an outage cut in two halves becomes one ag
 - **Opus settings** go into the session description each side sends (how it wants to *receive*): `stereo=1`,
   `sprop-stereo=1`, `maxaveragebitrate=510000`, `maxplaybackrate=48000`, `usedtx=0`, `useinbandfec=1`, `cbr=0`,
   `a=ptime:10`. `stereo=1` goes into its own copy too: Chromium and Safari play in mono without it, whatever arrives.
-  Whoever listens on speakers with the music-safe canceller hears mono (that canceller knows one sound for both
-  speakers); headphones plugged in mid-lesson, and it is stereo after one short negotiation. Mono too when the sender's
+  Whoever listens on speakers with the music-safe canceller hears mono, the track too (that canceller knows one sound
+  for both speakers); headphones plugged in mid-lesson, and it is stereo after one short negotiation. Mono too when the sender's
   only microphone is in one input of an interface with two: it would be in one ear. The sender then caps its
   bitrate with `RTCRtpSender.setParameters` (192 kbps by default), with high priority for audio over video.
 - **No lip sync**: audio and video are sent as separate media streams, so the receiver never delays the sound to

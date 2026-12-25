@@ -167,6 +167,7 @@ class AudioEngine {
       const ctx = openContext(AC);
       this.ctx = ctx;
       this.out = ctx.createGain();
+      this.playInMono(this.mono);
       // headroom: several sounds together (someone's playing, the built-in piano) may add up past full scale; a
       // soft clip above −1 dB instead of hard clipping (a wave shaper adds no delay)
       const clip = ctx.createWaveShaper();
@@ -184,6 +185,15 @@ class AudioEngine {
     if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
     return this.ctx;
   }
+
+  /** What this page plays, the track and its piano, with one sound on both speakers (`monoHere` in mic-plan.ts). */
+  playInMono(on: boolean): void {
+    this.mono = on;
+    if (!this.out) return;
+    this.out.channelCount = on ? 1 : 2;
+    this.out.channelCountMode = on ? 'explicit' : 'max';
+  }
+  private mono = false;
 
   /** A tap, or back on the page: whatever stopped it, it starts again (once it was started at all). */
   wake(): void {

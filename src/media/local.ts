@@ -594,6 +594,7 @@ export class LocalMedia {
       const facts = { ...this.allFacts(), mode: m.asked.mode };
       const want = chainPlan(facts, m.echo);
       this.mono.value = monoHere(facts, m.echo);
+      engine.playInMono(this.mono.value);
       try {
         out = engine.process(m.track, want);
       } catch (e) {
