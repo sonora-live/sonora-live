@@ -13,6 +13,7 @@ const kept = async () => (await lib.fetchItem(lib.libraryItems.value[0]))!.text(
 beforeEach(async () => {
   db.refused = false;
   db.full = false;
+  db.noFiles = false;
   for (const m of db.stores.values()) m.clear();
   vi.resetModules();
   lib = await import('../../src/media/library.ts');
@@ -57,6 +58,13 @@ describe('the library', () => {
     for (const m of db.stores.values()) m.clear();
     expect(await lib.fetchItem(lib.libraryItems.value[0])).toBe(null);
     await vi.waitFor(() => expect(lib.libraryItems.value).toEqual([]));
+  });
+
+  it('in a private window of an older Safari, which keeps no files: it lists none that is not there', async () => {
+    db.noFiles = true;
+    await lib.keep('score', 'Etude.pdf', pdf('bars 1-8'));
+    await lib.refreshLibrary();
+    expect(lib.libraryItems.value).toEqual([]);
   });
 
   it('works again after the browser refused its storage once', async () => {

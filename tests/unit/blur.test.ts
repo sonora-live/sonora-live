@@ -16,15 +16,25 @@ let firstMs = 0;
 /** the masks are made beside the page, which is not held by them */
 let beside = false;
 let waits: { at: number; go: () => void }[] = [];
-const page = Object.assign(new EventTarget(), { hidden: false, createElement: () => element() });
+const page = Object.assign(new EventTarget(), {
+  hidden: false,
+  createElement: () => (made.push(element()), made.at(-1)),
+  querySelectorAll: () => [],
+});
+/** the videos and canvases outside the page */
+const made: ReturnType<typeof element>[] = [];
 /** what this browser's canvas can be drawn with */
 let draws = ['2d', 'webgl'];
 const anything = new Proxy({}, { get: () => () => {}, set: () => true });
 const element = () => ({
+  paused: false,
+  srcObject: undefined as unknown,
   width: 0,
   height: 0,
   getContext: (kind: string) => (draws.includes(kind) ? anything : null),
-  play: async () => {},
+  async play() {
+    this.paused = false;
+  },
   readyState: 4,
   videoWidth: 640,
   videoHeight: 360,
@@ -296,6 +306,21 @@ describe('the lesson comes first', () => {
     }
     expect(seen.gaveUp).toBeGreaterThan(0);
   });
+});
+
+it('after a call, which pauses every video of the page: the others see the person move again, and no camera that was ended', async () => {
+  const { wakePictures } = await import('../../src/media/pictures.ts');
+  made.length = 0;
+  const ended = await begun();
+  const before = made.filter((v) => v.srcObject);
+  ended.stop();
+  await begun();
+  const camera = made.filter((v) => v.srcObject);
+  expect(camera).toHaveLength(1);
+  for (const v of made) v.paused = true;
+  wakePictures();
+  expect(camera[0].paused).toBe(false);
+  expect(before[0].paused).toBe(true);
 });
 
 it('without graphics acceleration it is not even tried (it would stop the whole page with an alert)', async () => {

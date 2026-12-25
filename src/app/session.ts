@@ -432,7 +432,7 @@ export class Session {
     const e = settings.value.echo;
     return e === 'on' || (e === 'auto' && !this.media.headphones.value);
   });
-  /** the music-safe echo canceller is the one chosen, by hand or by default here (a phone or tablet) */
+  /** the music-safe echo canceller is the one chosen, by hand or by default here (`telephoneEcho`) */
   readonly musicSafe = computed(() => musicSafe(settings.value.canceller, telephoneEcho));
   /** how this side listens, as the control bar shows it (detected by the output's name until chosen) */
   readonly listening = computed<'headphones' | 'speakers'>(() => (this.pureEcho.value ? 'speakers' : 'headphones'));

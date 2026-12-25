@@ -21,7 +21,7 @@ export interface Settings {
   echo: EchoSetting;
   /** which echo canceller in pure sound: the music-safe one (linear, never ducks, may leave some echo), the
    * browser's (robust; ducks what is played here while the others play), or the one that suits this device
-   * (src/media/mic-plan.ts: music-safe on phones and tablets) */
+   * (src/media/mic-plan.ts: music-safe on phones, tablets and in Safari) */
   canceller: Canceller;
   /** automatic level for music in pure sound, on speakers (slow, keeps crescendos); with headphones nothing is
    * processed */

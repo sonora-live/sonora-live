@@ -365,6 +365,31 @@ afterEach(() => {
 });
 
 describe('a recording', () => {
+  it('for as long as it lasts, nothing is made anew each second (a stream stays with its microphone in Chrome)', async () => {
+    const { rec, mic, peers } = await tab();
+    peers.value = [person('leo', 'Leo')];
+    await rec.start();
+    await wait(3000);
+    let streams = 0;
+    vi.stubGlobal(
+      'MediaStream',
+      class extends MediaStream {
+        constructor(of: never) {
+          super(of);
+          streams++;
+        }
+      },
+    );
+    onTestFinished(() => void vi.unstubAllGlobals());
+    // (new statistics of everyone's connection)
+    for (let i = 0; i < 10; i++, await wait(1000)) peers.value = [...peers.value];
+    expect(streams).toBe(0);
+    // (another microphone is one)
+    mic.value = audio('another') as never;
+    await wait(3000);
+    expect(streams).toBe(1);
+  });
+
   it('is saved when it stops, told to everyone, and kept as a spare copy', async () => {
     const { rec, sent, chat } = await tab();
     expect(await rec.start()).toBe(true);
