@@ -32,8 +32,9 @@ const SOUND_BPS = [96_000, 64_000];
 /** and the step after these: no picture */
 const NO_PICTURE = SOUND_BPS.length + 1;
 /** a queue that stood this long is not one the picture has left: the first step, the next one, the last; and where it stands
- * without a picture, it is not ours */
-const STANDS_MS = [1500, 5000, 5000, 10_000];
+ * without a picture, it is not ours (nor theirs: the round trip has both ways in it, and their picture pauses seconds later
+ * than ours) */
+const STANDS_MS = [1500, 5000, 5000, 20_000];
 /** (a line that is full loses more than this share of the sound) */
 const LITTLE_LOST = 0.05;
 /** then the picture does not pause again for so long */
@@ -80,6 +81,17 @@ export class LatencyGuard {
   private sound = asAsked();
   /** what the browser takes the line for, bit/s; it was wide once, and for how many looks in a row it has been narrow */
   private line = { bps: Infinity, wide: false, narrow: 0 };
+
+  /** `before`: that of the connection which this one takes the place of. On a line so full that the browser gave it up, the
+   * new one begins as small as that was. */
+  constructor(before?: LatencyGuard) {
+    if (!before?.held) return;
+    this.cap = before.cap;
+    this.base = before.base;
+    this.vain = before.vain;
+    this.raiseEvery = before.raiseEvery;
+    this.sound = { ...asAsked(), step: before.sound.step, wait: before.sound.wait };
+  }
 
   /** What the sound may take, of the `asked` bit/s. */
   soundOf(asked: number): number {
@@ -138,7 +150,7 @@ export class LatencyGuard {
   }
 
   /** A new round-trip measurement (ms; give each one once); true when what may be sent changed. `wanted`: the video
-   * bitrate asked for. `lost`: the share of the sound that does not arrive (0 to 1), as they say. */
+   * bitrate asked for. `lost`: the share of the sound that does not arrive (0 to 1), ours there or theirs here. */
   sample(rtt: number, now: number, wanted: number, lost = 0): boolean {
     this.log.push({ t: now, rtt });
     while (this.log.length && now - this.log[0].t > BASE_WINDOW_MS) this.log.shift();
@@ -194,10 +206,9 @@ export class LatencyGuard {
     const tried = now - s.tried < TRIED_MS;
     if (this.cap > MIN_VIDEO_BPS && !tried) return false;
     if (s.step === SOUND_BPS.length && now - this.vain < VAIN_MS) return false;
-    if (s.stands < 0) s.stands = now;
+    if (s.stands < 0 || (this.soundOnly && lost > LITTLE_LOST)) s.stands = now;
     if (!tried && now - s.stands < STANDS_MS[s.step]) return false;
     if (this.soundOnly) {
-      if (lost > LITTLE_LOST) return false;
       this.vain = now;
       this.log = this.log.filter((x) => x.t >= s.stands);
       s.stands = -1;

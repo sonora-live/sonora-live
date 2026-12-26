@@ -566,6 +566,50 @@ for (const kbps of [1500, 700, 300]) {
   });
 }
 
+test('a line with room for his sound only: the pictures pause, both read why, and they are back when it is wider', async () => {
+  test.setTimeout(180_000);
+  const net = { up: 20, down: 20, jitter: 1, kbps: 150 };
+  sim.retune(usernameOf(net), net);
+  const a = await simPerson(browser!, 'Clara', { turn: sim.url, settings: { echo: 'off' } });
+  const b = await simPerson(browser!, 'Leo', {
+    turn: sim.url,
+    net,
+    settings: { echo: 'off', autoLevel: false },
+    hash: await codeOf(a),
+  });
+  await linked(a, 1);
+  await linked(b, 1);
+  await plays(b);
+  for (const [page, other] of [
+    [a, 'Leo'],
+    [b, 'Clara'],
+  ] as const) {
+    await expect(page.getByTestId('tile')).toContainText('Picture paused, to keep the sound whole', {
+      timeout: 60_000,
+    });
+    await expect(page.getByTestId('not-seen')).toHaveText(
+      `${other} does not see you for now: the connection has room for the sound only.`,
+      { timeout: 60_000 },
+    );
+  }
+  await a.waitForTimeout(5000);
+  const from = await audioIn(a);
+  await a.waitForTimeout(20_000);
+  const to = await audioIn(a);
+  const concealed = (to.concealed - from.concealed) / Math.max(1, to.samples - from.samples);
+  console.log(`150 kbit/s: ${(concealed * 100).toFixed(2)}% of his sound concealed, without a picture`);
+  // (once in these seconds a picture is tried again, which costs a moment)
+  expect(concealed).toBeLessThan(0.04);
+  // the other device in his home has finished its download
+  sim.retune(usernameOf(net), { ...net, kbps: 0 });
+  for (const page of [a, b]) {
+    await expect(page.getByTestId('tile').locator('video:not(.pending)')).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId('not-seen')).toHaveCount(0);
+  }
+  await a.context().close();
+  await b.context().close();
+});
+
 test('he sends a file while he plays, on a line of 2 Mbit/s: his sound stays whole, and comes hardly later', async () => {
   test.setTimeout(120_000);
   const a = await simPerson(browser!, 'Clara', { turn: sim.url, net: { up: 20, down: 20 }, settings: { echo: 'off' } });

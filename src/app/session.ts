@@ -15,6 +15,7 @@ import { MidiHub } from '../midi/hub.ts';
 import { MidiTape } from '../midi/tape.ts';
 import { newRoomCode, normalizeRoomCode } from '../net/code.ts';
 import { iceServers } from '../net/ice.ts';
+import type { LatencyGuard } from '../net/guard.ts';
 import { PeerLink, SLOTS, type SignalData, type Slot } from '../net/peer.ts';
 import { createRelay, type Relay } from '../net/relay.ts';
 import {
@@ -1023,6 +1024,7 @@ export class Session {
     this.metronome.clear();
     this.knocks.value = [];
     this.ignored.clear();
+    this.guards.clear();
     this.spare = 0;
     this.reactions.value = [];
     // (what was allowed, or refused, in this lesson)
@@ -1294,12 +1296,16 @@ export class Session {
 
   // =========================================================================================== links
 
+  /** what holds back what is sent to each of them: a new connection over a narrow line begins where the last one was */
+  private guards = new Map<string, LatencyGuard>();
+
   /** A new WebRTC link to `info`, its events routed to the participant (src/app/participants.ts). */
   private async connect(info: MemberInfo, initiator: boolean, cid?: string): Promise<PeerLink> {
     const ice = await iceServers(settings.peek().turn);
     log('link', initiator ? 'to' : 'from', `${info.name}#${info.id.slice(0, 4)}`);
     const link = new PeerLink({
       id: info.id,
+      guard: this.guards.get(info.id),
       selfId: this.selfId,
       initiator,
       cid,
@@ -1315,6 +1321,7 @@ export class Session {
       params: this.sendParams(),
       tuning: { ...DEFAULT_TUNING, stereo: this.inStereo(info.id) },
     });
+    this.guards.set(info.id, link.guard);
     // events of a link that was replaced meanwhile are ignored
     const current = () => this.parts.link(info.id) === link;
     link.onSignal = (data) => this.sendSignal(info.id, data);

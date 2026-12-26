@@ -48,6 +48,28 @@ async function outage(who: Visitor, ref: Visitor, ms: number, meanwhile = () => 
 }
 
 describe('the network of one of them is gone for a while', () => {
+  it('a line with room for the sound only: the new connection begins without a picture too, and the other side is told', async () => {
+    const { app, ana, ben } = await lesson();
+    const link = (v: Visitor) => v.session['parts'].links()[0];
+    const old = link(ana);
+    ana.page.run(() => {
+      const from = performance.now();
+      for (let t = 0; t < 40_000; t += 1000) old.guard.sample(t < 5000 ? 30 : 600, from + t, 1_000_000);
+    });
+    expect(old.guard.soundOnly).toBe(true);
+    ben.page.online = false;
+    await pass(60_000);
+    ben.page.online = true;
+    await app.until(() => ana.sees('Ben') && ben.sees('Ana'), 60_000);
+    expect(link(ana)).not.toBe(old);
+    expect(link(ana).guard.soundOnly).toBe(true);
+    await pass(1500);
+    expect(ben.session.peers.peek()[0].stats?.theirsPaused).toBe(true);
+    // (nothing waits on it any more)
+    await pass(60_000);
+    expect([link(ana).guard.soundOnly, ben.session.peers.peek()[0].stats?.theirsPaused]).toEqual([false, false]);
+  });
+
   for (const s of [4, 12, 30])
     it(`${s} s: the beat and the video do not jump back when it returns`, async () => {
       const { ana, ben } = await lesson();

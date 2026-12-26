@@ -199,6 +199,35 @@ describe('the music on a line that has become too narrow for it', () => {
     }
   });
 
+  it('their picture still fills the way back when ours has paused: that is no reason to send ours again', () => {
+    const g = new LatencyGuard();
+    played(g, 0, 20, good);
+    // (theirs pauses half a minute later: until then a third of what they play is lost here)
+    let sent = 0;
+    for (let t = 20; t < 100; t++) {
+      if (t % 2 === 0) g.sample(t < 76 ? 330 : 40, t * 1000, WANT, t < 76 ? 0.33 : 0);
+      if (t > 50 && t < 80) sent += Number(!g.soundOnly);
+    }
+    expect(sent).toBe(0);
+  });
+
+  it('the browser gave the connection up on that line: the new one begins as small, and does not take the queue for usual', () => {
+    const old = new LatencyGuard();
+    played(old, 0, 20, good);
+    played(old, 20, 30, () => 500);
+    expect(old.soundOnly).toBe(true);
+    const g = new LatencyGuard(old);
+    expect([g.soundOnly, g.soundOf(HIGH)]).toEqual([true, 64_000]);
+    g.anew(true);
+    played(g, 60, 15, () => 500);
+    expect([g.soundOnly, g.soundOf(HIGH)]).toEqual([true, 64_000]);
+    // (there is room by now)
+    played(g, 75, 200, good);
+    expect([g.cap, g.soundOf(HIGH)]).toEqual([Infinity, HIGH]);
+    // and after one that was as asked, everything is anew
+    expect(new LatencyGuard(g).held).toBe(false);
+  });
+
   it('a queue that is not ours: the picture is back after some seconds, both grow again, and it does not pause again', () => {
     const g = new LatencyGuard();
     played(g, 0, 20, good);
@@ -206,9 +235,9 @@ describe('the music on a line that has become too narrow for it', () => {
     for (let t = 20; t < 320; t++) {
       if (t % 2 === 0) g.sample(230 + (t % 8), t * 1000, WANT, 0.01);
       paused += Number(g.soundOnly);
-      if (t > 60) expect(g.soundOnly, `after ${t} s`).toBe(false);
+      if (t > 70) expect(g.soundOnly, `after ${t} s`).toBe(false);
     }
-    expect(paused).toBeLessThan(15);
+    expect(paused).toBeLessThan(25);
     expect([g.cap, g.soundOf(HIGH)]).toEqual([Infinity, HIGH]);
     // (what is usual now is that: a queue on it counts)
     g.sample(400, 320_000, WANT);
@@ -446,6 +475,24 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
     expect((await link.stats())!.theirsPaused).toBe(true);
     tell(false);
     expect((await link.stats())!.theirsPaused).toBe(false);
+    link.close();
+  });
+
+  it('so full that nothing is said of the sound: that is no sign that all of it arrives, and no reason for a picture', async () => {
+    [way, rtt] = ['wifi', 40];
+    const { link, wait } = connected();
+    link['local'].audio = {} as MediaStreamTrack;
+    await wait(10);
+    more = { ...none, lost: true, picture: 580, reports: 1 };
+    await wait(25);
+    for (let i = 0; i < 20; i++) {
+      await wait(5);
+      expect(filmed, `${i * 5} s later`).toBe(false);
+    }
+    // (now it is said, and all arrives, only later: the way has become longer)
+    [more, rtt] = [{ ...none }, 580];
+    await wait(35);
+    expect(filmed).toBe(true);
     link.close();
   });
 

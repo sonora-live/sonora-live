@@ -82,6 +82,8 @@ export interface LinkStats {
 const TRIPS = 5;
 /** the sound's own round trip is reported at most this often, about, ms */
 const REPORT_MS = 6000;
+/** nothing said of our sound for this long: much of what is said does not come */
+const UNSAID_MS = 15_000;
 const RESTART_AFTER_MS = 2500;
 /** something they are asked for is here by then, if there is a way */
 const ANSWERS_MS = 400;
@@ -214,7 +216,7 @@ export class PeerLink {
   /** the statistics are being asked for: they will not come (Firefox never answers for a connection closed meanwhile) */
   private noStats: (() => void) | null = null;
   /** keeps video from queuing ahead of sound and MIDI (src/net/guard.ts) */
-  readonly guard = new LatencyGuard();
+  readonly guard: LatencyGuard;
   /** measurement counters at the last poll: the guard only takes new measurements */
   private pairResponses = -1;
   /** the last round trips on the path in use */
@@ -234,8 +236,8 @@ export class PeerLink {
   /** when it opened (0: not yet) */
   private opened = 0;
   private reports = { audio: -1, video: -1 };
-  /** the share of our sound that does not arrive, as they last said (0 to 1) */
-  private missing = 0;
+  /** the share of our sound that does not arrive, as they last said (0 to 1), and when that was */
+  private missing = { share: 0, at: -Infinity };
   /** no picture for now, the line has room for the sound only (src/net/guard.ts): ours, as they were told, and theirs */
   private oursPaused = false;
   private theirsPaused = false;
@@ -252,8 +254,11 @@ export class PeerLink {
     tuning: OpusTuning;
     /** it takes the place of one that gave way (`yields`): the other side knows it by this id */
     cid?: string;
+    /** what held the connection back that it takes the place of */
+    guard?: LatencyGuard;
   }) {
     this.id = opts.id;
+    this.guard = new LatencyGuard(opts.guard);
     this.cid = opts.cid ?? Math.random().toString(36).slice(2, 12);
     this.initiator = opts.initiator;
     this.polite = opts.selfId < opts.id;
@@ -338,6 +343,7 @@ export class PeerLink {
       if (this.connectTimer) clearTimeout(this.connectTimer);
       this.connectTimer = null;
       for (const m of this.first.splice(0)) this.ctl.send(m);
+      if (this.oursPaused) this.sendControl({ t: 'picture', paused: true });
       this.setState('connected');
     };
     this.midi.onopen = () => this.onMidiOpen();
@@ -942,7 +948,6 @@ export class PeerLink {
       const kind = v.kind === 'audio' ? 'audio' : 'video';
       if (other(v, kind === 'audio' ? sound : picture)) continue;
       const ms = Math.round(v.roundTripTime * 1000);
-      if (kind === 'audio') this.missing = Number(v.fractionLost) || 0;
       if (kind === 'audio') out.audioRtt = ms;
       else if (pair?.availableOutgoingBitrate !== undefined) continue;
       // a new measurement when its count moves. Just after a change of path it may still be that of the one before; if
@@ -950,6 +955,7 @@ export class PeerLink {
       const n = Number(v.roundTripTimeMeasurements ?? 0);
       const old = now - this.trips.since < REPORT_MS && !(this.trips.same && ms > (out.rtt ?? 0));
       if (n !== this.reports[kind] && !old) fresh.push(ms);
+      if (n !== this.reports[kind] && kind === 'audio') this.missing = { share: Number(v.fractionLost) || 0, at: now };
       this.reports[kind] = n;
     }
     const delta = (key: string, v: Record<string, number>) => {
@@ -1032,7 +1038,7 @@ export class PeerLink {
     const tells = out.videoOut?.kbps && now - fileAt > AFTER_FILE_MS;
     const room = tells ? pair?.availableOutgoingBitrate : undefined;
     if (this.guard.look(typeof room === 'number' ? room : undefined)) void this.applyParams();
-    for (const rtt of fresh) this.guardLatency(rtt);
+    for (const rtt of fresh) this.guardLatency(rtt, out.audioLossPct / 100);
     if (out.rtt !== null) {
       // capture (~10 ms) + one 10 ms frame + network (half the round trip) + jitter buffer + playout (~10 ms). (What is
       // shown counts the devices at both ends as they are: `heardAfter` in src/app/sync.ts)
@@ -1048,8 +1054,13 @@ export class PeerLink {
   /** how long their sound last waited in the jitter buffer (ms; 0: nothing has come yet) */
   private bufferMs = 0;
 
-  private guardLatency(rtt: number): void {
-    if (this.guard.sample(rtt, performance.now(), this.videoAsked, this.missing)) void this.applyParams();
+  /** `lost`: the share of their sound that did not come */
+  private guardLatency(rtt: number, lost: number): void {
+    const now = performance.now();
+    // (on a full line the reports are lost as well)
+    const unsaid = this.local.audio && now - this.missing.at > UNSAID_MS;
+    const missing = unsaid ? 1 : this.missing.share;
+    if (this.guard.sample(rtt, now, this.videoAsked, Math.max(missing, lost))) void this.applyParams();
   }
 
   /** the picture's bitrate where nothing is in its way */
