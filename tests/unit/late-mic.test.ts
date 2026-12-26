@@ -77,6 +77,28 @@ describe('the microphone in Firefox on Linux', () => {
     expect(lesson(120, (s) => (s >= 65 ? 5000 : 0), { mic: (s) => (s < 60 || s > 65 ? one : null) })).toEqual([]);
   });
 
+  it('the sound output stands for four seconds with each microphone that is opened: it is not opened again for that', () => {
+    const late = new LateMic();
+    let mic = { from: 0 };
+    let stood = 0;
+    late.opened(mic, 0, false);
+    const found: number[] = [];
+    for (let s = 0; s < 900; s++) {
+      // (what one computer's clock did, second by second)
+      stood += [0, 388, 1000, 968, 1003, 492][s - mic.from] ?? 0;
+      // and that one stood still by itself as well, much later
+      if (s === 600) stood += 150;
+      if (!late.look(mic, s * 1000 - stood, s * 1000)) continue;
+      found.push(s);
+      mic = { from: s };
+      late.opened(mic, s * 1000 + 100, true);
+    }
+    expect(found).toHaveLength(2);
+    expect(found[0]).toBeLessThan(3);
+    expect(found[1]).toBeGreaterThanOrEqual(600);
+    expect(found[1]).toBeLessThan(610);
+  });
+
   it('it stands still again a moment later: that is put right too, a minute after the first time', () => {
     const found = lesson(300, (s) => (s >= 115 ? 240 : s >= 100 ? 120 : 0));
     expect(found).toHaveLength(2);

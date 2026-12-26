@@ -15,7 +15,9 @@ const LOOKS = 4;
 /** so far apart is no wobble, ms */
 const STOOD_MS = 40;
 /** a microphone just opened: what the sound output does for that alone is no stop. (Less than a second, so that the first look
- * counts: it is opened again as a lesson begins, and a computer stands still soon after) */
+ * counts: it is opened again as a lesson begins, and a computer stands still soon after. But where nothing else plays, some
+ * outputs stand for seconds with each microphone that is opened. Taken for a computer that stood still, it was opened again
+ * every minute, all lesson long. So it counts from the first second in which the sound runs) */
 const NEW_MS = 900;
 /** not more often than this: opening it again is a gap in the sound, too */
 const REST_MS = 60_000;
@@ -24,6 +26,8 @@ export class LateMic {
   private of: object | null = null;
   private since = 0;
   private behind: number[] = [];
+  /** what the sound's clock was behind the page's at the last look, whatever microphone there was */
+  private before = Infinity;
   /** it is late (not said yet, if the last time was a moment ago) */
   private late = false;
   /** a microphone not looked at yet, and when it was opened */
@@ -41,6 +45,9 @@ export class LateMic {
   /** One look, once a second: the microphone in use (null: none, or the context does not run), the context's time and the
    * page's (ms). True: the microphone is late, from now on. */
   look(mic: object | null, sound: number, page: number): boolean {
+    const behind = page - sound;
+    const stands = behind - this.before >= STOOD_MS;
+    this.before = behind;
     if (mic !== this.of) {
       this.of = mic;
       // (looked at anew, because the sound was interrupted: as if it were opened now)
@@ -49,8 +56,8 @@ export class LateMic {
       this.behind = [];
       this.late = !!mic && mic === this.first;
     }
-    if (!mic || page - this.since < NEW_MS) return false;
-    this.behind.push(page - sound);
+    if (!mic || page - this.since < NEW_MS || (stands && !this.behind.length && !this.late)) return false;
+    this.behind.push(behind);
     if (this.behind.length > LOOKS) {
       if (this.behind.length > 2 * LOOKS) this.behind.shift();
       const by = Math.min(...this.behind.slice(-LOOKS)) - Math.min(...this.behind.slice(0, -LOOKS));
