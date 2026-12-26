@@ -12,8 +12,8 @@
 // around it: on 200 kbit/s for two, or 400 for three, every twentieth moment of the sound was missing beside it, and one in a
 // hundred (what the line itself lost) without. It comes back in the same way as the sound's size: after calm time, and less
 // and less often where that was too much. If the queue stands without it as well, and hardly anything is lost, it is not
-// ours (someone else loads something, or the way has become longer): the picture is back, and this is the usual way from now
-// on.
+// ours (someone else loads something): the picture is back, and this is the usual way from now on. Nor is it a queue where the
+// round trips are long and all alike, whatever we send, and both sides miss nothing: the way itself has become longer.
 //
 // The round trip has both ways in it, and at home the way up is often the narrow one. Taken for our own, a queue on theirs
 // kept our picture and our sound small as well, for as long as their line was poor. So it is ours only if nothing says
@@ -50,6 +50,10 @@ const LATELY_MS = 3000;
 const SECOND_MS = 900;
 /** much is missing for so many seconds in a row: that is no hiccup of the Wi-Fi */
 const HICCUP = 3;
+/** long round trips that differ by no more than this for so long, however little we send, and both say that nothing is lost:
+ * that is no queue. The way has become longer */
+const WAVERS_MS = 20;
+const STEADY_MS = 7000;
 /** then the picture does not pause again for so long */
 const VAIN_MS = 5 * 60_000;
 /** calm time before the sound is tried larger: twice as long after each time that this was too much */
@@ -88,10 +92,12 @@ export class LatencyGuard {
   /** since when the round trip has been calm (null: it is not) */
   private calmSince: number | null = null;
   /** how much of the sound was missing in the last second (0 to 1): of ours, as they say (undefined: they do not), of theirs
-   * here, and when that was much; and for how many seconds in a row much has been missing */
-  private lost = { ours: undefined as number | undefined, theirs: 0, theirsAt: -Infinity, much: 0 };
+   * here, and when that was much; for how many seconds in a row much has been missing; and when anything last was */
+  private lost = { ours: undefined as number | undefined, theirs: 0, theirsAt: -Infinity, much: 0, at: -Infinity };
   /** the usual round trip, as far as is known */
   private base = Infinity;
+  /** what it was before a longer one was taken for usual. (Should much be lost from then on, it was a queue after all) */
+  private shorter = Infinity;
   /** when the queue last turned out not to be ours */
   private vain = -Infinity;
   /** how long it has to be before the picture gets more */
@@ -113,6 +119,7 @@ export class LatencyGuard {
     if (!before?.held) return;
     this.cap = before.cap;
     this.base = before.base;
+    this.shorter = before.shorter;
     this.vain = before.vain;
     this.raiseEvery = before.raiseEvery;
     this.sound = { ...asAsked(), step: before.sound.step, wait: before.sound.wait };
@@ -146,6 +153,29 @@ export class LatencyGuard {
     return wide || (ours !== undefined && ours <= LITTLE_LOST && now - theirsAt < LATELY_MS);
   }
 
+  /** The last round trips have been long and steady, and nothing was lost meanwhile: they are of the way itself. */
+  private longerWay(now: number): boolean {
+    if (this.lost.ours === undefined) return false;
+    const { log, base } = this;
+    let [from, min, max] = [log.length, Infinity, 0];
+    while (from > 0) {
+      const { rtt } = log[from - 1];
+      [min, max] = [Math.min(min, rtt), Math.max(max, rtt)];
+      if (rtt <= base + QUEUE_MS || max - min > WAVERS_MS) break;
+      from--;
+    }
+    const since = log[from]?.t ?? now;
+    if (log.length - from < 3 || now - since < STEADY_MS || this.lost.at >= since) return false;
+    this.usualFrom(since);
+    return true;
+  }
+
+  /** The round trips from then on are the usual ones. */
+  private usualFrom(t: number): void {
+    this.shorter = Math.min(this.shorter, this.base);
+    this.log = this.log.filter((x) => x.t >= t);
+  }
+
   /** The line has room for the sound only: no picture is sent. */
   get soundOnly(): boolean {
     return this.sound.step === NO_PICTURE;
@@ -160,7 +190,7 @@ export class LatencyGuard {
     // (as usual as before, then: learnt anew now, it would be the queue)
     if (same && held) return false;
     this.log = [];
-    this.base = Infinity;
+    this.base = this.shorter = Infinity;
     if (same) return false;
     this.vain = -Infinity;
     this.sound = asAsked();
@@ -188,8 +218,13 @@ export class LatencyGuard {
       theirs,
       theirsAt: theirs > MUCH_LOST ? now : this.lost.theirsAt,
       much: (ours ?? theirs) > MUCH_LOST ? this.lost.much + 1 : 0,
+      at: Math.max(ours ?? 0, theirs) > LITTLE_LOST ? now : this.lost.at,
     };
-    if (this.soundOnly && Math.max(ours ?? 0, theirs) > LITTLE_LOST) sound.stands = now;
+    if (this.soundOnly && this.lost.at === now) sound.stands = now;
+    if (this.lost.much >= HICCUP && this.base > this.shorter + QUEUE_MS) {
+      this.base = this.shorter;
+      this.vain = -Infinity;
+    }
     // (on a full line the measurements are lost as well, and come every five or ten seconds: meanwhile the last one holds)
     const last = this.log.at(-1);
     const still = !!last && this.queued && this.lost.much >= HICCUP && now - last.t >= SECOND_MS;
@@ -211,7 +246,7 @@ export class LatencyGuard {
     const least = () => this.log.reduce((min, x) => Math.min(min, x.rtt), Infinity);
     // (a queue that has stood all that time is not the usual way: taken for it, everything grew again, and the sound went to
     // pieces. It is once nothing we can do makes it shorter)
-    if (least() <= this.base + QUEUE_MS || now - this.vain < VAIN_MS) this.base = least();
+    if (this.longerWay(now) || least() <= this.base + QUEUE_MS || now - this.vain < VAIN_MS) this.base = least();
     const { base } = this;
     let cap = this.cap;
     const queued = rtt > base + QUEUE_MS && !this.theirQueue(now, wanted);
@@ -265,7 +300,7 @@ export class LatencyGuard {
     if (!tried && now - s.stands < STANDS_MS[this.lost.much ? 0 : s.step]) return false;
     if (this.soundOnly) {
       this.vain = now;
-      this.log = this.log.filter((x) => x.t >= s.stands);
+      this.usualFrom(s.stands);
       s.stands = -1;
       s.step--;
       return true;

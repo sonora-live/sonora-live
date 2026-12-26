@@ -51,6 +51,8 @@ describe('latency guard', () => {
 describe('the music on a line that has become too narrow for it', () => {
   const HIGH = 192_000;
   type Line = (sound: number, t: number) => number;
+  /** a queue is never as long twice in a row */
+  const waver = (rtt: number, t: number) => (rtt < 300 ? rtt : rtt + ((t >> 1) % 2) * 30);
   /** how much of the sound does not arrive, ours there and theirs here */
   type Lost = { ours?: number; theirs?: number };
   /** `line(sound)`: the round trip on it while so much is sent, measured every 2 s; the picture is whatever there is */
@@ -58,7 +60,7 @@ describe('the music on a line that has become too narrow for it', () => {
     const sent: number[] = [];
     for (let t = from; t < from + seconds; t++) {
       g.look(t * 1000, WANT, { bps, ...lost });
-      if (t % 2 === 0) g.sample(line(g.soundOf(HIGH), t), t * 1000, WANT);
+      if (t % 2 === 0) g.sample(waver(line(g.soundOf(HIGH), t), t), t * 1000, WANT);
       sent.push(g.soundOf(HIGH));
     }
     return sent;
@@ -207,8 +209,8 @@ describe('the music on a line that has become too narrow for it', () => {
       played(g, 0, 20, good);
       for (let t = 20; ; t++) {
         g.look(t * 1000, 250_000, lost);
-        if (t % 8 === 0) g.sample(500, t * 1000, 250_000);
-        if (g.soundOnly) return t - 20;
+        if (t % 8 === 0) g.sample(500 + (t % 16) * 4, t * 1000, 250_000);
+        if (g.soundOnly || t > 200) return t - 20;
       }
     };
     expect(until({ ours: 0.3 })).toBeLessThan(14);
@@ -284,8 +286,9 @@ describe('the music on a line that has become too narrow for it', () => {
     const g = new LatencyGuard();
     played(g, 0, 20, good);
     let paused = 0;
+    // (somebody else on this line loads something for minutes: a long wait, now more, now less)
     for (let t = 20; t < 320; t++) {
-      played(g, t, 1, () => 230 + (t % 8), undefined, { ours: 0.01, theirs: 0.01 });
+      played(g, t, 1, () => 230 + (t % 8) * 6, undefined, { ours: 0.01, theirs: 0.01 });
       paused += Number(g.soundOnly);
       if (t > 70) expect(g.soundOnly, `after ${t} s`).toBe(false);
     }
@@ -294,6 +297,30 @@ describe('the music on a line that has become too narrow for it', () => {
     // (what is usual now is that: a queue on it counts)
     g.sample(400, 320_000, WANT);
     expect(g.cap).toBeLessThan(WANT);
+  });
+
+  it('the way has become longer: long round trips, all alike, and nothing is lost. The picture does not pause for that', () => {
+    const g = new LatencyGuard();
+    played(g, 0, 20, good);
+    const after: number[] = [];
+    for (let t = 20; t < 80; t++) {
+      after.push(...played(g, t, 1, () => 190 + (t % 6), undefined, { ours: 0, theirs: 0.01 }));
+      expect(g.soundOnly).toBe(false);
+    }
+    expect(after.filter((bps) => bps < HIGH).length).toBeLessThan(20);
+    expect([g.cap, after.at(-1)]).toEqual([Infinity, HIGH]);
+  });
+
+  it('a full line on which nothing is lost for some seconds: no longer way, and seen as soon as much is lost', () => {
+    const g = new LatencyGuard();
+    played(g, 0, 20, good);
+    const steady = () => 290;
+    played(g, 20, 20, steady, undefined, { ours: 0.2, theirs: 0.2 });
+    expect(g.soundOnly).toBe(true);
+    played(g, 40, 30, steady, undefined, { ours: 0.01, theirs: 0.01 });
+    expect(g.soundOnly).toBe(false);
+    played(g, 70, 12, steady, undefined, { ours: 0.2, theirs: 0.2 });
+    expect(g.soundOnly).toBe(true);
   });
 
   it('on another network it is as asked again', () => {
