@@ -144,8 +144,9 @@ writes, and while the keyboard is on the screen, the page keeps its size (`inWin
   chosen anew each time, whatever it was before. Nothing to get stuck in.
 - **How much is sent** ([`guard.ts`](../src/net/guard.ts), what the picture may take, and on a very narrow line the sound,
   until the picture pauses; [`pace.ts`](../src/app/pace.ts), how much of a file is on its way at once): numbers that follow
-  what was measured last, down at once and up again slowly. (`oursPaused` in `peer.ts` is what the browser and the other
-  side were last told of it, `theirsPaused` what they told us.)
+  what was measured last, down at once and up again slowly. (Whose way is full is no state either: it follows from what
+  arrived in the last seconds, on both sides. In `peer.ts`, `missing` is what they said of that a moment ago, `oursPaused`
+  what the browser and the other side were last told of the pause, `theirsPaused` what they told us.)
 - **What happens once** (`ending` and `over` in [`take.ts`](../src/app/take.ts), a recording being closed or cut short;
   `stopped` in [`blur.ts`](../src/media/blur.ts)): no, then yes, for as long as the object lives. In the same way `works`
   there (this model has given a mask) and `started` in [`youtube.ts`](../src/app/youtube.ts) (the video was started here

@@ -153,19 +153,19 @@ export class LatencyGuard {
     return wide || (ours !== undefined && ours <= LITTLE_LOST && now - theirsAt < LATELY_MS);
   }
 
-  /** The last round trips have been long and steady, and nothing was lost meanwhile: they are of the way itself. */
+  /** The last round trips have been long and steady, and nothing was lost all that time: they are of the way itself. */
   private longerWay(now: number): boolean {
     if (this.lost.ours === undefined) return false;
     const { log, base } = this;
     let [from, min, max] = [log.length, Infinity, 0];
     while (from > 0) {
-      const { rtt } = log[from - 1];
+      const { t, rtt } = log[from - 1];
       [min, max] = [Math.min(min, rtt), Math.max(max, rtt)];
-      if (rtt <= base + QUEUE_MS || max - min > WAVERS_MS) break;
+      if (t <= this.lost.at || rtt <= base + QUEUE_MS || max - min > WAVERS_MS) break;
       from--;
     }
     const since = log[from]?.t ?? now;
-    if (log.length - from < 3 || now - since < STEADY_MS || this.lost.at >= since) return false;
+    if (log.length - from < 3 || now - since < STEADY_MS) return false;
     this.usualFrom(since);
     return true;
   }
