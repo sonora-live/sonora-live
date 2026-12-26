@@ -1331,7 +1331,8 @@ test('the Music strip: a shared metronome, started by one, heard and changed by 
   await expect(nudge).toContainText('ms here');
   const before = await delay();
   expect(before).toBeGreaterThan(0);
-  // (three presses on the same spot, without looking: nothing moves there)
+  // (three presses on the same spot, without looking: nothing moves there. What has only just come takes no press: taps.ts)
+  await expect(nudge.locator('[data-unseen]')).toHaveCount(0);
   const later = (await nudge.getByRole('button', { name: 'Later here' }).boundingBox())!;
   for (let i = 0; i < 3; i++) {
     await b.mouse.click(later.x + later.width / 2, later.y + later.height / 2);

@@ -137,6 +137,8 @@ test('with the keys alone on a page enlarged twice: nothing under the chat is re
   const mia = await person(browser, 'Mia', 'student', code);
   await enter(mia);
   await expect(p.getByTestId('knock')).toBeVisible({ timeout: 20_000 });
+  // (the message that says who came lies over it on so small a screen, and goes by itself)
+  await expect(p.locator('.toast')).toHaveCount(0, { timeout: 20_000 });
   // all the way round: what has the focus is what is seen there
   const names: string[] = [];
   for (let i = 0; i < 40; i++) {
