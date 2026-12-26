@@ -349,7 +349,8 @@ Measured by the browser tests over the network simulator (the numbers each run p
 | MIDI under 0 to 30 ms of jitter | the rhythm as heard stays within 3 ms |
 | MIDI with 3 % loss and jitter | no note lost, none left hanging |
 | A 700 kbit/s link each way | his sound keeps its 190 kbit/s, 0.4 % concealed; his picture adapts (about 300 kbit/s) |
-| A 300 kbit/s link each way | his sound at 96 kbit/s, whole; his picture still moves (180p, 20 frames a second). Firefox needs up to 25 s to get there, and goes down to 64 kbit/s |
+| A 300 kbit/s link each way | his sound at 96 kbit/s, whole; his picture still moves (180p, 20 frames a second). Firefox needs up to 40 s to get there, and goes down to 64 kbit/s |
+| A 150 kbit/s link each way | the pictures pause within about 15 s, and both are told; his sound goes on at 64 kbit/s, 2 to 3 % concealed (now and then a picture is tried, which costs a moment). Wider again, the pictures are back within a minute |
 | A file sent while he plays, 2 Mbit/s | his sound stays whole and comes 26 ms later than before (179 ms when nothing held the file back) |
 | Echo on speakers, 200 ms each way | the music-safe canceller takes 16 to 23 dB out |
 | A lesson through a TURN relay | the sound at its full 192 kbit/s, the picture at 250 kbit/s: 1.4 to 2.0 Mbit/s through the relay, both ways (was 2.9) |
@@ -437,7 +438,7 @@ instead, and `?debug` to see the connection log in the console.
 | `npm run typecheck` | TypeScript, strict |
 | `npm test` | Unit tests: room rendezvous, whole lessons in one process (arrivals, reloads, sleeping laptops, failing networks, also in random order), MIDI wire protocol under loss, BLE-MIDI parser, echo filter, Opus tuning, piano mapping and loading order, translations complete |
 | `npm run e2e` | Browser tests, both projects below. `-- --project chromium`: real WebRTC between Chromium instances (meet, stereo Opus in 10 ms frames, chat, MIDI to the other side's instrument without echo, lock and knock, reload, simultaneous join, auto voice mode, leave, recording and its recovery, the score with ink saved as PDF, the host's controls, a phone as a camera, a screen's sound, background blur, YouTube in time, shortcuts, six languages) |
-| `npm run e2e -- --project network` | Over simulated networks (`server/netsim.ts`, its own CI job): delay, jitter, loss and capacity. A long-distance link (up to 200 ms each way, jitter): backing track, metronome and MIDI in time with the other side's sound, measured by ear, and the track's echo removed on speakers; a narrow link: the sound kept whole while the picture gives way |
+| `npm run e2e -- --project network` | Over simulated networks (`server/netsim.ts`, its own CI job): delay, jitter, loss and capacity. A long-distance link (up to 200 ms each way, jitter): backing track, metronome and MIDI in time with the other side's sound, measured by ear, and the track's echo removed on speakers; a narrow link: the sound kept whole while the picture gives way, or pauses |
 | | Also MIDI and the microphone without a track over bad networks: rhythm under jitter, 3% loss, an uneven link, the other side's sound coming back from speakers, the delay shown against the real one as the network worsens |
 | `npx playwright install firefox` then `E2E_FIREFOX=1 npm run e2e -- --project firefox --project firefox-network` | The same browser tests in Firefox (on Linux: a sound server such as PulseAudio, and a display such as Xvfb for the background blur's WebGL) |
 | `npm run netsim` | The network simulator on its own, to try the app by hand over a slow link (see `server/netsim.ts`) |
