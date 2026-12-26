@@ -77,26 +77,29 @@ describe('the microphone in Firefox on Linux', () => {
     expect(lesson(120, (s) => (s >= 65 ? 5000 : 0), { mic: (s) => (s < 60 || s > 65 ? one : null) })).toEqual([]);
   });
 
-  it('the sound output stands for four seconds with each microphone that is opened: it is not opened again for that', () => {
+  it('the sound output stands for four seconds with each microphone that is opened: once more, with the output kept awake', () => {
     const late = new LateMic();
     let mic = { from: 0 };
     let stood = 0;
     late.opened(mic, 0, false);
     const found: number[] = [];
+    const slept: boolean[] = [];
     for (let s = 0; s < 900; s++) {
-      // (what one computer's clock did, second by second)
+      // (what one computer's clock did, second by second. Kept awake it would not; it does all the same: that is all there is)
       stood += [0, 388, 1000, 968, 1003, 492][s - mic.from] ?? 0;
       // and that one stood still by itself as well, much later
       if (s === 600) stood += 150;
       if (!late.look(mic, s * 1000 - stood, s * 1000)) continue;
       found.push(s);
+      slept.push(late.sleeps);
       mic = { from: s };
       late.opened(mic, s * 1000 + 100, true);
     }
-    expect(found).toHaveLength(2);
+    expect(slept).toEqual([false, true, true]);
     expect(found[0]).toBeLessThan(3);
-    expect(found[1]).toBeGreaterThanOrEqual(600);
-    expect(found[1]).toBeLessThan(610);
+    expect(found[1]).toBeLessThan(10);
+    expect(found[2]).toBeGreaterThanOrEqual(600);
+    expect(found[2]).toBeLessThan(610);
   });
 
   it('it stands still again a moment later: that is put right too, a minute after the first time', () => {

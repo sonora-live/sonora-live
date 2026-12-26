@@ -694,6 +694,34 @@ it('Firefox on Linux, her microphone was asked for before any sound ran: opened 
   expect(ana.session.media.micLive.peek()).toBe(true);
 });
 
+it('Firefox on Linux, on a sound output that sleeps while nothing else plays: silence keeps it awake, and she is in time', async () => {
+  const userAgent = 'Mozilla/5.0 (X11; Linux x86_64; rv:157.0) Gecko/20100101 Firefox/157.0';
+  const { ana, tab } = await alone({}, { userAgent });
+  // the sound stands for four seconds with each microphone that is opened, unless something else plays there
+  const [context, others] = [FakeContext.engine, FakeContext.all.length];
+  const awake = () => FakeContext.all.slice(others).some((c) => c.state === 'running');
+  let [stood, at, last] = [performance.now(), 0, tab.open[0]];
+  Object.defineProperty(context, 'currentTime', { get: () => (performance.now() - stood) / 1000 });
+  const opened: unknown[] = [];
+  const seconds = async (n: number) => {
+    for (let i = 0; i < n * 10; i++) {
+      await pass(100);
+      if (tab.open[0] && tab.open[0] !== last) {
+        opened.push((last = tab.open[0]));
+        if (!awake()) at = performance.now();
+      }
+      if (performance.now() - at < 4000 && opened.length && !awake()) stood += 100;
+    }
+  };
+  void ana.do((s) => s.media.apart(async () => {}));
+  await seconds(300);
+  // (that one, and one more once it was known; at another rate: with the same one Firefox makes one stream of both)
+  expect(opened).toHaveLength(2);
+  expect(FakeContext.all.slice(others).map((c) => c.sampleRate !== context.sampleRate)).toEqual([true]);
+  expect(tab.open).toEqual([opened[1]]);
+  expect(ana.session.media.micLive.peek()).toBe(true);
+});
+
 it('Firefox on Linux, and it stood still a second or two after her microphone was opened: noticed all the same', async () => {
   const userAgent = 'Mozilla/5.0 (X11; Linux x86_64; rv:157.0) Gecko/20100101 Firefox/157.0';
   for (const at of [1100, 1500, 1900, 2500]) {

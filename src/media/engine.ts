@@ -192,6 +192,25 @@ class AudioEngine {
     return this.ctx;
   }
 
+  /** Something plays on this output from now on, whatever else does: silence. (An output that sleeps while nothing does takes
+   * seconds to wake, and a microphone opened meanwhile is late: src/media/late-mic.ts.) At another rate than ours: of two
+   * contexts with the same one Firefox makes one stream, and that one is what is opened anew with the microphone. */
+  async keepAwake(): Promise<void> {
+    if (!this.ctx || this.silence) return;
+    const ctx = (this.silence = new window.AudioContext({
+      sampleRate: this.ctx.sampleRate === 48_000 ? 44_100 : 48_000,
+    }));
+    const none = ctx.createGain();
+    none.gain.value = 0;
+    none.connect(ctx.destination);
+    const on = ctx.createOscillator();
+    on.connect(none);
+    on.start();
+    await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1000))]);
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  private silence: AudioContext | null = null;
+
   /** What this page plays, the track and its piano, with one sound on both speakers (`monoHere` in mic-plan.ts). */
   playInMono(on: boolean): void {
     this.mono = on;

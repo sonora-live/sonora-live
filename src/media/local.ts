@@ -487,8 +487,9 @@ export class LocalMedia {
     const { ctx } = engine;
     const mic = now.is === 'open' && ctx?.state === 'running' ? now.mic : null;
     if (!this.late.look(mic, (ctx?.currentTime ?? 0) * 1000, performance.now()) || !mic) return;
-    log('the microphone is late: opened again');
+    log(`the microphone is late: opened again${this.late.sleeps ? ', with the sound output kept awake' : ''}`);
     void this.run(async () => {
+      if (this.late.sleeps) await engine.keepAwake();
       const m = this.mic.peek();
       // (over, or opened again for something else meanwhile)
       if (m.is !== 'open' || m.mic !== mic) return;
