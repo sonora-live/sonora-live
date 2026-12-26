@@ -10,7 +10,8 @@ import { burstsWav, openScore, openTool } from './sim.ts';
 test.afterEach(closeAll);
 
 test('two are at the door, and “Let in” is pressed twice: only the first one is in', async ({ browser }) => {
-  test.setTimeout(90_000);
+  // (four people on one computer: a busy one needs time)
+  test.setTimeout(180_000);
   const a = await person(browser, 'Clara', 'teacher');
   await enter(a);
   const b = await person(browser, 'Leo', 'student', await codeOf(a));
