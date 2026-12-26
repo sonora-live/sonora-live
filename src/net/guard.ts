@@ -45,7 +45,8 @@ const STANDS_MS = [1500, 5000, 5000, 20_000];
  * seconds. On 300 kbit/s, where there is room for a picture, it was gone before the step before had shown) */
 export const LITTLE_LOST = 0.05;
 const MUCH_LOST = 0.1;
-/** a picture that is back begins with a large one: the queue of that alone is over by then */
+/** a picture that is back begins with a large one: the queue of that alone is over by then. (Unless much of the sound is
+ * missing beside it: then it is too much) */
 const FIRST_PICTURE_MS = 1500;
 /** what the round trip says now is of what was lost up to this long ago */
 const LATELY_MS = 3000;
@@ -95,11 +96,18 @@ export class LatencyGuard {
   /** since when the round trip has been calm (null: it is not) */
   private calmSince: number | null = null;
   /** how much of the sound was missing in the last second (0 to 1): of ours, as they say (undefined: they do not), of theirs
-   * here, and when that was much; for how many seconds in a row much has been missing; and when anything last was */
-  private lost = { ours: undefined as number | undefined, theirs: 0, theirsAt: -Infinity, much: 0, at: -Infinity };
+   * here, and when that was much; for how many seconds in a row some has been missing, and much; and when any last was */
+  private lost = {
+    ours: undefined as number | undefined,
+    theirs: 0,
+    theirsAt: -Infinity,
+    some: 0,
+    much: 0,
+    at: -Infinity,
+  };
   /** the usual round trip, as far as is known */
   private base = Infinity;
-  /** what it was before a longer one was taken for usual. (Should much be lost from then on, it was a queue after all) */
+  /** what it was before a longer one was taken for usual. (Should some of the sound be lost from then on, it was a queue) */
   private shorter = Infinity;
   /** when the queue last turned out not to be ours */
   private vain = -Infinity;
@@ -220,11 +228,13 @@ export class LatencyGuard {
       ours,
       theirs,
       theirsAt: theirs > MUCH_LOST ? now : this.lost.theirsAt,
+      some: (ours ?? theirs) > LITTLE_LOST ? this.lost.some + 1 : 0,
       much: (ours ?? theirs) > MUCH_LOST ? this.lost.much + 1 : 0,
       at: Math.max(ours ?? 0, theirs) > LITTLE_LOST ? now : this.lost.at,
     };
     if (this.soundOnly && this.lost.at === now) sound.stands = now;
-    if (this.lost.much >= HICCUP && this.base > this.shorter + QUEUE_MS) {
+    // (what was taken for the usual way was a queue after all, and ours: theirs paused long after ours, say)
+    if (this.lost.some >= HICCUP && this.base > this.shorter + QUEUE_MS) {
       this.base = this.shorter;
       this.vain = -Infinity;
     }
@@ -301,7 +311,8 @@ export class LatencyGuard {
     const pauses = s.step === SOUND_BPS.length;
     if (pauses && now - this.vain < VAIN_MS) return false;
     if (s.stands < 0) s.stands = now;
-    const stands = tried ? (pauses ? FIRST_PICTURE_MS : 0) : STANDS_MS[this.lost.much && !pauses ? 0 : s.step];
+    const { much } = this.lost;
+    const stands = tried ? (pauses && !much ? FIRST_PICTURE_MS : 0) : STANDS_MS[much && !pauses ? 0 : s.step];
     if (now - s.stands < stands) return false;
     if (this.soundOnly) {
       this.vain = now;

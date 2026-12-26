@@ -254,6 +254,11 @@ describe('the music on a line that has become too narrow for it', () => {
     h.sample(320, (u + 1) * 1000, WANT);
     h.sample(350, (u + 3) * 1000, WANT);
     expect(h.soundOnly).toBe(true);
+    // at once, if it costs the sound
+    const [i, v] = paused();
+    i.look((v + 1) * 1000, WANT, { ours: 0.4, theirs: 0 });
+    i.sample(320, (v + 1) * 1000, WANT);
+    expect(i.soundOnly).toBe(true);
   });
 
   it('their picture still fills the way back when ours has paused: that is no reason to send ours again', () => {
@@ -346,6 +351,21 @@ describe('the music on a line that has become too narrow for it', () => {
     }
     expect(after.filter((bps) => bps < HIGH).length).toBeLessThan(20);
     expect([g.cap, after.at(-1)]).toEqual([Infinity, HIGH]);
+  });
+
+  it('theirs pauses long after ours: a queue taken for theirs until then is seen to be ours as soon as our sound suffers', () => {
+    const g = new LatencyGuard();
+    played(g, 0, 20, good);
+    played(g, 20, 20, () => 500, undefined, { ours: 0.2, theirs: 0.2 });
+    expect(g.soundOnly).toBe(true);
+    // (their picture still fills the way back; hardly anything is lost of it)
+    let t = 40;
+    while (g.soundOnly && t < 80) played(g, t++, 1, () => 400, undefined, { ours: 0, theirs: 0.03 });
+    expect(g.soundOnly).toBe(false);
+    // ours is back, and now it is too much for the line: a twelfth of the sound is lost
+    const from = t;
+    while (!g.soundOnly && t < from + 60) played(g, t++, 1, () => 400, undefined, { ours: 0.08, theirs: 0 });
+    expect(t - from).toBeLessThan(20);
   });
 
   it('a full line on which nothing is lost for some seconds: no longer way, and seen as soon as much is lost', () => {
