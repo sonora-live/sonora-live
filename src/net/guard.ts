@@ -14,6 +14,11 @@
 // and less often where that was too much. If the queue stands without it as well, and hardly anything is lost, it is not
 // ours (someone else loads something, or the way has become longer): the picture is back, and this is the usual way from now
 // on.
+//
+// The round trip has both ways in it, and at home the way up is often the narrow one. Taken for our own, a queue on theirs
+// kept our picture and our sound small as well, for as long as their line was poor. So it is ours only if nothing says
+// otherwise: the browser, where it knows the line (`wide`), or else what arrives (they lose nothing of our sound, we lose much
+// of theirs: each side tells the other, once a second, while there is trouble).
 
 /** a round trip this much above its usual value means a queue is building on the path */
 export const QUEUE_MS = 60;
@@ -35,8 +40,16 @@ const NO_PICTURE = SOUND_BPS.length + 1;
  * without a picture, it is not ours (nor theirs: the round trip has both ways in it, and their picture pauses seconds later
  * than ours) */
 const STANDS_MS = [1500, 5000, 5000, 20_000];
-/** (a line that is full loses more than this share of the sound) */
-const LITTLE_LOST = 0.05;
+/** (a line that is full loses more than this share of the sound); and where so much of it is missing, each step comes as soon
+ * as the first one */
+export const LITTLE_LOST = 0.05;
+const MUCH_LOST = 0.1;
+/** what the round trip says now is of what was lost up to this long ago */
+const LATELY_MS = 3000;
+/** a second has gone by since the last measurement, about */
+const SECOND_MS = 900;
+/** much is missing for so many seconds in a row: that is no hiccup of the Wi-Fi */
+const HICCUP = 3;
 /** then the picture does not pause again for so long */
 const VAIN_MS = 5 * 60_000;
 /** calm time before the sound is tried larger: twice as long after each time that this was too much */
@@ -49,6 +62,8 @@ const TRIED_MS = 15_000;
 const WIDE_BPS = 500_000;
 const ROOM_BPS = 400_000;
 const NARROW_BPS = 300_000;
+/** the sound as it is asked for, about, with what is around it */
+const SOUND_TAKES_BPS = 200_000;
 
 const asAsked = () => ({
   step: 0,
@@ -59,12 +74,22 @@ const asAsked = () => ({
   why: 'queue' as 'queue' | 'line' | 'both',
 });
 
+/** What one second has shown (see `look`). */
+export interface Seen {
+  bps?: number;
+  ours?: number;
+  theirs?: number;
+}
+
 export class LatencyGuard {
   /** video bitrate allowed now (Infinity: whatever was asked) */
   cap = Infinity;
   private log: { t: number; rtt: number }[] = [];
   /** since when the round trip has been calm (null: it is not) */
   private calmSince: number | null = null;
+  /** how much of the sound was missing in the last second (0 to 1): of ours, as they say (undefined: they do not), of theirs
+   * here, and when that was much; and for how many seconds in a row much has been missing */
+  private lost = { ours: undefined as number | undefined, theirs: 0, theirsAt: -Infinity, much: 0 };
   /** the usual round trip, as far as is known */
   private base = Infinity;
   /** when the queue last turned out not to be ours */
@@ -104,6 +129,23 @@ export class LatencyGuard {
     return this.cap !== Infinity || this.sound.step > 0;
   }
 
+  /** There is a queue, whoever's it is, or something is held back: a time to tell each other how much arrives. */
+  get troubled(): boolean {
+    return this.held || this.queued;
+  }
+
+  /** the round trip was last a long one */
+  private get queued(): boolean {
+    return (this.log.at(-1)?.rtt ?? 0) > this.base + QUEUE_MS;
+  }
+
+  /** The queue there is now is on their way to us, not on ours. */
+  private theirQueue(now: number, wanted: number): boolean {
+    const wide = this.line.bps < Infinity && this.line.bps > 2 * (Math.min(this.cap, wanted) + SOUND_TAKES_BPS);
+    const { ours, theirsAt } = this.lost;
+    return wide || (ours !== undefined && ours <= LITTLE_LOST && now - theirsAt < LATELY_MS);
+  }
+
   /** The line has room for the sound only: no picture is sent. */
   get soundOnly(): boolean {
     return this.sound.step === NO_PICTURE;
@@ -132,16 +174,28 @@ export class LatencyGuard {
    * What the browser takes the line for, once a second (undefined: it does not say, or sends no picture to find out by).
    * One that has become narrow it knows after a second or two; the round trip, whose measurements wait in the same queue,
    * may take ten. (The first seconds of a connection start low. And of a line that stuttered for a moment it thinks little
-   * for a while, if the picture is so small, of a covered camera, that it learns nothing from it.) True when what may be
-   * sent changed.
+   * for a while, if the picture is so small, of a covered camera, that it learns nothing from it.) And how much of the sound
+   * was missing in that second (0 to 1): of `ours`, as they said just now (undefined: they did not), and of `theirs` here.
+   * True when what may be sent changed.
    */
-  look(bps = Infinity): boolean {
+  look(now: number, wanted: number, { bps = Infinity, ours, theirs = 0 }: Seen = {}): boolean {
     const { line, sound } = this;
     line.bps = bps;
     line.wide ||= bps > WIDE_BPS && bps < Infinity;
     line.narrow = line.wide && bps < NARROW_BPS ? line.narrow + 1 : 0;
+    this.lost = {
+      ours,
+      theirs,
+      theirsAt: theirs > MUCH_LOST ? now : this.lost.theirsAt,
+      much: (ours ?? theirs) > MUCH_LOST ? this.lost.much + 1 : 0,
+    };
+    if (this.soundOnly && Math.max(ours ?? 0, theirs) > LITTLE_LOST) sound.stands = now;
+    // (on a full line the measurements are lost as well, and come every five or ten seconds: meanwhile the last one holds)
+    const last = this.log.at(-1);
+    const still = !!last && this.queued && this.lost.much >= HICCUP && now - last.t >= SECOND_MS;
+    const less = still && this.sample(last.rtt, now, wanted);
     const over = sound.step === 1 && sound.why !== 'queue' && line.wide;
-    if (!over && (line.narrow < 2 || sound.step)) return false;
+    if (!over && (line.narrow < 2 || sound.step)) return less;
     line.wide = over;
     sound.calm = sound.stands = -1;
     sound.step = over ? 0 : 1;
@@ -150,8 +204,8 @@ export class LatencyGuard {
   }
 
   /** A new round-trip measurement (ms; give each one once); true when what may be sent changed. `wanted`: the video
-   * bitrate asked for. `lost`: the share of the sound that does not arrive (0 to 1), ours there or theirs here. */
-  sample(rtt: number, now: number, wanted: number, lost = 0): boolean {
+   * bitrate asked for. */
+  sample(rtt: number, now: number, wanted: number): boolean {
     this.log.push({ t: now, rtt });
     while (this.log.length && now - this.log[0].t > BASE_WINDOW_MS) this.log.shift();
     const least = () => this.log.reduce((min, x) => Math.min(min, x.rtt), Infinity);
@@ -160,14 +214,15 @@ export class LatencyGuard {
     if (least() <= this.base + QUEUE_MS || now - this.vain < VAIN_MS) this.base = least();
     const { base } = this;
     let cap = this.cap;
-    if (rtt > base + QUEUE_MS) {
+    const queued = rtt > base + QUEUE_MS && !this.theirQueue(now, wanted);
+    if (queued) {
       // halve at every new queued measurement (each one counted once): a queue drains within a few
       const floor = this.sound.step ? LEAST_VIDEO_BPS : MIN_VIDEO_BPS;
       if (this.sound.step && cap > floor) this.raiseEvery = Math.min(2 * this.raiseEvery, RAISE_EVERY_MAX_MS);
       // (the sound just tried whole again: what the picture may be at least is more now, and it has less)
       cap = Math.min(cap, Math.max(floor, Math.min(cap, wanted) * 0.5));
       this.calmSince = null;
-    } else if (rtt < base + QUEUE_MS / 2 && cap !== Infinity && !this.soundOnly) {
+    } else if ((rtt < base + QUEUE_MS / 2 || rtt > base + QUEUE_MS) && cap !== Infinity && !this.soundOnly) {
       // a quarter more every few calm seconds, however often measurements come
       if (this.calmSince === null) this.calmSince = now;
       if (!this.sound.step) this.raiseEvery = RAISE_EVERY_MS;
@@ -180,13 +235,13 @@ export class LatencyGuard {
     } else {
       this.calmSince = null;
     }
-    const step = this.stepSound(rtt > base + QUEUE_MS, now, lost);
+    const step = this.stepSound(queued, now);
     if (cap === this.cap && !step) return false;
     this.cap = cap;
     return true;
   }
 
-  private stepSound(queued: boolean, now: number, lost: number): boolean {
+  private stepSound(queued: boolean, now: number): boolean {
     const s = this.sound;
     if (!queued) {
       s.stands = -1;
@@ -206,8 +261,8 @@ export class LatencyGuard {
     const tried = now - s.tried < TRIED_MS;
     if (this.cap > MIN_VIDEO_BPS && !tried) return false;
     if (s.step === SOUND_BPS.length && now - this.vain < VAIN_MS) return false;
-    if (s.stands < 0 || (this.soundOnly && lost > LITTLE_LOST)) s.stands = now;
-    if (!tried && now - s.stands < STANDS_MS[s.step]) return false;
+    if (s.stands < 0) s.stands = now;
+    if (!tried && now - s.stands < STANDS_MS[this.lost.much ? 0 : s.step]) return false;
     if (this.soundOnly) {
       this.vain = now;
       this.log = this.log.filter((x) => x.t >= s.stands);

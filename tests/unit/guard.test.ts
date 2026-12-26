@@ -51,11 +51,13 @@ describe('latency guard', () => {
 describe('the music on a line that has become too narrow for it', () => {
   const HIGH = 192_000;
   type Line = (sound: number, t: number) => number;
+  /** how much of the sound does not arrive, ours there and theirs here */
+  type Lost = { ours?: number; theirs?: number };
   /** `line(sound)`: the round trip on it while so much is sent, measured every 2 s; the picture is whatever there is */
-  function played(g: LatencyGuard, from: number, seconds: number, line: Line, bps?: number) {
+  function played(g: LatencyGuard, from: number, seconds: number, line: Line, bps?: number, lost: Lost = {}) {
     const sent: number[] = [];
     for (let t = from; t < from + seconds; t++) {
-      g.look(bps);
+      g.look(t * 1000, WANT, { bps, ...lost });
       if (t % 2 === 0) g.sample(line(g.soundOf(HIGH), t), t * 1000, WANT);
       sent.push(g.soundOf(HIGH));
     }
@@ -194,21 +196,71 @@ describe('the music on a line that has become too narrow for it', () => {
     played(g, 0, 20, good);
     // (hardly room for anything: most is lost, whatever is sent)
     for (let t = 20; t < 620; t++) {
-      if (t % 2 === 0) g.sample(570, t * 1000, WANT, 0.5);
+      played(g, t, 1, () => 570, undefined, { ours: 0.5, theirs: 0.5 });
       if (t > 60) expect([g.soundOf(HIGH), g.soundOnly], `after ${t} s`).toEqual([64_000, true]);
     }
+  });
+
+  it('while much of the sound is missing, it does not take half a minute to get there, however few measurements come', () => {
+    const until = (lost: Lost) => {
+      const g = new LatencyGuard();
+      played(g, 0, 20, good);
+      for (let t = 20; ; t++) {
+        g.look(t * 1000, 250_000, lost);
+        if (t % 8 === 0) g.sample(500, t * 1000, 250_000);
+        if (g.soundOnly) return t - 20;
+      }
+    };
+    expect(until({ ours: 0.3 })).toBeLessThan(14);
+    // (a page from before, which does not say what it misses: what is missing here tells as much)
+    expect(until({ theirs: 0.3 })).toBeLessThan(14);
+    expect(until({})).toBeGreaterThan(25);
   });
 
   it('their picture still fills the way back when ours has paused: that is no reason to send ours again', () => {
     const g = new LatencyGuard();
     played(g, 0, 20, good);
     // (theirs pauses half a minute later: until then a third of what they play is lost here)
-    let sent = 0;
-    for (let t = 20; t < 100; t++) {
-      if (t % 2 === 0) g.sample(t < 76 ? 330 : 40, t * 1000, WANT, t < 76 ? 0.33 : 0);
-      if (t > 50 && t < 80) sent += Number(!g.soundOnly);
+    played(g, 20, 40, () => 330, undefined, { theirs: 0.33 });
+    expect(g.soundOnly).toBe(true);
+    for (let t = 60; t < 90; t++) {
+      played(g, t, 1, () => 330, undefined, { theirs: 0.33 });
+      expect(g.soundOnly, `after ${t} s`).toBe(true);
     }
-    expect(sent).toBe(0);
+  });
+
+  it('two seconds without the Wi-Fi: the picture is hardly smaller afterwards, and soon as it was', () => {
+    const g = new LatencyGuard();
+    played(g, 0, 20, good);
+    played(g, 20, 2, () => 300, undefined, { ours: 0.8, theirs: 0.8 });
+    const after = played(g, 22, 15, good);
+    expect(new Set(after)).toEqual(new Set([HIGH]));
+    expect(g.cap).toBe(Infinity);
+  });
+
+  it('only their way to us is poor: our picture and our sound stay as they are', () => {
+    const upload = (t: number) => (t % 10 < 3 ? 0.3 : 0);
+    // Chrome knows that its own line has room; in Firefox it is seen by what arrives there, and what does not here
+    for (const seen of [
+      (t: number) => ({ bps: 5_000_000, theirs: upload(t) }),
+      (t: number) => ({ ours: 0.01, theirs: upload(t) }),
+    ]) {
+      const g = new LatencyGuard();
+      played(g, 0, 20, good);
+      for (let t = 20; t < 200; t++) {
+        g.look(t * 1000, WANT, seen(t));
+        if (t % 2 === 0) g.sample(upload(t) ? 330 : 80, t * 1000, WANT);
+        expect([g.cap, g.soundOf(HIGH)], `${t} s`).toEqual([Infinity, HIGH]);
+        // (it says what is missing here, and asks for the same)
+        if (upload(t) && t % 2 === 0) expect(g.troubled).toBe(true);
+      }
+      // ours has become poor as well
+      for (let t = 200; t < 230; t++) {
+        g.look(t * 1000, WANT, { ours: 0.3, theirs: 0.3 });
+        if (t % 2 === 0) g.sample(500, t * 1000, WANT);
+      }
+      expect(g.soundOnly).toBe(true);
+    }
   });
 
   it('the browser gave the connection up on that line: the new one begins as small, and does not take the queue for usual', () => {
@@ -233,7 +285,7 @@ describe('the music on a line that has become too narrow for it', () => {
     played(g, 0, 20, good);
     let paused = 0;
     for (let t = 20; t < 320; t++) {
-      if (t % 2 === 0) g.sample(230 + (t % 8), t * 1000, WANT, 0.01);
+      played(g, t, 1, () => 230 + (t % 8), undefined, { ours: 0.01, theirs: 0.01 });
       paused += Number(g.soundOnly);
       if (t > 70) expect(g.soundOnly, `after ${t} s`).toBe(false);
     }
@@ -478,19 +530,27 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
     link.close();
   });
 
-  it('so full that nothing is said of the sound: that is no sign that all of it arrives, and no reason for a picture', async () => {
+  it('while there is trouble each side tells the other how much of the sound arrives, and nothing is said of it before', async () => {
     [way, rtt] = ['wifi', 40];
     const { link, wait } = connected();
-    link['local'].audio = {} as MediaStreamTrack;
-    await wait(10);
-    more = { ...none, lost: true, picture: 580, reports: 1 };
-    await wait(25);
-    for (let i = 0; i < 20; i++) {
-      await wait(5);
-      expect(filmed, `${i * 5} s later`).toBe(false);
+    const heard = () => said.filter((m) => m.t === 'heard').length;
+    const tell = (lost: unknown) => link.ctl.onmessage!({ data: JSON.stringify({ t: 'heard', lost }) } as MessageEvent);
+    said.length = 0;
+    await wait(20);
+    expect(heard()).toBe(0);
+    // (much of ours does not arrive there, and the measurements hardly come)
+    [more, rtt] = [{ ...none, lost: true, picture: 580, reports: 1 }, 580];
+    for (let s = 0; s < 14; s++) {
+      await vi.advanceTimersByTimeAsync(1000);
+      tell(0.4);
+      await link.stats();
     }
-    // (now it is said, and all arrives, only later: the way has become longer)
-    [more, rtt] = [{ ...none }, 580];
+    expect(filmed).toBe(false);
+    expect(heard()).toBeGreaterThan(3);
+    // (whatever they send)
+    for (const odd of [undefined, null, 'much', -4, 1e9]) tell(odd);
+    // now all arrives, only later: the way has become longer
+    more = { ...none };
     await wait(35);
     expect(filmed).toBe(true);
     link.close();
