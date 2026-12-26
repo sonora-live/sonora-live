@@ -13,8 +13,8 @@ npm run typecheck            # seconds
 npm test                     # unit tests (Vitest), about a minute (without the echo canceller's: --exclude '**/aec-*')
 npx vitest run tests/unit/hub.test.ts          # one file
 npm run format               # Prettier, the version of the lockfile (README.md and what programs made are left out)
-npm run e2e -- --project chromium --trace off  # real browsers, real WebRTC: 6 minutes; -g "part of a title" for one
-npm run e2e -- --project network --trace off   # over simulated networks: 9 minutes, measures milliseconds
+npm run e2e -- --project chromium --trace off  # real browsers, real WebRTC: 20 minutes; -g "part of a title" for one
+npm run e2e -- --project network --trace off   # over simulated networks: 11 minutes, measures milliseconds
 E2E_FIREFOX=1 npm run e2e -- --project firefox # after `npx playwright install firefox`; a sound output must exist
 npm run check                # what CI looks at before its browser tests: format, types, unit tests, build
 ```
