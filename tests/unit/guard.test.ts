@@ -158,6 +158,63 @@ describe('the music on a line that has become too narrow for it', () => {
     }
   });
 
+  /** what is sent, and a line that has room for so much of it (with what is around each packet, as in browsers) */
+  const full = (g: LatencyGuard, room: number) =>
+    g.soundOf(HIGH) + 50_000 + (g.soundOnly ? 0 : Math.min(g.cap, WANT) + 25_000) > room;
+
+  it('where even the least of both is too much, the picture pauses: no queue any more, and it is back when there is room', () => {
+    const g = new LatencyGuard();
+    played(g, 0, 20, good);
+    let queued = 0;
+    const line = () => {
+      queued += Number(full(g, 150_000));
+      return full(g, 150_000) ? 500 : 40;
+    };
+    played(g, 20, 30, line);
+    expect(g.soundOnly).toBe(true);
+    expect(g.soundOf(HIGH)).toBe(64_000);
+    // tried again, less and less often
+    queued = 0;
+    let without = 0;
+    for (let t = 50; t < 1260; t++) {
+      played(g, t, 1, line);
+      without += Number(g.soundOnly);
+    }
+    expect(queued).toBeLessThan(15);
+    expect(without).toBeGreaterThan(1100);
+    // and where there is room again: after the wait of the last attempt
+    played(g, 1260, 330, good);
+    expect(g.soundOnly).toBe(false);
+    played(g, 1590, 60, good);
+    expect([g.cap, g.soundOf(HIGH)]).toEqual([Infinity, HIGH]);
+  });
+
+  it('a queue that has stood for minutes is still one: the sound does not grow into it', () => {
+    const g = new LatencyGuard();
+    played(g, 0, 20, good);
+    // (hardly room for anything: most is lost, whatever is sent)
+    for (let t = 20; t < 620; t++) {
+      if (t % 2 === 0) g.sample(570, t * 1000, WANT, 0.5);
+      if (t > 60) expect([g.soundOf(HIGH), g.soundOnly], `after ${t} s`).toEqual([64_000, true]);
+    }
+  });
+
+  it('a queue that is not ours: the picture is back after some seconds, both grow again, and it does not pause again', () => {
+    const g = new LatencyGuard();
+    played(g, 0, 20, good);
+    let paused = 0;
+    for (let t = 20; t < 320; t++) {
+      if (t % 2 === 0) g.sample(230 + (t % 8), t * 1000, WANT, 0.01);
+      paused += Number(g.soundOnly);
+      if (t > 60) expect(g.soundOnly, `after ${t} s`).toBe(false);
+    }
+    expect(paused).toBeLessThan(15);
+    expect([g.cap, g.soundOf(HIGH)]).toEqual([Infinity, HIGH]);
+    // (what is usual now is that: a queue on it counts)
+    g.sample(400, 320_000, WANT);
+    expect(g.cap).toBeLessThan(WANT);
+  });
+
   it('on another network it is as asked again', () => {
     const g = new LatencyGuard();
     played(g, 0, 20, good);
@@ -177,6 +234,9 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
   // what the browser measures: the way in use, the round trip on it, and the one the sound last reported
   let [way, rtt, answers, reported] = ['wifi', 20, 0, 20];
   let asked: number[] = [];
+  /** the picture is sent */
+  let filmed = true;
+  const said: { t: string; paused?: boolean }[] = [];
   /** seconds of their sound that came so far */
   let sound = 0;
   let coming = true;
@@ -187,6 +247,8 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
   /** what else the browser says, for the tests of a narrow line */
   const none = { lost: false, picture: 0, reports: 0, room: 0, file: 0, address: '' };
   let more = { ...none };
+  /** (`way` is that network, and then perhaps which search on it found the way) */
+  const network = () => way.split(',')[0];
   /** which connection the file goes over (0: any), of so many */
   let [fileFor, made] = [0, 0];
   class Connection {
@@ -196,20 +258,29 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
     localDescription = { type: 'offer', sdp: '' };
     remoteDescription = { type: 'answer', sdp: '' };
     addTransceiver(kind: string) {
-      const encodings = [{} as { maxBitrate?: number; maxFramerate?: number }];
+      const encodings = [{ active: true } as { maxBitrate?: number; maxFramerate?: number; active: boolean }];
       return {
         mid: null,
         sender: {
           getParameters: () => ({ encodings }),
           setParameters: async (p: { encodings: typeof encodings }) => {
             const [e] = p.encodings;
-            if (kind === 'video' && e.maxFramerate) asked.push(e.maxBitrate!);
+            if (kind === 'video' && e.maxFramerate) {
+              asked.push(e.maxBitrate!);
+              filmed = e.active;
+            }
             if (kind === 'audio' && (e as { priority?: string }).priority === 'high') asSound = e.maxBitrate!;
           },
         },
       };
     }
-    createDataChannel = (label: string) => ({ label, readyState: 'open', send() {}, close() {}, onopen: null });
+    createDataChannel = (label: string) => ({
+      label,
+      readyState: 'open',
+      send: (text: string) => label === 'ctl' && said.push(JSON.parse(text)),
+      close() {},
+      onopen: null,
+    });
     getTransceivers = () => [];
     close() {}
     async getStats() {
@@ -219,7 +290,11 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
       if (coming) sound += 1;
       return new Map<string, object>([
         ['t', { id: 't', type: 'transport', selectedCandidatePairId: way }],
-        ['c', { id: 'c', type: 'local-candidate', candidateType: way === 'relay' ? 'relay' : 'host' }],
+        // (our address on each network)
+        [
+          'c',
+          { id: 'c', type: 'local-candidate', candidateType: way === 'relay' ? 'relay' : 'host', address: network() },
+        ],
         [
           way,
           {
@@ -346,6 +421,34 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
     link.close();
   });
 
+  it('a line with room for the sound only: the picture is not sent, and they are told; and again when it is back', async () => {
+    [way, rtt] = ['wifi', 40];
+    const { link, wait } = connected();
+    const pictures = () => said.filter((m) => m.t === 'picture').map((m) => m.paused);
+    said.length = 0;
+    await wait(10);
+    expect(filmed).toBe(true);
+    rtt = 400;
+    await wait(20);
+    expect([filmed, pictures()]).toEqual([false, [true]]);
+    expect((await link.stats())!.oursPaused).toBe(true);
+    // (another setting changed meanwhile says nothing about that)
+    link.setParams({ audioBitrate: 192_000, videoBitrate: WANT, extraBitrate: 1 });
+    rtt = 40;
+    await wait(5);
+    expect(filmed).toBe(false);
+    await wait(40);
+    expect([filmed, pictures(), asSound]).toEqual([true, [true, false], 192_000]);
+    // and theirs
+    const tell = (paused: unknown) =>
+      link.ctl.onmessage!({ data: JSON.stringify({ t: 'picture', paused }) } as MessageEvent);
+    tell(true);
+    expect((await link.stats())!.theirsPaused).toBe(true);
+    tell(false);
+    expect((await link.stats())!.theirsPaused).toBe(false);
+    link.close();
+  });
+
   it('that line loses the connection for a moment: found again, it is as narrow as it was; another one is not', async () => {
     [way, rtt] = ['wifi', 40];
     more.address = '192.0.2.7';
@@ -361,6 +464,21 @@ describe('from the Wi-Fi to the phone’s network, in the middle of a lesson', (
     [way, more] = ['phone', { ...none, address: '198.51.100.9' }];
     await wait(2.5);
     expect(asSound).toBe(128_000);
+    link.close();
+  });
+
+  it('that line in Firefox, which does not say whose address it found: nor is it a wide one after each search', async () => {
+    [way, rtt] = ['wifi', 40];
+    more.address = '(redacted)';
+    const { link, wait } = connected();
+    await wait(10);
+    more = { ...more, lost: true, picture: 580, reports: 1 };
+    await wait(30);
+    for (let i = 0; i < 20; i++) {
+      way = `wifi, search ${i}`;
+      await wait(5);
+      expect([asSound, asked.at(-1)], way).toEqual([64_000, 75_000]);
+    }
     link.close();
   });
 

@@ -88,8 +88,9 @@ sounds on the teacher's piano, and what the teacher plays sounds on the student'
   until the slower video has been decoded; here the sound plays the instant it arrives.
 - **Sound and MIDI before video**: when the connection starts to queue (a slow upload, busy Wi-Fi), the video gives
   way at once, and comes back once the queue is gone, so a note never waits behind a picture. On a line too narrow even
-  for the sound (below about 350 kbit/s) that is sent smaller, at 96 kbit/s and then 64, rather than arrive in pieces. And
-  a file, a track or a score goes only as fast as leaves the sound alone.
+  for the sound (below about 350 kbit/s) that is sent smaller, at 96 kbit/s and then 64, rather than arrive in pieces; and
+  where the line has room for nothing else, the picture pauses, and both are told. And a file, a track or a score goes only
+  as fast as leaves the sound alone.
 - **Whoever hears it decides**: tap the sound label on someone's picture to see what you hear from them and fix it:
   their microphone (instrument and voice, or voice only) and their echo cancelling are changed on their device, and
   they are told who changed what; the steady background noise removal (hiss, a fan, air conditioning taken out, the

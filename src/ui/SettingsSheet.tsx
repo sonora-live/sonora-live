@@ -622,17 +622,21 @@ function ConnectionTab() {
                   <tr>
                     <td>{t('Video in')}</td>
                     <td>
-                      {st.videoIn && st.videoIn.w
-                        ? `${st.videoIn.w}×${st.videoIn.h} · ${st.videoIn.fps} fps · ${st.videoIn.kbps} kbps`
-                        : '—'}
+                      {st.theirsPaused
+                        ? t('Picture paused, to keep the sound whole')
+                        : st.videoIn && st.videoIn.w
+                          ? `${st.videoIn.w}×${st.videoIn.h} · ${st.videoIn.fps} fps · ${st.videoIn.kbps} kbps`
+                          : '—'}
                     </td>
                   </tr>
                   <tr>
                     <td>{t('Video out')}</td>
                     <td>
-                      {st.videoOut && st.videoOut.w
-                        ? `${st.videoOut.w}×${st.videoOut.h} · ${st.videoOut.fps} fps${st.videoOut.limit !== 'none' ? ` · ${limitLabel(st.videoOut.limit)}` : ''}`
-                        : '—'}
+                      {st.oursPaused
+                        ? t('Picture paused, to keep the sound whole')
+                        : st.videoOut && st.videoOut.w
+                          ? `${st.videoOut.w}×${st.videoOut.h} · ${st.videoOut.fps} fps${st.videoOut.limit !== 'none' ? ` · ${limitLabel(st.videoOut.limit)}` : ''}`
+                          : '—'}
                     </td>
                   </tr>
                 </tbody>

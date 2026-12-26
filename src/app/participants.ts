@@ -134,6 +134,9 @@ export interface PeerView {
   failures?: number;
 }
 
+/** Their camera's picture comes: they have it on, and the line has room for it. */
+export const pictured = (p: PeerView): boolean => !!p.video && p.remote?.cam !== false && !p.stats?.theirsPaused;
+
 /** What this module needs of a connection (PeerLink in the app, a fake in tests). */
 export interface LinkLike {
   readonly id: string;

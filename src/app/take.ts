@@ -15,7 +15,7 @@ import { Compositor, type CompSource } from '../media/compositor.ts';
 import { holdLive, newLessonId, RecWriter, within, type RecMeta } from '../media/recstore.ts';
 import { nextLook, SoundClock } from '../media/sound-clock.ts';
 import type { MidiTape } from '../midi/tape.ts';
-import type { PeerView } from './participants.ts';
+import { pictured, type PeerView } from './participants.ts';
 import { t } from './i18n.ts';
 import { log } from './log.ts';
 import { isAppleWebKit } from './platform.ts';
@@ -477,7 +477,7 @@ export class Take {
         const label = p.remote.extra === 'camera' ? `${name} · ${t('second camera')}` : t("{name}'s screen", { name });
         out.push({ el: this.video(p.extra), label, main: true });
       }
-      const cam = p.video && p.remote?.cam !== false ? p.video : null;
+      const cam = pictured(p) ? p.video : null;
       if (cam) used.add(cam);
       // a phone used as someone's camera: only when it shows something
       if (p.info.of && !cam) continue;

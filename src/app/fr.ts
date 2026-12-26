@@ -1056,6 +1056,9 @@ export const FR: Record<string, string> = spaced({
   'Still on its way to {names}.': 'Encore en route vers {names}.',
   '{name} does not hear you yet: their browser waits for a tap.':
     '{name} ne vous entend pas encore : son navigateur attend qu’on touche l’écran.',
+  '{name} does not see you for now: the connection has room for the sound only.':
+    '{name} ne vous voit pas pour l’instant : la connexion n’a de place que pour le son.',
+  'Picture paused, to keep the sound whole': 'Image en pause, pour garder le son intact',
   'Not seen by {names}: it does not open on their device.':
     '{names} ne voit pas la partition : elle ne s’ouvre pas sur cet appareil.',
   'This is not the link of one YouTube video. Open the video there, then Share → Copy.':

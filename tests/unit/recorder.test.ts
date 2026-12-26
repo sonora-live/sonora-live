@@ -427,6 +427,13 @@ describe('a recording', () => {
     expect(labels('camera', { extra })).toEqual(['Ana · second camera', 'Ana', 'Clara']);
     expect(labels('screen', { extra })).toEqual(["Ana's screen", 'Ana', 'Clara']);
     expect(labels(null, {})).toEqual(['Ana', 'Clara']);
+    // (her picture pauses, on a line with room for the sound only: her initials, not the last one that came)
+    const video = new MediaStream([{ kind: 'video' }] as never);
+    const filmed = (theirsPaused: boolean) => {
+      labels(null, { video, stats: { theirsPaused } });
+      return !!(h.pictures()[0] as { el?: unknown }).el;
+    };
+    expect([filmed(false), filmed(true)]).toEqual([true, false]);
     // one's own by name too: the film is for both
     for (const [kind, label] of [
       ['screen', "Clara's screen"],

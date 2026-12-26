@@ -73,6 +73,9 @@ export interface LinkStats {
   videoIn: { w: number; h: number; fps: number; kbps: number } | null;
   videoOut: { w: number; h: number; fps: number; kbps: number; limit: string } | null;
   quality: 'good' | 'fair' | 'poor' | 'unknown';
+  /** the line has room for the sound only: their picture does not come here for now; ours is not sent */
+  theirsPaused: boolean;
+  oursPaused: boolean;
 }
 
 /** round trips that `rttLeast` is taken from (the browser measures one every 2 or 3 s) */
@@ -127,13 +130,14 @@ const SETTLED_MS = 3000;
 const cameIn = (all: Map<string, Record<string, unknown>>): number =>
   [...all.values()].reduce((n, v) => (v.type === 'candidate-pair' ? n + Number(v.bytesReceived ?? 0) : n), 0);
 
-/** Which way a path goes: our addresses, at home and seen from outside, and theirs. After a change of network it is
- * another one, after a search on the same network not ('': the browser does not say). */
-function wayOf(all: Map<string, Record<string, unknown>>, theirs?: Record<string, unknown>): string {
+/** Which way a path goes: our addresses, at home and seen from outside, and theirs ('': the browser does not say). After a
+ * change of network it is another one, after a search on the same network not. */
+function wayOf(all: Map<string, Record<string, unknown>>, remote?: Record<string, unknown>) {
+  const own = [...all.values()].filter((v) => v.type === 'local-candidate' && v.candidateType !== 'relay');
+  const ours = [...new Set(own.map((v) => String(v.address)))].sort().join(' ');
   // (Firefox hides one that it learnt by itself. And behind a relay they may have changed networks, which nobody sees)
-  if (!theirs?.address || theirs.address === '(redacted)') return '';
-  const ours = [...all.values()].filter((v) => v.type === 'local-candidate' && v.candidateType !== 'relay');
-  return [...new Set(ours.map((v) => String(v.address))), String(theirs.address)].sort().join(' ');
+  const address = String(remote?.address ?? '');
+  return { ours, theirs: address === '(redacted)' ? '' : address };
 }
 
 /** what comes from them, while the browser says "connected" (`PeerLink.look`) */
@@ -222,7 +226,7 @@ export class PeerLink {
   /** the bytes given to the MIDI channel, how many of them have left, and when that was last seen to change */
   private notes = { given: 0, left: 0, at: 0 };
   /** between which addresses it goes (`wayOf`) */
-  private way = '';
+  private way = { ours: '', theirs: '' };
   /** the path in use goes through a TURN relay (the picture is kept small then) */
   private viaRelay = false;
   /** the path in use goes straight from one device to the other, within one home (undefined: it does not say) */
@@ -230,6 +234,11 @@ export class PeerLink {
   /** when it opened (0: not yet) */
   private opened = 0;
   private reports = { audio: -1, video: -1 };
+  /** the share of our sound that does not arrive, as they last said (0 to 1) */
+  private missing = 0;
+  /** no picture for now, the line has room for the sound only (src/net/guard.ts): ours, as they were told, and theirs */
+  private oursPaused = false;
+  private theirsPaused = false;
 
   constructor(opts: {
     id: string;
@@ -345,7 +354,8 @@ export class PeerLink {
         this.tells ||= Number.isFinite(msg.sent);
         msg.heldUp = Number.isFinite(msg.sent) ? this.heldUp.of(msg.sent, Date.now()) : 0;
         msg.later = this.heldUp.later;
-        this.onControl(msg);
+        if (msg.t === 'picture') this.theirsPaused = msg.paused === true;
+        else this.onControl(msg);
       } catch {
         // malformed: ignore
       }
@@ -579,6 +589,10 @@ export class PeerLink {
         }
       }
     };
+    if (this.guard.soundOnly !== this.oursPaused) {
+      this.oursPaused = !this.oursPaused;
+      this.sendControl({ t: 'picture', paused: this.oursPaused });
+    }
     await set('audio', (e) => {
       e.maxBitrate = this.guard.soundOf(this.params.audioBitrate);
       e.priority = 'high';
@@ -587,6 +601,8 @@ export class PeerLink {
     await set(
       'video',
       (e) => {
+        // (said only where it matters: not every browser knows it)
+        if (this.oursPaused || e.active === false) e.active = !this.oursPaused;
         e.maxBitrate = Math.min(this.videoAsked, this.guard.cap);
         e.maxFramerate = 30;
         e.priority = 'medium';
@@ -863,6 +879,8 @@ export class PeerLink {
       videoIn: null,
       videoOut: null,
       quality: 'unknown',
+      theirsPaused: this.theirsPaused,
+      oursPaused: this.oursPaused,
     };
     // the candidate pair in use
     /** round trips measured since the last poll (for the latency guard) */
@@ -885,8 +903,12 @@ export class PeerLink {
       const rc = all.get(String(pair.remoteCandidateId));
       const way = wayOf(all, rc);
       if (path !== this.trips.path) {
-        // (the same way found again, by a search on a line so full that the browser took it for gone: still as narrow)
-        const same = !this.trips.path || (way !== '' && way === this.way);
+        // (the same way found again, by a search on a line so full that the browser took it for gone: still as narrow. Where
+        // theirs is not known, a line that was too narrow is taken for the same one: Firefox searched every few seconds on
+        // one of 200 kbit/s, and began with everything again each time. Another one shows by itself that it has room)
+        const unknown = !way.theirs || !this.way.theirs;
+        const like = way.ours === this.way.ours && (unknown ? this.guard.held : way.theirs === this.way.theirs);
+        const same = !this.trips.path || like;
         if (this.guard.anew(same)) void this.applyParams();
         this.trips = { path, ms: [], same, since: this.trips.path ? now : -Infinity };
         this.pairResponses = -1;
@@ -920,6 +942,7 @@ export class PeerLink {
       const kind = v.kind === 'audio' ? 'audio' : 'video';
       if (other(v, kind === 'audio' ? sound : picture)) continue;
       const ms = Math.round(v.roundTripTime * 1000);
+      if (kind === 'audio') this.missing = Number(v.fractionLost) || 0;
       if (kind === 'audio') out.audioRtt = ms;
       else if (pair?.availableOutgoingBitrate !== undefined) continue;
       // a new measurement when its count moves. Just after a change of path it may still be that of the one before; if
@@ -1026,7 +1049,7 @@ export class PeerLink {
   private bufferMs = 0;
 
   private guardLatency(rtt: number): void {
-    if (this.guard.sample(rtt, performance.now(), this.videoAsked)) void this.applyParams();
+    if (this.guard.sample(rtt, performance.now(), this.videoAsked, this.missing)) void this.applyParams();
   }
 
   /** the picture's bitrate where nothing is in its way */

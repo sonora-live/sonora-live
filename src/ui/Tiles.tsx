@@ -9,9 +9,11 @@ import {
   Share2,
   Smartphone,
   SwitchCamera,
+  VideoOff,
   VolumeX,
 } from 'lucide-preact';
 import { session, roleLabel, watching, type PeerView } from '../app/session.ts';
+import { pictured } from '../app/participants.ts';
 import { isMobile } from '../app/platform.ts';
 import { prettyCode } from '../net/code.ts';
 import { LevelBars, Qr, SignalBars, VideoView } from './common.tsx';
@@ -39,7 +41,7 @@ export function PeerTile({
   /** a phone someone set by their instrument: their picture, from another angle */
   const phone = !!peer.info.of;
   const stream = extra ? peer.extra : peer.video;
-  const showVideo = !!stream && (extra ? !!r?.extra : r?.cam !== false);
+  const showVideo = extra ? !!stream && !!r?.extra : pictured(peer);
   const [portrait, setPortrait] = useState(false);
   // until the first picture arrives, their initials rather than a black box
   const [framed, setFramed] = useState(false);
@@ -51,6 +53,12 @@ export function PeerTile({
   // (while they are reconnecting, the last figures are of the path that is gone)
   const st = peer.link === 'connected' ? peer.stats : null;
   const after = st && session.heardAfter(peer);
+  const unheard =
+    r?.deaf && t('{name} does not hear you yet: their browser waits for a tap.', { name: peer.info.name });
+  const unseen =
+    st?.oursPaused &&
+    session.media.camOn.value &&
+    t('{name} does not see you for now: the connection has room for the sound only.', { name: peer.info.name });
   return (
     <div
       class={`tile ${extra ? 'extra' : ''}`}
@@ -83,7 +91,15 @@ export function PeerTile({
           <div class="avatar" data-role={role}>
             {initials(peer.info.name)}
           </div>
-          <span>{peer.link === 'connected' ? (r ? t('Camera off') : t('Connecting…')) : ''}</span>
+          <span>
+            {peer.link !== 'connected'
+              ? ''
+              : !r
+                ? t('Connecting…')
+                : r.cam && peer.stats?.theirsPaused
+                  ? t('Picture paused, to keep the sound whole')
+                  : t('Camera off')}
+          </span>
         </div>
       )}
       {!extra && !phone && (
@@ -134,15 +150,10 @@ export function PeerTile({
         </span>
         {!extra && !phone && r && !r.mic && <MicOff class="muted-ico" aria-label={t('Microphone off')} />}
       </div>
-      {!extra && !phone && r?.deaf && peer.link === 'connected' && (
-        <p
-          class="tile-note"
-          role="status"
-          title={t('{name} does not hear you yet: their browser waits for a tap.', { name: peer.info.name })}
-          data-testid="deaf"
-        >
-          <VolumeX size={14} />
-          <span>{t('{name} does not hear you yet: their browser waits for a tap.', { name: peer.info.name })}</span>
+      {!extra && !phone && (unheard || unseen) && peer.link === 'connected' && (
+        <p class="tile-note" role="status" title={unheard || unseen || ''} data-testid={unheard ? 'deaf' : 'not-seen'}>
+          {unheard ? <VolumeX size={14} /> : <VideoOff size={14} />}
+          <span>{unheard || unseen}</span>
         </p>
       )}
       {!extra && peer.link === 'reconnecting' && (

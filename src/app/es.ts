@@ -1036,6 +1036,9 @@ export const ES: Record<string, string> = {
   'Still on its way to {names}.': 'Aún en camino a {names}.',
   '{name} does not hear you yet: their browser waits for a tap.':
     '{name} todavía no te oye: su navegador espera un toque en la pantalla.',
+  '{name} does not see you for now: the connection has room for the sound only.':
+    '{name} no te ve por ahora: en la conexión solo cabe el sonido.',
+  'Picture paused, to keep the sound whole': 'Imagen en pausa, para que el sonido llegue entero',
   'Not seen by {names}: it does not open on their device.': 'No la ve {names}: no se abre en su dispositivo.',
   'This is not the link of one YouTube video. Open the video there, then Share → Copy.':
     'Este no es el enlace de un vídeo de YouTube. Abre allí el vídeo y pulsa Compartir → Copiar.',
