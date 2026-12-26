@@ -213,10 +213,47 @@ describe('the music on a line that has become too narrow for it', () => {
         if (g.soundOnly || t > 200) return t - 20;
       }
     };
-    expect(until({ ours: 0.3 })).toBeLessThan(14);
+    expect(until({ ours: 0.3 })).toBeLessThan(18);
     // (a page from before, which does not say what it misses: what is missing here tells as much)
-    expect(until({ theirs: 0.3 })).toBeLessThan(14);
+    expect(until({ theirs: 0.3 })).toBeLessThan(18);
     expect(until({})).toBeGreaterThan(25);
+  });
+
+  it('a line with room for a small picture, in Firefox, which goes on sending what it had in hand: the picture stays', () => {
+    const g = new LatencyGuard();
+    played(g, 0, 20, good);
+    // (measured on 300 kbit/s: much is lost until some seconds after the sound is at its smallest, and nothing from then on.
+    // The last measurement is an old one all that time)
+    let small = Infinity;
+    for (let t = 20; t < 60; t++) {
+      const missing = t < small + 4;
+      g.look(t * 1000, 250_000, missing ? { ours: 0.35, theirs: 0.35 } : { ours: 0.01, theirs: 0.01 });
+      if (missing ? t === 24 : t % 4 === 0) g.sample(missing ? 544 : 80, t * 1000, 250_000);
+      if (g.soundOf(HIGH) === 64_000) small = Math.min(small, t);
+      expect(g.soundOnly, `after ${t} s`).toBe(false);
+    }
+    expect(small).toBeLessThan(35);
+  });
+
+  it('the picture is back, and its first one, a large one, fills the line for a moment: it stays', () => {
+    const paused = () => {
+      const g = new LatencyGuard();
+      played(g, 0, 20, good);
+      played(g, 20, 30, () => 500, undefined, { ours: 0.2, theirs: 0.2 });
+      expect(g.soundOnly).toBe(true);
+      let t = 50;
+      while (g.soundOnly) played(g, t++, 1, good);
+      return [g, t] as const;
+    };
+    const [g, t] = paused();
+    g.sample(320, (t + 1) * 1000, WANT);
+    g.sample(45, (t + 3) * 1000, WANT);
+    expect(g.soundOnly).toBe(false);
+    // and where it is too much for the line, it is seen all the same
+    const [h, u] = paused();
+    h.sample(320, (u + 1) * 1000, WANT);
+    h.sample(350, (u + 3) * 1000, WANT);
+    expect(h.soundOnly).toBe(true);
   });
 
   it('their picture still fills the way back when ours has paused: that is no reason to send ours again', () => {

@@ -40,10 +40,13 @@ const NO_PICTURE = SOUND_BPS.length + 1;
  * without a picture, it is not ours (nor theirs: the round trip has both ways in it, and their picture pauses seconds later
  * than ours) */
 const STANDS_MS = [1500, 5000, 5000, 20_000];
-/** (a line that is full loses more than this share of the sound); and where so much of it is missing, each step comes as soon
- * as the first one */
+/** (a line that is full loses more than this share of the sound); and where so much of it is missing, the sound's second step
+ * comes as soon as the first one. (Not the picture's pause: Firefox goes on sending what it had in hand for three or four
+ * seconds. On 300 kbit/s, where there is room for a picture, it was gone before the step before had shown) */
 export const LITTLE_LOST = 0.05;
 const MUCH_LOST = 0.1;
+/** a picture that is back begins with a large one: the queue of that alone is over by then */
+const FIRST_PICTURE_MS = 1500;
 /** what the round trip says now is of what was lost up to this long ago */
 const LATELY_MS = 3000;
 /** a second has gone by since the last measurement, about */
@@ -295,9 +298,11 @@ export class LatencyGuard {
     // (just made larger: that is what fills it, wherever the picture is)
     const tried = now - s.tried < TRIED_MS;
     if (this.cap > MIN_VIDEO_BPS && !tried) return false;
-    if (s.step === SOUND_BPS.length && now - this.vain < VAIN_MS) return false;
+    const pauses = s.step === SOUND_BPS.length;
+    if (pauses && now - this.vain < VAIN_MS) return false;
     if (s.stands < 0) s.stands = now;
-    if (!tried && now - s.stands < STANDS_MS[this.lost.much ? 0 : s.step]) return false;
+    const stands = tried ? (pauses ? FIRST_PICTURE_MS : 0) : STANDS_MS[this.lost.much && !pauses ? 0 : s.step];
+    if (now - s.stands < stands) return false;
     if (this.soundOnly) {
       this.vain = now;
       this.usualFrom(s.stands);
