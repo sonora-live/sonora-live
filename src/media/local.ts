@@ -455,18 +455,20 @@ export class LocalMedia {
   /**
    * `what` opens the microphone for itself, with no processing at all (the sound check). Where there is only one
    * capture for everybody, the lesson's microphone is closed meanwhile if the browser cancels echo in it, or neither
-   * would have what it asked for; and opened again afterwards, whatever happened.
+   * would have what it asked for; and opened again afterwards, whatever happened. So it is where it may be late: opened
+   * beside it, the other one is as late, and what is measured with it would be wrong for good.
    */
   async apart<T>(what: () => Promise<T>): Promise<T> {
-    if (!ONE_CAPTURE) return what();
+    if (!ONE_CAPTURE && !MAY_BE_LATE) return what();
     const era = this.era;
     return this.run(async () => {
       if (era !== this.era) throw new Error('the lesson is over');
       const now = this.mic.peek();
-      if (now.is !== 'open' || !now.mic.echo) return what();
+      if (now.is !== 'open' || !(now.mic.echo || MAY_BE_LATE)) return what();
       this.close(now.mic);
       this.mic.value = { is: 'opening', was: now.mic };
       try {
+        if (MAY_BE_LATE) await letGo();
         return await what();
       } finally {
         if (era === this.era) await this.open(now.mic);
@@ -537,7 +539,7 @@ export class LocalMedia {
     });
     for (const e of ['mute', 'unmute']) m.track.addEventListener(e, () => this.lookSilent('mic'));
     this.takeBack();
-    if (MAY_BE_LATE && !this.ranBefore) this.late.openedFirst(m);
+    if (MAY_BE_LATE) this.late.opened(m, performance.now(), this.ranBefore);
     this.mic.value = { is: 'open', mic: m, silent: 'no' };
     this.lookSilent('mic');
     this.handOut();

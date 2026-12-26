@@ -14,9 +14,9 @@
 const LOOKS = 4;
 /** so far apart is no wobble, ms */
 const STOOD_MS = 40;
-/** a microphone just opened: what the sound output does for that alone is no stop. (Not longer: it is opened again as a lesson
- * begins, and a computer stands still soon after) */
-const NEW_MS = 1000;
+/** a microphone just opened: what the sound output does for that alone is no stop. (Less than a second, so that the first look
+ * counts: it is opened again as a lesson begins, and a computer stands still soon after) */
+const NEW_MS = 900;
 /** not more often than this: opening it again is a gap in the sound, too */
 const REST_MS = 60_000;
 
@@ -26,12 +26,16 @@ export class LateMic {
   private behind: number[] = [];
   /** it is late (not said yet, if the last time was a moment ago) */
   private late = false;
+  /** a microphone not looked at yet, and when it was opened */
+  private fresh: { mic: object; at: number } | null = null;
+  /** the one asked for while no sound ran */
   private first: object | null = null;
   private last = -Infinity;
 
-  /** This microphone was asked for while no sound ran. */
-  openedFirst(mic: object): void {
-    this.first = mic;
+  /** This microphone was opened just now (`page`: the page's time). `sounding`: the sound ran already when it was asked for. */
+  opened(mic: object, page: number, sounding: boolean): void {
+    this.fresh = sounding ? { mic, at: page } : null;
+    if (!sounding) this.first = mic;
   }
 
   /** One look, once a second: the microphone in use (null: none, or the context does not run), the context's time and the
@@ -39,7 +43,9 @@ export class LateMic {
   look(mic: object | null, sound: number, page: number): boolean {
     if (mic !== this.of) {
       this.of = mic;
-      this.since = page;
+      // (looked at anew, because the sound was interrupted: as if it were opened now)
+      this.since = this.fresh?.mic === mic ? this.fresh.at : page;
+      this.fresh = null;
       this.behind = [];
       this.late = !!mic && mic === this.first;
     }

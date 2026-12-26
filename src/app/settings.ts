@@ -2,7 +2,7 @@
 
 import type { InstrumentSound } from '../midi/synth.ts';
 import { effect, signal } from '@preact/signals';
-import { browser, isMobile } from './platform.ts';
+import { browser, isMobile, os } from './platform.ts';
 import type { AudioQuality, VideoQuality } from '../media/constraints.ts';
 import type { Canceller } from '../media/mic-plan.ts';
 import type { PlayOn } from '../midi/hub.ts';
@@ -14,8 +14,10 @@ export type EchoSetting = 'auto' | 'on' | 'off';
 
 export interface Settings {
   /** 2: an answer to "Wearing headphones?" that cannot be remembered by the output's name is not kept in `echo`, where it
-   * held for every output for ever, headphones or not (until December 2026) */
-  format: 1 | 2;
+   * held for every output for ever, headphones or not (until December 2026).
+   * 3: what the sound check measured by itself in Firefox on Linux is measured again: its microphone was 150 ms late half of
+   * the time (src/media/late-mic.ts) */
+  format: 1 | 2 | 3;
   /** 'auto': the browser's language */
   language: 'auto' | 'en' | 'fr' | 'es' | 'de' | 'it' | 'pt';
   name: string;
@@ -95,7 +97,7 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  format: 2,
+  format: 3,
   language: 'auto',
   name: '',
   sound: 'auto',
@@ -149,6 +151,15 @@ const KEY = 'sonora.settings.v1';
 /** Browsers that did not name their outputs then */
 const unnamed = isMobile || browser === 'safari';
 
+/** (nobody would hold their headphones to the microphone again: Bluetooth ones are later than any microphone) */
+function headphonesOnly({ calibration = {}, outputs = {} }: Partial<Settings>): Settings['calibration'] {
+  const worn = (key: string) => {
+    const out = key.slice(0, key.lastIndexOf('|'));
+    return out === 'headphones' || outputs[out] === 'headphones';
+  };
+  return Object.fromEntries(Object.entries(calibration).filter(([key]) => worn(key)));
+}
+
 function load(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
@@ -160,7 +171,8 @@ function load(): Settings {
       ...(musicEcho ? { canceller: 'music' as const } : {}),
       ...s,
       ...((s.format ?? 1) < 2 && unnamed ? { echo: 'auto' as const } : {}),
-      format: 2,
+      ...((s.format ?? 1) < 3 && browser === 'firefox' && os === 'linux' ? { calibration: headphonesOnly(s) } : {}),
+      format: 3,
       midi: { ...DEFAULTS.midi, ...(s.midi ?? {}) },
       metronome: { ...DEFAULTS.metronome, ...(s.metronome ?? {}) },
       record: { ...DEFAULTS.record, ...(s.record ?? {}) },

@@ -569,6 +569,22 @@ describe('the sound check on a phone', () => {
     expect(tab.using).toEqual([]);
   });
 
+  it('Firefox on Linux: beside the lesson’s, its microphone would be as late as that one, and the speakers be taken for slow', async () => {
+    const userAgent = 'Mozilla/5.0 (X11; Linux x86_64; rv:157.0) Gecko/20100101 Firefox/157.0';
+    const { ana, tab } = await alone({}, { userAgent });
+    const [before] = tab.open;
+    void check(ana, []).catch(() => {});
+    let most = 0;
+    for (let i = 0; i < 40; i++) {
+      await pass(100);
+      most = Math.max(most, tab.open.length);
+    }
+    expect(most).toBe(1);
+    expect(tab.open).toHaveLength(1);
+    expect(tab.open[0]).not.toBe(before);
+    expect(ana.session.media.micLive.peek()).toBe(true);
+  });
+
   it('on a computer, the others go on hearing the microphone', async () => {
     const { ana } = await alone({ canceller: 'browser' });
     void check(ana, []).catch(() => {});
@@ -676,6 +692,28 @@ it('Firefox on Linux, her microphone was asked for before any sound ran: opened 
   await pass(300_000);
   expect(tab.open).toEqual([second]);
   expect(ana.session.media.micLive.peek()).toBe(true);
+});
+
+it('Firefox on Linux, and it stood still a second or two after her microphone was opened: noticed all the same', async () => {
+  const userAgent = 'Mozilla/5.0 (X11; Linux x86_64; rv:157.0) Gecko/20100101 Firefox/157.0';
+  for (const at of [1100, 1500, 1900, 2500]) {
+    const { ana, tab } = await alone({}, { userAgent });
+    let stood = 0;
+    Object.defineProperty(FakeContext.engine, 'currentTime', { get: () => (performance.now() - stood) / 1000 });
+    ana.do((s) => void s.media.setMicOn(true));
+    // (the one opened before any sound ran goes first)
+    await pass(10_000);
+    void ana.do((s) => s.media.apart(async () => {}));
+    let [last] = tab.open;
+    while (!tab.open.length || tab.open[0] === last) await pass(10);
+    [last] = tab.open;
+    await pass(at);
+    stood = 150;
+    await pass(15_000);
+    expect(tab.open, `after ${at} ms`).toHaveLength(1);
+    expect(tab.open[0], `after ${at} ms`).not.toBe(last);
+    App.over();
+  }
 });
 
 it('Firefox on Linux, and it stood still while she waited alone: she is in time for whoever comes', async () => {

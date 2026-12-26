@@ -186,7 +186,7 @@ export class App extends World<Visitor> {
    * `settings`: what they had chosen before. `browser`: what is special about theirs, and their devices. */
   async open(name: string, code = '', settings: Partial<Settings> = {}, browser: Partial<Tab> = {}): Promise<Visitor> {
     const tab = Object.assign(new Tab(`https://lesson.test/?relay=public#${code}`), browser);
-    tab.localStorage.setItem('sonora.settings.v1', JSON.stringify({ name, format: 2, ...settings }));
+    tab.localStorage.setItem('sonora.settings.v1', JSON.stringify({ name, format: 3, ...settings }));
     const v = new Visitor(this, name, tab);
     this.people.set(name, v);
     await v.load();

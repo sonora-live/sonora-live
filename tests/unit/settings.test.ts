@@ -37,6 +37,26 @@ it('what was chosen in today’s tab is not undone by yesterday’s, which is st
   expect(next.settings.value).toMatchObject({ micId: 'the good one', mirror: false });
 });
 
+it('Firefox on Linux measured with a microphone that was late half of the time: the speakers are measured again, headphones kept', async () => {
+  const before = { 'Speakers|Mic': 151, '|Mic': 140, 'WH-1000|Mic': 212, 'headphones|Mic': 180 };
+  const old = JSON.stringify({ format: 2, name: 'Clara', calibration: before, outputs: { 'WH-1000': 'headphones' } });
+  for (const [userAgent, after] of [
+    [
+      'Mozilla/5.0 (X11; Linux x86_64; rv:157.0) Gecko/20100101 Firefox/157.0',
+      { 'WH-1000|Mic': 212, 'headphones|Mic': 180 },
+    ],
+    ['Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:157.0) Gecko/20100101 Firefox/157.0', before],
+  ] as const) {
+    vi.stubGlobal('navigator', { userAgent, platform: '', maxTouchPoints: 0 });
+    disk.set(KEY, old);
+    const page = await tab();
+    expect(page.settings.value.calibration).toEqual(after);
+    // once: what is measured from now on is kept
+    page.update({ calibration: { ...after, 'Speakers|Mic': 12 } });
+    expect((await tab()).settings.value.calibration).toEqual({ ...after, 'Speakers|Mic': 12 });
+  }
+});
+
 it('what is taken away is gone, and a storage emptied meanwhile is filled again', async () => {
   const page = await tab();
   page.update({ nudge: { clara: 12, leo: 3 } });

@@ -44,9 +44,10 @@ describe('the microphone in Firefox on Linux', () => {
     ];
     for (const behind of real) {
       const late = new LateMic();
+      late.opened(one, -1000, true);
       const found: number[] = [];
       // (the second after it was opened does not count)
-      [0, ...behind].forEach((ms, s) => late.look(one, s * 1000 - ms, s * 1000) && found.push(s - 1));
+      behind.forEach((ms, s) => late.look(one, s * 1000 - ms, s * 1000) && found.push(s));
       expect(found).toHaveLength(1);
       expect(found[0]).toBeLessThanOrEqual(4);
     }
@@ -54,7 +55,7 @@ describe('the microphone in Firefox on Linux', () => {
 
   it('opened before any sound ran: it is late from the start, and a stop a moment later does not wait for a minute', () => {
     const late = new LateMic();
-    late.openedFirst(one);
+    late.opened(one, 0, false);
     let mic = one;
     const found: number[] = [];
     for (let s = 0; s < 120; s++)
