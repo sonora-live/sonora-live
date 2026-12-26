@@ -2264,8 +2264,21 @@ test('YouTube together: shared by one, playing in time on both sides', async ({ 
   await a.getByTestId('yt-open').click();
   await expect(b.getByTestId('youtube')).toBeVisible({ timeout: 15_000 });
   await expect(b.getByTestId('yt-controls')).toBeVisible();
-  await a.getByTestId('yt-play').click();
   type V = { sonora: { video: { currentTime(): number | null; delay: { value: number } } } };
+  // (in the first seconds of a connection on a busy machine her sound takes longer than it will. A video that has started
+  // by that is not moved for a tenth of a second)
+  const late = () => b.evaluate(() => (window as unknown as V).sonora.video.delay.value);
+  await expect
+    .poll(
+      async () => {
+        const before = await late();
+        await b.waitForTimeout(1500);
+        return before > 0 && Math.abs((await late()) - before) < 15;
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(true);
+  await a.getByTestId('yt-play').click();
   const pos = (p: Page) => p.evaluate(() => (window as unknown as V).sonora.video.currentTime() ?? -1);
   await expect.poll(() => pos(b), { timeout: 10_000 }).toBeGreaterThan(1);
   // both at the same place (within a seek's threshold and the way between them)

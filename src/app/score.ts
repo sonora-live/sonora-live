@@ -91,6 +91,8 @@ export class Score {
   private ahead: { from: string; msg: Record<string, unknown> }[] = [];
   /** how much ink each person says they have, when it is not what is here, and how often they said so */
   private differs = new Map<string, { ink: string; times: number }>();
+  /** the score whose ink was put away here, the last one */
+  private left: string | null = null;
 
   constructor(private host: ScoreHost) {
     this.state = new SharedState<Open>(host, {
@@ -157,6 +159,7 @@ export class Score {
     const file: HeldFile = { id: newId(), name: shortName(f.name), size: f.size, mime: f.type, blob: f };
     const before = this.asItIs();
     this.resetInk();
+    this.left = before?.score.id ?? this.left;
     this.files.give(file);
     this.state.change({ id: file.id, name: file.name, page: 0, owner: this.host.selfId() });
     this.files.share();
@@ -169,6 +172,7 @@ export class Score {
     const before = this.asItIs();
     if (!before || !this.state.change({ id: null, name: '', page: 0, owner: '' })) return;
     this.resetInk();
+    this.left = before.score.id;
     this.files.want(null);
     this.offerBack(before);
   }
@@ -301,7 +305,10 @@ export class Score {
     const was = this.differs.get(from);
     const times = was?.ink === ink ? was.times + 1 : 1;
     this.differs.set(from, { ink, times });
-    if (times === ASK_INK_AFTER) this.tellInk({ op: 'ask' }, from);
+    // (it was opened or closed here just as someone turned its page, and they were first: it is back, without its ink)
+    const back = this.left === this.shared.peek().id;
+    if (back) this.left = null;
+    if (back || times === ASK_INK_AFTER) this.tellInk({ op: 'ask' }, from);
   }
 
   /** All the ink there is, and what was taken away, in messages small enough for any browser. */
@@ -340,8 +347,10 @@ export class Score {
   }
 
   undo(): void {
-    const u = this.undos.pop();
-    if (!u) return;
+    let u = this.undos.pop();
+    // (what one wrote and someone else has erased since is gone already: a press that does nothing is no undo)
+    while (u && 'add' in u && this.gone.has(u.add.id)) u = this.undos.pop();
+    if (!u) return this.flags();
     this.redos.push(u);
     this.apply(u, true);
     this.flags();
@@ -377,15 +386,24 @@ export class Score {
     }
   }
 
-  /** Ink to bring back, under new ids: every step that speaks of it (this one too) speaks of the new ones. */
+  /** Ink to bring back, under new ids: every step that speaks of it (this one too) speaks of the new ones. (The new one
+   * follows from the old one: two who erased the same stroke, and both take that back, have it once.) */
   private again(list: Ink[]): Ink[] {
-    const next = new Map<string, Ink>(list.map((k) => [k.id, { ...k, id: newId() }]));
+    const next = new Map<string, Ink>(list.map((k) => [k.id, { ...k, id: this.following(k.id) }]));
     const swap = (k: Ink) => next.get(k.id) ?? k;
     for (const u of [...this.undos, ...this.redos]) {
       if ('add' in u) u.add = swap(u.add);
       else u.del = u.del.map(swap);
     }
     return [...next.values()];
+  }
+
+  /** abc, abc~1, abc~2: the first that was not taken away as well */
+  private following(id: string): string {
+    const [, first, n] = /^([\s\S]*?)(?:~(\d{1,6}))?$/.exec(id)!;
+    let next = Number(n ?? 0) + 1;
+    while (this.gone.has(`${first}~${next}`)) next++;
+    return `${first}~${next}`;
   }
 
   private push(u: Undo): void {
@@ -443,6 +461,7 @@ export class Score {
       const had = this.files.has(was.id);
       const before = this.asItIs(was);
       this.resetInk();
+      if (this.left !== s.id) this.left = was.id ?? this.left;
       this.files.want(s.id);
       const name = this.state.nameOf(s.by) || this.state.nameOf(from);
       const written = !!before?.ink.length;
@@ -550,6 +569,7 @@ export class Score {
     this.files.clear();
     this.resetInk();
     this.ahead = [];
+    this.left = null;
     this.state.clear();
   }
 }

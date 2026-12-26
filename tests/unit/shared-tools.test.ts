@@ -2497,6 +2497,69 @@ describe('the score', () => {
     expect(s.score.ink.value).toHaveLength(0);
   });
 
+  it('both erase the same stroke, and both take it back: it is there once, not twice as dark', async () => {
+    const { t, s } = await opened();
+    t.score.add(stroke('k', 'teacher'));
+    await wait(100);
+    for (const p of [t, s]) p.score.erase(['k']);
+    await wait(100);
+    for (const p of [t, s]) p.score.undo();
+    await wait(100);
+    const ids = () => [t, s].map((p) => p.score.ink.value.map((k) => k.id));
+    expect(ids()[0]).toHaveLength(1);
+    expect(ids()[1]).toEqual(ids()[0]);
+    // and can be erased, and brought back, as often as one likes
+    for (let i = 0; i < 3; i++) {
+      s.score.erase(ids()[1]);
+      await wait(100);
+      expect(ids()).toEqual([[], []]);
+      s.score.undo();
+      await wait(100);
+      expect(ids()[0]).toHaveLength(1);
+      expect(ids()[1]).toEqual(ids()[0]);
+    }
+  });
+
+  it('what the teacher has erased of mine: my Undo takes back the stroke before, and does not bring that one back', async () => {
+    const { t, s } = await opened();
+    s.score.add(stroke('one', 'student'));
+    s.score.add(stroke('two', 'student'));
+    await wait(100);
+    t.score.erase(['two']);
+    await wait(100);
+    s.score.undo();
+    await wait(100);
+    for (const p of [t, s]) expect(p.score.ink.value).toEqual([]);
+    expect(s.score.canUndo.value).toBe(false);
+    s.score.redo();
+    await wait(100);
+    for (const p of [t, s]) expect(p.score.ink.value).toHaveLength(1);
+    expect(s.score.canRedo.value).toBe(false);
+  });
+
+  it('closed, or another one opened, just as the other turns the page: the score that stays has its writing at once', async () => {
+    for (const press of [(p: Person) => p.score.close(), (p: Person) => p.score.load(pdf('other'))]) {
+      const { t, s } = await opened();
+      t.score.add(stroke('k', 'teacher'));
+      await wait(1000);
+      // (whose word counts: the first one's by name)
+      for (const [first, second] of [
+        [t, s],
+        [s, t],
+      ]) {
+        const page = first.score.shared.value.page === 1 ? 2 : 1;
+        first.score.setPage(page);
+        press(second);
+        await wait(600);
+        if (first.score.file.value?.name !== 'etude.pdf') break;
+        for (const p of [t, s]) expect(p.score.ink.value.map((k) => k.id)).toEqual(['k']);
+      }
+      w.leave('teacher');
+      w.leave('student');
+      await wait(1000);
+    }
+  });
+
   it('a whole page of writing brought back is said at once: the others do not draw the page again for each stroke', async () => {
     const { t, s } = await opened();
     const ids = Array.from({ length: 400 }, (_, i) => `k${i}`);

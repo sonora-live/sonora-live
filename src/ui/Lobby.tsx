@@ -1,6 +1,6 @@
-import { useComputed, useSignal } from '@preact/signals';
+import { useComputed, useSignal, useSignalEffect } from '@preact/signals';
 import { RecoverBanner } from './Record.tsx';
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   ArrowRight,
   AudioWaveform,
@@ -20,9 +20,9 @@ import {
   Zap,
 } from 'lucide-preact';
 import { session, watching } from '../app/session.ts';
-import { askNotifications, notifyPermission, toast } from '../app/notify.ts';
+import { toast } from '../app/notify.ts';
 import { settings, update } from '../app/settings.ts';
-import { insideApp, isMobile, os, REPO_URL } from '../app/platform.ts';
+import { insideApp, os, REPO_URL } from '../app/platform.ts';
 import { PictureWatch, type Picture } from '../media/picture.ts';
 import { listDevices, type DeviceLists } from '../media/local.ts';
 import { normalizeRoomCode, prettyCode } from '../net/code.ts';
@@ -32,10 +32,10 @@ import { SoundCheckButton } from './Check.tsx';
 import { initials } from '../media/initials.ts';
 import { GitHubIcon, Logo, RoleIcon, Wordmark } from './icons.tsx';
 import { installable, promptInstall } from '../app/pwa.ts';
-import { canShare, copyLink, roomLink, shareLink } from './share.ts';
+import { askToNotify, canShare, copyLink, roomLink, shareLink } from './share.ts';
 import { lang, LANGUAGES, t, type Lang } from '../app/i18n.ts';
 import { useFilesDropped } from './drop.ts';
-import { cameraTroubleSeen, pickCamera, pickMicrophone, problemText, turnCamera } from './devices.ts';
+import { allowText, cameraTroubleSeen, pickCamera, pickMicrophone, problemText, turnCamera } from './devices.ts';
 
 /** Why the camera shows no real picture, and what to do (see src/media/picture.ts). */
 function pictureHelp(p: Picture): string {
@@ -53,16 +53,24 @@ function pictureHelp(p: Picture): string {
   return t('No picture from your camera: another app may be using it, or it is switched off by a key on the keyboard.');
 }
 
+const badLinkText = () =>
+  t('The link you opened is not complete, or has a wrong letter. Ask for it again, or correct the code here.');
+
+const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'center' });
+
 export function Lobby() {
   // (dropped here, a score is not shared with anyone yet; but the page stays)
   useFilesDropped(null);
   const s = settings.value;
   const media = session.media;
   const code = session.code.value;
-  const fresh = session.fresh.value;
+  // (a link without a whole code: neither this new room nor another one is the one meant, until that is settled)
+  const noCode = session.noCode.value;
+  const fresh = session.fresh.value && !noCode;
   const [devices, setDevices] = useState<DeviceLists>({ mics: [], cams: [], speakers: [] });
   const joinOther = useSignal(false);
   const typed = useSignal('');
+  useSignalEffect(() => void (typed.value = session.noCode.value));
   const [busy, setBusy] = useState(false);
   const [showQr, setShowQr] = useState(false);
   const videoTrack = media.sentVideo.value ?? media.video.value;
@@ -82,12 +90,14 @@ export function Lobby() {
     });
   };
 
+  const here = useRef(true);
+  const refresh = () =>
+    void listDevices().then((d) => {
+      if (here.current) setDevices(d);
+    });
+
   useEffect(() => {
     let alive = true;
-    const refresh = () =>
-      void listDevices().then((d) => {
-        if (alive) setDevices(d);
-      });
     // back from a reload in the middle of a lesson: straight back in
     const resume = session.wasInLesson();
     // muted when this lesson was left muted (a new lesson starts unmuted)
@@ -123,7 +133,7 @@ export function Lobby() {
         d.select(key);
     })();
     return () => {
-      alive = false;
+      alive = here.current = false;
       for (const st of watched) st.onchange = null;
       navigator.mediaDevices?.removeEventListener?.('devicechange', refresh);
     };
@@ -132,12 +142,11 @@ export function Lobby() {
   /** `seen`: the lobby was there to be looked at (not passed through after a reload) */
   const enter = async (seen = true) => {
     // a code typed above the button is the room meant, "Use" pressed or not
-    if (typed.peek().trim() && !join()) return;
+    if ((typed.peek().trim() || session.noCode.peek()) && !join()) return;
     if (seen) cameraTroubleSeen();
     setBusy(true);
     // whoever opens a new room waits for the others: the moment to offer a notification when they arrive
-    if (session.fresh.peek() && settings.peek().notifyJoin && notifyPermission.peek() === 'default')
-      void askNotifications();
+    if (session.fresh.peek()) askToNotify();
     await session.enter();
   };
 
@@ -147,7 +156,9 @@ export function Lobby() {
     if (!c) {
       toast({
         kind: 'warn',
-        title: t('This room code is not complete, or has a letter that no code uses. Check it, or empty the field.'),
+        title: session.noCode.peek()
+          ? badLinkText()
+          : t('This room code is not complete, or has a letter that no code uses. Check it, or empty the field.'),
       });
       return false;
     }
@@ -168,6 +179,40 @@ export function Lobby() {
     return () => watch.stop();
   }, [camera]);
   const vp = media.videoProblem.value;
+
+  const codeField = (
+    <div class="field">
+      {noCode && (
+        // (on a phone it is below the picture: nobody would look there before pressing anything)
+        <div class="hint hint-bad" data-testid="no-code" ref={intoView}>
+          <TriangleAlert />
+          <span>{badLinkText()}</span>
+        </div>
+      )}
+      <span class="label">{t('Room code')}</span>
+      <div class="join-other">
+        <input
+          class="input"
+          autoFocus
+          value={typed.value}
+          placeholder="ABC 234"
+          // (the whole message somebody was sent, too)
+          maxLength={400}
+          autoCapitalize="characters"
+          autoComplete="off"
+          spellcheck={false}
+          enterKeyHint="go"
+          onInput={(e) => (typed.value = (e.currentTarget as HTMLInputElement).value)}
+          onKeyDown={(e) => {
+            if (isEnter(e) && typed.peek().trim()) join();
+          }}
+        />
+        <button class="btn" disabled={!typed.value.trim()} onClick={() => void join()}>
+          {t('Use')}
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <div class="lobby">
@@ -246,16 +291,12 @@ export function Lobby() {
                   {vp ? (
                     <>
                       {problemText(vp, 'camera')}
-                      <button class="btn btn-sm" onClick={() => void startMedia()}>
+                      <button class="btn btn-sm" onClick={() => void startMedia().then(refresh)}>
                         {t('Try again')}
                       </button>
                     </>
                   ) : media.asking.value ? (
-                    <b data-testid="camera-asking">
-                      {isMobile
-                        ? t("Allow the camera and microphone in your browser's request.")
-                        : t("Allow the camera and microphone in your browser's request, at the top of the window.")}
-                    </b>
+                    <b data-testid="camera-asking">{allowText()}</b>
                   ) : media.camOn.value ? (
                     t('Starting camera…')
                   ) : (
@@ -358,46 +399,50 @@ export function Lobby() {
         </section>
 
         <section class="card join-card" aria-label={t('Join the lesson')}>
-          <div class="room-code-box">
-            <span class="label">{fresh ? t('Your room is ready') : t('Joining room')}</span>
-            <div class="room-code-row">
-              <span class="code" aria-label={t('Room code {code}', { code: code.split('').join(' ') })}>
-                {prettyCode(code)
-                  .split(' ')
-                  .map((p) => (
-                    <span>{p}</span>
-                  ))}
-              </span>
-            </div>
-            {fresh && (
-              <div class="code-actions">
-                <button class="btn btn-sm" onClick={() => void copyLink(code)}>
-                  <Copy /> {t('Copy link')}
-                </button>
-                {canShare && (
-                  <button class="btn btn-sm" onClick={() => void shareLink(code)}>
-                    <Share2 /> {t('Share')}
+          {noCode ? (
+            codeField
+          ) : (
+            <div class="room-code-box">
+              <span class="label">{fresh ? t('Your room is ready') : t('Joining room')}</span>
+              <div class="room-code-row">
+                <span class="code" aria-label={t('Room code {code}', { code: code.split('').join(' ') })}>
+                  {prettyCode(code)
+                    .split(' ')
+                    .map((p) => (
+                      <span>{p}</span>
+                    ))}
+                </span>
+              </div>
+              {fresh && (
+                <div class="code-actions">
+                  <button class="btn btn-sm" onClick={() => void copyLink(code)}>
+                    <Copy /> {t('Copy link')}
                   </button>
-                )}
-                <button class="btn btn-sm btn-ghost" onClick={() => setShowQr(!showQr)} aria-expanded={showQr}>
-                  <QrCode /> QR
-                </button>
-              </div>
-            )}
-            {showQr && fresh && (
-              <div style="display:flex;gap:14px;align-items:center">
-                <Qr text={roomLink(code)} />
-                <small style="color:var(--muted)">{t('Scan with a phone or tablet to join this room.')}</small>
-              </div>
-            )}
-            {fresh && (
-              <ol class="steps" data-testid="steps">
-                <li>{t('Enter your name and enter the room.')}</li>
-                <li>{t('Send the link (or the code) to the other person.')}</li>
-                <li>{t('They open it, and you see and hear each other.')}</li>
-              </ol>
-            )}
-          </div>
+                  {canShare && (
+                    <button class="btn btn-sm" onClick={() => void shareLink(code)}>
+                      <Share2 /> {t('Share')}
+                    </button>
+                  )}
+                  <button class="btn btn-sm btn-ghost" onClick={() => setShowQr(!showQr)} aria-expanded={showQr}>
+                    <QrCode /> QR
+                  </button>
+                </div>
+              )}
+              {showQr && fresh && (
+                <div style="display:flex;gap:14px;align-items:center">
+                  <Qr text={roomLink(code)} />
+                  <small style="color:var(--muted)">{t('Scan with a phone or tablet to join this room.')}</small>
+                </div>
+              )}
+              {fresh && (
+                <ol class="steps" data-testid="steps">
+                  <li>{t('Enter your name and enter the room.')}</li>
+                  <li>{t('Send the link (or the code) to the other person.')}</li>
+                  <li>{t('They open it, and you see and hear each other.')}</li>
+                </ol>
+              )}
+            </div>
+          )}
 
           <label class="field">
             <span class="label">{t('Your name')}</span>
@@ -432,11 +477,11 @@ export function Lobby() {
               <TriangleAlert />
               <span>{problemText(ap, 'microphone')}</span>
               {insideApp() ? (
-                <button class="btn btn-sm" onClick={() => void copyLink(code)}>
+                <button class="btn btn-sm" onClick={() => void copyLink(code, watching())}>
                   <Copy /> {t('Copy link')}
                 </button>
               ) : (
-                <button class="btn btn-sm" onClick={() => void startMedia()}>
+                <button class="btn btn-sm" onClick={() => void startMedia().then(refresh)}>
                   {t('Try again')}
                 </button>
               )}
@@ -459,39 +504,18 @@ export function Lobby() {
             {fresh ? t('Enter the room') : t('Join the lesson')} <ArrowRight />
           </button>
 
-          {joinOther.value ? (
-            <div class="field">
-              <span class="label">{t('Room code')}</span>
-              <div class="join-other">
-                <input
-                  class="input"
-                  autoFocus
-                  value={typed.value}
-                  placeholder="ABC 234"
-                  // (the whole message somebody was sent, too)
-                  maxLength={400}
-                  autoCapitalize="characters"
-                  autoComplete="off"
-                  spellcheck={false}
-                  enterKeyHint="go"
-                  onInput={(e) => (typed.value = (e.currentTarget as HTMLInputElement).value)}
-                  onKeyDown={(e) => {
-                    if (isEnter(e) && typed.peek().trim()) join();
-                  }}
-                />
-                <button class="btn" disabled={!typed.value.trim()} onClick={() => void join()}>
-                  {t('Use')}
-                </button>
-              </div>
-            </div>
+          {joinOther.value && !noCode ? (
+            codeField
           ) : (
             <div style="display:flex;justify-content:center;gap:18px;flex-wrap:wrap">
               <OtherRoom />
-              <button class="link-btn" onClick={() => (joinOther.value = true)}>
-                {t('Have a code? Join another room')}
-              </button>
+              {!noCode && (
+                <button class="link-btn" onClick={() => (joinOther.value = true)}>
+                  {t('Have a code? Join another room')}
+                </button>
+              )}
               {!fresh && (
-                <button class="link-btn" onClick={() => session.newRoom()}>
+                <button class="link-btn" onClick={() => session.newInstead()}>
                   {t('Start a new room instead')}
                 </button>
               )}

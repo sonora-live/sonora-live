@@ -35,6 +35,8 @@ export const ES: Record<string, string> = {
   'Invite to this lesson': 'Invitar a esta clase',
   'This room code is not complete, or has a letter that no code uses. Check it, or empty the field.':
     'Este código de sala no está completo, o tiene una letra que ningún código usa. Compruébalo o vacía el campo.',
+  'The link you opened is not complete, or has a wrong letter. Ask for it again, or correct the code here.':
+    'El enlace que has abierto no está completo, o tiene una letra equivocada. Pídelo de nuevo o corrige el código aquí.',
   'Room code': 'Código de la sala',
   'Room link': 'Enlace de la sala',
   'Copy link': 'Copiar enlace',

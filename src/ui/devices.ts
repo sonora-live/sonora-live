@@ -5,7 +5,7 @@ import { useSignalEffect } from '@preact/signals';
 import { useRef } from 'preact/hooks';
 import { capital, t } from '../app/i18n.ts';
 import { dismiss, toast } from '../app/notify.ts';
-import { browser, insideApp, isAppleWebKit, isStandalone, os } from '../app/platform.ts';
+import { browser, insideApp, isAppleWebKit, isMobile, isStandalone, os } from '../app/platform.ts';
 import { session } from '../app/session.ts';
 import { settings, update } from '../app/settings.ts';
 import type { MediaProblem } from '../media/local.ts';
@@ -23,6 +23,13 @@ const BROWSER_NAMES: Record<typeof browser, string> = {
 /** This browser's name, for sentences ("this browser" when unknown). */
 export function browserName(): string {
   return BROWSER_NAMES[browser] || t('this browser');
+}
+
+/** The browser asks for them, and waits. */
+export function allowText(): string {
+  return isMobile
+    ? t("Allow the camera and microphone in your browser's request.")
+    : t("Allow the camera and microphone in your browser's request, at the top of the window.");
 }
 
 /** Why there is no camera, or no microphone, and what to do. */

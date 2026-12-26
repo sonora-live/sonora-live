@@ -72,7 +72,7 @@ import { YouTubeView, videoShown } from './Video.tsx';
 import { ShortcutsSheet, useShortcuts } from './Shortcuts.tsx';
 import { PhoneCamSheet } from './PhoneCam.tsx';
 import { toast } from '../app/notify.ts';
-import { problemText, turnCamera, turnMicrophone, useCameraTrouble } from './devices.ts';
+import { allowText, problemText, turnCamera, turnMicrophone, useCameraTrouble } from './devices.ts';
 import { dragging, useFilesDropped } from './drop.ts';
 import { useBackCloses } from './back.ts';
 import { focusOn, leaveMenu } from './focus.ts';
@@ -337,7 +337,18 @@ function NoMeetingPoint() {
 function MicTrouble() {
   const media = session.media;
   const why = media.audioProblem.value;
-  if (!media.micOn.value || session.self.value.role === 'observer' || !(why || media.micSilent.value)) return null;
+  // (entered before the browser's question was answered. A microphone that is allowed opens sooner than this)
+  const [unanswered, setUnanswered] = useState(false);
+  const asking = media.asking.value;
+  useEffect(() => {
+    setUnanswered(false);
+    if (!asking) return;
+    const later = setTimeout(() => setUnanswered(true), 2000);
+    return () => clearTimeout(later);
+  }, [asking]);
+  const waits = !why && asking && unanswered && !media.audio.value;
+  if (!media.micOn.value || session.self.value.role === 'observer') return null;
+  if (!why && !waits && !media.micSilent.value) return null;
   return (
     <div class="banner" data-testid="mic-trouble">
       <MicOff />
@@ -346,12 +357,16 @@ function MicTrouble() {
         <small>
           {why
             ? problemText(why, 'microphone')
-            : t('Your system has silenced the microphone: a call, another app, or a key that mutes it.')}
+            : waits
+              ? allowText()
+              : t('Your system has silenced the microphone: a call, another app, or a key that mutes it.')}
         </small>
       </div>
-      <button class="btn btn-sm btn-primary" onClick={() => void media.retryMicrophone()}>
-        {t('Try again')}
-      </button>
+      {!waits && (
+        <button class="btn btn-sm btn-primary" onClick={() => void media.retryMicrophone()}>
+          {t('Try again')}
+        </button>
+      )}
       <button class="icon-btn" aria-label={t('Stay muted')} onClick={() => media.setMicOn(false)}>
         <X />
       </button>

@@ -47,6 +47,8 @@ export const FR: Record<string, string> = spaced({
   'Invite to this lesson': 'Inviter à ce cours',
   'This room code is not complete, or has a letter that no code uses. Check it, or empty the field.':
     'Ce code de salle est incomplet, ou contient une lettre qu’aucun code n’utilise. Vérifiez-le, ou videz le champ.',
+  'The link you opened is not complete, or has a wrong letter. Ask for it again, or correct the code here.':
+    'Le lien que vous avez ouvert est incomplet, ou contient une lettre erronée. Demandez-le de nouveau, ou corrigez le code ici.',
   'Room code': 'Code de la salle',
   'Room link': 'Lien de la salle',
   'Copy link': 'Copier le lien',

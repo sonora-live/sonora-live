@@ -252,6 +252,78 @@ test('the student opened last week’s link, the teacher a new room: both read w
   await expect(waiting).toContainText('Invite your student or your teacher');
 });
 
+test('the last letter of the link was lost: the student reads that, and gets into the lesson all the same', async ({
+  browser,
+}) => {
+  const teacher = await person(browser, 'Clara', 'teacher');
+  await enter(teacher);
+  const code = await codeOf(teacher);
+  const student = await person(browser, 'Leo', 'student', code.slice(0, 5));
+  const card = student.locator('.join-card');
+  await expect(card.getByTestId('no-code')).toContainText('The link you opened is not complete');
+  await expect(card).not.toContainText('Your room is ready');
+  // (also on a phone, where the card is below the picture)
+  await student.setViewportSize({ width: 390, height: 700 });
+  await student.reload();
+  await student.goto(urlFor('student', code.slice(0, 5)));
+  await expect(card.getByTestId('no-code')).toBeInViewport({ ratio: 1 });
+  await student.setViewportSize({ width: 1280, height: 720 });
+  // (pressed all the same: nowhere else)
+  await card.locator('.btn-primary').click();
+  await expect(student.locator('.toast')).toContainText('The link you opened is not complete');
+  await expect(student.getByTestId('room')).toHaveCount(0);
+  const field = card.getByPlaceholder('ABC 234');
+  await expect(field).toHaveValue(code.slice(0, 5));
+  await field.fill(code);
+  await enter(student);
+  await connected(student, 1);
+  // someone who wanted a room of their own after all
+  const other = await person(browser, 'Mia', 'teacher', 'K0Q2MX');
+  await other.getByRole('button', { name: 'Start a new room instead' }).click();
+  await expect(other.locator('.join-card')).toContainText('Your room is ready');
+  await expect(other.getByTestId('no-code')).toHaveCount(0);
+  expect(await codeOf(other)).toMatch(/^[A-Z\d]{6}$/);
+});
+
+test('in the room before the browser’s question about the microphone is answered: that is said, and no other question covers it', async ({
+  browser,
+}) => {
+  const ctx = await browser.newContext();
+  await ctx.addInitScript(() => {
+    const w = window as unknown as { asked: number; answer?: () => void };
+    w.asked = 0;
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    let held = true;
+    navigator.mediaDevices.getUserMedia = async (c) => {
+      if (held) await new Promise<void>((r) => (w.answer = r));
+      held = false;
+      return real(c);
+    };
+    class Asks {
+      static permission = 'default';
+      static requestPermission = async () => (w.asked++, 'default');
+    }
+    Object.defineProperty(window, 'Notification', { value: Asks });
+  });
+  if (media().length) await ctx.grantPermissions(media());
+  const p = await ctx.newPage();
+  await p.goto(`/${Q}`);
+  await p.getByPlaceholder('e.g. Clara').fill('Clara');
+  await p.getByRole('button', { name: 'Copy link' }).click();
+  await enter(p);
+  const said = p.getByTestId('mic-trouble');
+  await expect(said).toContainText('Allow the camera and microphone in your browser');
+  await expect(said.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  const asked = () => p.evaluate(() => (window as unknown as { asked: number }).asked);
+  expect(await asked()).toBe(0);
+  await p.evaluate(() => (window as unknown as { answer: () => void }).answer());
+  await expect(said).toHaveCount(0);
+  // now there is room for it
+  await p.getByTestId('waiting').getByRole('button', { name: 'Copy' }).click();
+  await expect.poll(asked).toBe(1);
+  await ctx.close();
+});
+
 test('the link opened inside a messenger, which gives no microphone: how to get out of there is said', async ({
   browser,
 }) => {

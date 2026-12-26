@@ -232,6 +232,24 @@ describe('a lesson', () => {
     expect(ana.session.fresh.peek()).toBe(false);
   });
 
+  it('a link that lost a letter on its way: that is said, instead of a new room where nobody ever comes', async () => {
+    const app = new App();
+    for (const cut of ['K7Q2M', 'K0Q2MX', 'K7Q2MXY']) {
+      const leo = await app.open('Leo', cut);
+      expect(leo.session.noCode.peek()).toBe(cut);
+      // corrected
+      leo.do((s) => s.useCode('K7Q2MX'));
+      expect([leo.session.noCode.peek(), leo.code, leo.session.fresh.peek()]).toEqual(['', 'K7Q2MX', false]);
+      leo.close();
+    }
+    // a whole one, with the words that stood behind it in the message
+    const mia = await app.open('Mia', 'K7Q2MX%20see%20you');
+    expect([mia.session.noCode.peek(), mia.code]).toEqual(['', 'K7Q2MX']);
+    // no code at all: a room of one's own
+    const ana = await app.open('Ana');
+    expect([ana.session.noCode.peek(), ana.session.fresh.peek()]).toEqual(['', true]);
+  });
+
   it('the link of another room, opened in the page of this one', async () => {
     const app = new App();
     const { ana, ben } = await pair(app);

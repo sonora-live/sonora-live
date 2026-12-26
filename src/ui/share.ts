@@ -1,5 +1,6 @@
 import { t } from '../app/i18n.ts';
 import { askNotifications, notifyPermission, toast } from '../app/notify.ts';
+import { session } from '../app/session.ts';
 import { settings } from '../app/settings.ts';
 import { prettyCode } from '../net/code.ts';
 import { copyText } from './common.tsx';
@@ -9,8 +10,11 @@ export function roomLink(code: string, watch = false): string {
   return `${location.origin}${location.pathname}${watch ? '?watch' : ''}#${code}`;
 }
 
-/** Sending the link is the moment to want a notification when they arrive: ask then (once), from this click. */
-function askToNotify(): void {
+/** Sending the link, or entering a new room, is the moment to want a notification when they arrive: ask then (once), from
+ * this click. (Not while the browser still asks for the microphone: Firefox would put this question in front of that one,
+ * and one plays on without being heard.) */
+export function askToNotify(): void {
+  if (session.media.asking.peek()) return;
   if (settings.peek().notifyJoin && notifyPermission.peek() === 'default') void askNotifications();
 }
 

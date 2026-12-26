@@ -208,6 +208,17 @@ const LAST_WORDS_MS = 2 * 60_000;
  */
 export type LessonPhase = 'lobby' | 'room' | 'left';
 
+/** What a link has behind its "#" that is no code, to be read and corrected. */
+function instead(hash: string): string {
+  let word = hash.slice(1);
+  try {
+    word = decodeURIComponent(word);
+  } catch {
+    // as it is
+  }
+  return /[a-z\d]/i.test(word) ? word.trim().slice(0, 40) : '';
+}
+
 function madeHere(): string | null {
   try {
     return sessionStorage.getItem(MADE_KEY);
@@ -308,6 +319,9 @@ export class Session {
   /** where this page is (changed by enter(), leave() and toLobby() only) */
   readonly phase: ReadonlySignal<LessonPhase> = this.at;
   readonly code = signal('');
+  /** what the link had in the place of a code, and is none (cut short on its way, a letter misread): the lobby says so,
+   * instead of a new room that nobody else will ever come to */
+  readonly noCode = signal('');
   /** the code of a room made here that was not entered from here yet (the page may be loaded again before it is) */
   private readonly made = signal(madeHere());
   /** the room a new one was asked for instead of: the way back, for whoever pressed the wrong button */
@@ -601,20 +615,25 @@ export class Session {
 
   /** Connect to the rendezvous now (it takes a second) and pick the room from the address. */
   boot(): void {
-    const fromUrl = normalizeRoomCode(location.hash.slice(1));
+    // (with its "#": what stands behind a whole code is left out)
+    const { hash } = location;
+    const fromUrl = normalizeRoomCode(hash);
     if (fromUrl) {
       this.code.value = fromUrl;
       setTitleRoom(fromUrl);
-    } else this.newRoom();
+    } else {
+      this.newRoom();
+      this.noCode.value = instead(hash);
+    }
     // (it goes on trying: relayFailed says when it takes too long)
     void this.relay.start().catch(() => {});
     window.addEventListener('hashchange', () => {
-      const c = normalizeRoomCode(location.hash.slice(1));
+      const c = normalizeRoomCode(location.hash);
       if (c === this.code.peek()) return;
       // (the code of another lesson, scanned with a phone that is a camera already)
       if (c && this.lentBy) return this.filmAgain();
       if (this.phase.peek() !== 'room') {
-        if (!c) return;
+        if (!c) return void (this.noCode.value = instead(location.hash));
         // (not "You left the lesson" any more: that was another one)
         if (this.phase.peek() === 'left') return this.toLobby(c);
         this.useCode(c);
@@ -753,10 +772,17 @@ export class Session {
     const muted = !!this.lastLesson()?.micOff;
     if (code !== this.code.peek()) this.otherRoom.value = null;
     this.code.value = code;
+    this.noCode.value = '';
     const now = !!this.lastLesson()?.micOff;
     if (now !== muted && this.media.micOn.peek() === !muted) void this.media.setMicOn(!now);
     history.replaceState(null, '', `#${code}`);
     setTitleRoom(code);
+  }
+
+  /** Not the lesson of the link: a room of one's own (the one made for a link without a code is new still). */
+  newInstead(): void {
+    if (this.noCode.peek() && this.fresh.peek()) this.noCode.value = '';
+    else this.newRoom();
   }
 
   /** A brand-new room. */
